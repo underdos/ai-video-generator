@@ -1,0 +1,44 @@
+/* Tailwind v4 entry point, compiled by cargo-leptos (tailwind-input-file). */
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Class names are scanned from the Leptos components. */
+@source "../src";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+  }
+}
+
+/*
+ * Gradients from the design that a single token can't express. Built from
+ * tokens only; the pen.dev hex stops are approximated with color-mix().
+ */
+@utility bg-gradient-brand-mark {
+  background-image: linear-gradient(
+    180deg,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent) 50%, var(--accent-deep))
+  );
+}
+
+@utility bg-gradient-primary {
+  background-image: linear-gradient(
+    180deg,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent) 75%, var(--accent-deep))
+  );
+}
+
+@utility bg-gradient-nav-active {
+  background-image: linear-gradient(
+    -90deg,
+    color-mix(in srgb, var(--accent) 19%, transparent),
+    color-mix(in srgb, var(--accent) 3%, transparent)
+  );
+}

@@ -1,0 +1,94 @@
+//! The single binary's wiring: configuration, roles, and startup.
+//!
+//! One binary runs two roles (spec #1, "Process shape"):
+//! - `serve`: web UI and HTTP API (later also the Telegram bot and Schedule ticker),
+//! - `work`: the Production worker.
+//!
+//! With no subcommand both roles run in one process. Every role connects to
+//! Postgres and applies pending migrations before doing anything else.
+
+mod config;
+mod http;
+mod worker;
+
+use std::net::SocketAddr;
+
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+
+pub use config::{Cli, Config, Role};
+
+/// A started app. Drop it or call [`Running::shutdown`] to stop it.
+pub struct Running {
+    http_addr: Option<SocketAddr>,
+    shutdown: watch::Sender<bool>,
+    tasks: JoinSet<anyhow::Result<()>>,
+}
+
+impl Running {
+    /// The bound HTTP address, if this role serves HTTP.
+    pub fn http_addr(&self) -> Option<SocketAddr> {
+        self.http_addr
+    }
+
+    /// Waits until any role stops on its own (an error) or `signal` fires,
+    /// then shuts everything down gracefully.
+    pub async fn run_until(mut self, signal: impl Future<Output = ()>) -> anyhow::Result<()> {
+        let early_exit = tokio::select! {
+            () = signal => None,
+            Some(result) = self.tasks.join_next() => Some(result),
+        };
+        let _ = self.shutdown.send(true);
+        while let Some(result) = self.tasks.join_next().await {
+            result??;
+        }
+        match early_exit {
+            Some(result) => {
+                result??;
+                anyhow::bail!("a role stopped unexpectedly")
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Stops every role and waits for them to finish.
+    pub async fn shutdown(self) {
+        let _ = self.run_until(std::future::ready(())).await;
+    }
+}
+
+/// Connects to Postgres, applies migrations, and starts `role`.
+pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
+    let pool = db::connect(&config.database_url).await?;
+    db::migrate(&pool).await?;
+
+    let (shutdown, shutdown_rx) = watch::channel(false);
+    let mut tasks = JoinSet::new();
+    let mut http_addr = None;
+
+    if role.serves() {
+        let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
+        http_addr = Some(listener.local_addr()?);
+        tracing::info!(addr = %listener.local_addr()?, "serve role listening");
+        let router = http::router(pool.clone(), config.leptos.clone());
+        let mut stop = shutdown_rx.clone();
+        tasks.spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async move {
+                    let _ = stop.wait_for(|stop| *stop).await;
+                })
+                .await?;
+            Ok(())
+        });
+    }
+
+    if role.works() {
+        tasks.spawn(worker::run(pool.clone(), shutdown_rx.clone()));
+    }
+
+    Ok(Running {
+        http_addr,
+        shutdown,
+        tasks,
+    })
+}

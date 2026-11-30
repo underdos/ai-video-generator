@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+db = { path = "crates/db" }
+web = { path = "crates/web", default-features = false }
+
+# Third party
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+console_error_panic_hook = "0.1"
+http = "1"
+leptos = "0.8"
+leptos_axum = "0.8"
+leptos_meta = "0.8"
+leptos_router = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+wasm-bindgen = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# Lean debug info: keeps link time and memory down for test binaries.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Size-optimised profile for the hydrate (WASM) bundle, used by cargo-leptos.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# cargo-leptos: one Axum binary (`app`) serving the SSR + hydrated Leptos UI (`web`).
+[[workspace.metadata.leptos]]
+name = "ai-video-generator"
+bin-package = "app"
+bin-target = "ai-video-generator"
+bin-exe-name = "ai-video-generator"
+lib-package = "web"
+lib-features = ["hydrate"]
+lib-default-features = false
+lib-profile-release = "wasm-release"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+tailwind-input-file = "crates/web/style/main.css"
+assets-dir = "crates/web/public"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
