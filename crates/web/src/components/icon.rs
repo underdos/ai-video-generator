@@ -4,13 +4,22 @@ use leptos::prelude::*;
 /// `currentColor`, so colour them with a `text-[color:var(--token)]` class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconName {
+    ArrowRight,
     Bell,
+    Check,
     ChevronRight,
+    CircleAlert,
+    CircleCheck,
     Clapperboard,
+    Info,
     Layers,
     Lightbulb,
+    Lock,
+    OctagonAlert,
+    Pause,
     Plus,
     Settings,
+    Sparkles,
     Wallet,
 }
 
@@ -23,6 +32,52 @@ pub fn Icon(
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
     let paths = match name {
+        IconName::ArrowRight => view! {
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+        }
+        .into_any(),
+        IconName::Check => view! { <path d="M20 6 9 17l-5-5" /> }.into_any(),
+        IconName::CircleAlert => view! {
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" x2="12" y1="8" y2="12" />
+            <line x1="12" x2="12.01" y1="16" y2="16" />
+        }
+        .into_any(),
+        IconName::CircleCheck => view! {
+            <circle cx="12" cy="12" r="10" />
+            <path d="m9 12 2 2 4-4" />
+        }
+        .into_any(),
+        IconName::Info => view! {
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+        }
+        .into_any(),
+        IconName::Lock => view! {
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        }
+        .into_any(),
+        IconName::OctagonAlert => view! {
+            <path d="M12 16h.01" />
+            <path d="M12 8v4" />
+            <path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z" />
+        }
+        .into_any(),
+        IconName::Pause => view! {
+            <rect x="14" y="3" width="5" height="18" rx="1" />
+            <rect x="5" y="3" width="5" height="18" rx="1" />
+        }
+        .into_any(),
+        IconName::Sparkles => view! {
+            <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />
+            <path d="M20 2v4" />
+            <path d="M22 4h-4" />
+            <circle cx="4" cy="20" r="2" />
+        }
+        .into_any(),
         IconName::Bell => view! {
             <path d="M10.268 21a2 2 0 0 0 3.464 0" />
             <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />

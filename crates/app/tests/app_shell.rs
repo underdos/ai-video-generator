@@ -3,15 +3,17 @@
 
 mod common;
 
-use common::{get, start_serve};
+use common::{request, signed_in_cookie, start_serve};
 use db::testing::TestDb;
 
 #[tokio::test]
 async fn home_page_renders_sidebar_and_top_bar() {
     let test_db = TestDb::create().await;
     let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
 
-    let (status, html) = get(&app, "/").await;
+    let reply = request(&app, "GET", "/", Some(&session), &[]).await;
+    let (status, html) = (reply.status, reply.body);
 
     assert_eq!(status, 200);
     // Document basics: Indonesian UI, the cargo-leptos stylesheet and hydration bundle.
@@ -47,10 +49,11 @@ async fn home_page_renders_sidebar_and_top_bar() {
 async fn unknown_path_is_not_found() {
     let test_db = TestDb::create().await;
     let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
 
-    let (status, _) = get(&app, "/does-not-exist").await;
+    let reply = request(&app, "GET", "/does-not-exist", Some(&session), &[]).await;
 
-    assert_eq!(status, 404);
+    assert_eq!(reply.status, 404);
     app.shutdown().await;
 }
 

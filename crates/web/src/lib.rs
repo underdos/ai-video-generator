@@ -3,15 +3,17 @@
 //! (server functions, added by later tickets). UI copy is Bahasa Indonesia.
 
 pub mod components;
+pub mod operator_access;
 pub mod pages;
+pub mod password_strength;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
-use leptos_router::components::{Route, Router, Routes};
+use leptos_router::components::{Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::path;
 
 use components::Sidebar;
-use pages::{NotFound, Productions};
+use pages::{Login, NotFound, Productions, SetupPassword};
 
 /// The HTML document the server renders around [`App`].
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -39,8 +41,9 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
     }
 }
 
-/// The app shell: Sidebar on the left, the routed page on the right. Each
-/// page renders its own Top Bar.
+/// The app: Login and the setup wizard stand alone; every studio page sits
+/// in [`StudioShell`]. The server only serves studio pages to a signed-in
+/// Operator (see `app`'s access guard).
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
@@ -48,15 +51,26 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/ai-video-generator.css" />
         <Title text="AI Video Studio" />
         <Router>
-            <div class="flex h-screen overflow-hidden bg-[var(--bg)]">
-                <Sidebar />
-                <div class="flex min-w-0 flex-1 flex-col">
-                    <Routes fallback=NotFound>
-                        <Route path=path!("") view=Productions />
-                    </Routes>
-                </div>
-            </div>
+            <Routes fallback=|| view! { <StudioShell><NotFound /></StudioShell> }>
+                <Route path=path!("login") view=Login />
+                <Route path=path!("setup") view=SetupPassword />
+                <ParentRoute path=path!("") view=|| view! { <StudioShell><Outlet /></StudioShell> }>
+                    <Route path=path!("") view=Productions />
+                </ParentRoute>
+            </Routes>
         </Router>
+    }
+}
+
+/// Sidebar on the left, the page on the right. Each page renders its own
+/// Top Bar.
+#[component]
+fn StudioShell(children: Children) -> impl IntoView {
+    view! {
+        <div class="flex h-screen overflow-hidden bg-[var(--bg)]">
+            <Sidebar />
+            <div class="flex min-w-0 flex-1 flex-col">{children()}</div>
+        </div>
     }
 }
 

@@ -15,13 +15,83 @@ pub async fn start_serve(database_url: &str) -> Running {
     start(database_url, Role::Serve).await
 }
 
-/// GETs `path` from a running app and returns the status code and body.
+/// What came back from one HTTP request. Redirects are not followed.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: u16,
+    /// The `Location` header of a redirect.
+    pub location: Option<String>,
+    /// The `name=value` part of every `Set-Cookie` header.
+    pub cookies: Vec<String>,
+    pub body: String,
+}
+
+/// GETs `path` without a session and returns the status code and body.
 pub async fn get(app: &Running, path: &str) -> (u16, String) {
+    let reply = request(app, "GET", path, None, &[]).await;
+    (reply.status, reply.body)
+}
+
+/// Sends one request, optionally with a session cookie and a form body.
+pub async fn request(
+    app: &Running,
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    form: &[(&str, &str)],
+) -> Reply {
     let addr = app.http_addr().expect("role serves HTTP");
-    let response = reqwest::get(format!("http://{addr}{path}"))
-        .await
-        .expect("request succeeds");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let mut builder = client.request(
+        method.parse().expect("method"),
+        format!("http://{addr}{path}"),
+    );
+    if let Some(cookie) = cookie {
+        builder = builder.header("cookie", cookie);
+    }
+    if !form.is_empty() {
+        builder = builder.form(form);
+    }
+    let response = builder.send().await.expect("request succeeds");
+    let header = |name: &str| {
+        response
+            .headers()
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let location = header("location").into_iter().next();
+    let cookies = header("set-cookie")
+        .into_iter()
+        .map(|c| c.split(';').next().unwrap_or_default().to_owned())
+        .collect();
     let status = response.status().as_u16();
     let body = response.text().await.expect("body is text");
-    (status, body)
+    Reply {
+        status,
+        location,
+        cookies,
+        body,
+    }
 }
+
+/// Creates the Operator password through Studio and returns a `Cookie`
+/// header value for a signed-in session.
+pub async fn signed_in_cookie(database_url: &str) -> String {
+    let pool = db::connect(database_url).await.expect("connect");
+    let session = studio::Studio::new(pool)
+        .create_password(OPERATOR_PASSWORD, OPERATOR_PASSWORD)
+        .await
+        .expect("create the Operator password");
+    format!(
+        "{}={}",
+        web::operator_access::session_cookie::NAME,
+        session.as_str()
+    )
+}
+
+pub const OPERATOR_PASSWORD: &str = "kopi-tubruk-2026";

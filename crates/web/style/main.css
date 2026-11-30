@@ -35,6 +35,30 @@
   );
 }
 
+/* S1-01 Login brand panel: a red glow from the top-left corner. */
+@utility bg-gradient-login-brand {
+  background-image: radial-gradient(
+    160% 140% at 15% 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--accent) 70%, var(--accent-deep)) 53%, transparent),
+    color-mix(in srgb, var(--accent-deep) 45%, var(--bg)) 45%,
+    var(--bg) 100%
+  );
+}
+
+/* S1-02 Setup Wizard: a soft red glow at the top centre. */
+@utility bg-gradient-setup {
+  background-image: radial-gradient(
+    120% 70% at 50% 0%,
+    color-mix(in srgb, var(--accent-deep) 33%, transparent),
+    transparent
+  );
+}
+
+/* Input focus state: an accent glow around the field. */
+@utility shadow-focus-ring {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
 @utility bg-gradient-nav-active {
   background-image: linear-gradient(
     -90deg,

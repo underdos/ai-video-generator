@@ -7,6 +7,7 @@
 //! With no subcommand both roles run in one process. Every role connects to
 //! Postgres and applies pending migrations before doing anything else.
 
+mod access;
 mod config;
 mod http;
 mod worker;

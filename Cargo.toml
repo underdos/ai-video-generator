@@ -12,11 +12,14 @@ publish = false
 [workspace.dependencies]
 # Internal crates
 db = { path = "crates/db" }
+studio = { path = "crates/studio" }
 web = { path = "crates/web", default-features = false }
 
 # Third party
 anyhow = "1"
+argon2 = "0.5"
 axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
 console_error_panic_hook = "0.1"
 http = "1"
@@ -27,7 +30,8 @@ leptos_router = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate"] }
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "chrono"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["trace"] }
@@ -45,6 +49,14 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Password hashing is slow by design; unoptimised it takes seconds per hash
+# and makes the sign-in tests crawl.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # Size-optimised profile for the hydrate (WASM) bundle, used by cargo-leptos.
 [profile.wasm-release]
