@@ -1,0 +1,15 @@
+# gitleaks configuration (spec #1, US 103): the default rules plus narrow,
+# documented allowlists. Run locally with `gitleaks git .` (full history).
+
+[extend]
+useDefault = true
+
+# pen.dev design files reference embedded assets by a UUID `fileToken`. It is an
+# identifier inside the design file, not a credential, but `generic-api-key`
+# matches it. Allow only that exact shape, only in .pen files.
+[[allowlists]]
+description = "pen.dev fileToken UUIDs in design files"
+condition = "AND"
+paths = ['''\.pen$''']
+regexTarget = "match"
+regexes = ['''fileToken"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''']

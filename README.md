@@ -41,3 +41,20 @@ DATABASE_URL=postgres://... target/release/ai-video-generator   # serve + work o
 Tests create and drop their own throwaway databases on the `TEST_DATABASE_URL` server.
 
 With Docker: `docker compose up --build`, then open <http://localhost:3000> (health at `/health`).
+
+## Security checks
+
+The `Security` workflow (`.github/workflows/security.yml`) runs on every PR, every push to `main`, and weekly. Run the
+same checks locally:
+
+```sh
+cargo deny --locked check                     # advisories, licenses, bans, sources (policy: deny.toml)
+gitleaks git --redact .                       # secrets in every commit (config: .gitleaks.toml)
+trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs target .
+docker build -t ai-video-generator:scan . && \
+  trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ai-video-generator:scan
+```
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for Cargo, GitHub Actions, the Dockerfile base images, and
+`docker-compose.yml`. Every action is pinned to a commit SHA and every workflow declares `permissions`;
+`crates/app/tests/workflows.rs` enforces both.
