@@ -61,10 +61,10 @@ pub async fn sign_in(password: String) -> Result<SignInOutcome, ServerFnError> {
         }
         Err(SignInError::WrongPassword { attempts_left }) => Ok(SignInOutcome::WrongPassword {
             attempts_left,
-            lockout_minutes: LOCKOUT.num_minutes(),
+            lockout_minutes: LOCKOUT.whole_minutes(),
         }),
         Err(SignInError::LockedOut { retry_after }) => Ok(SignInOutcome::LockedOut {
-            retry_in_minutes: (retry_after.num_seconds() + 59).div_euclid(60).max(1),
+            retry_in_minutes: (retry_after.whole_seconds() + 59).div_euclid(60).max(1),
         }),
         Err(SignInError::Studio(error)) => Err(internal(error)),
     }
@@ -138,7 +138,7 @@ pub mod session_cookie {
         let cookie = format!(
             "{NAME}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}",
             session.as_str(),
-            studio::SESSION_LIFETIME.num_seconds(),
+            studio::SESSION_LIFETIME.whole_seconds(),
             if secure { "; Secure" } else { "" },
         );
         if let (Some(response), Ok(cookie)) = (

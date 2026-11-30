@@ -2,11 +2,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, SubsecRound, TimeDelta, Utc};
+use time::{Duration, OffsetDateTime};
 
 /// Where Studio gets "now" from.
 pub trait Clock: Send + Sync + 'static {
-    fn now(&self) -> DateTime<Utc>;
+    fn now(&self) -> OffsetDateTime;
 }
 
 /// The real wall clock.
@@ -14,33 +14,34 @@ pub trait Clock: Send + Sync + 'static {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> OffsetDateTime {
+        OffsetDateTime::now_utc()
     }
 }
 
 /// A clock that only moves when told to. Clones share the same time.
 #[derive(Debug, Clone)]
-pub struct ManualClock(Arc<Mutex<DateTime<Utc>>>);
+pub struct ManualClock(Arc<Mutex<OffsetDateTime>>);
 
 impl ManualClock {
-    pub fn new(start: DateTime<Utc>) -> Self {
+    pub fn new(start: OffsetDateTime) -> Self {
         Self(Arc::new(Mutex::new(start)))
     }
 
     /// A manual clock starting at the current wall-clock time, in whole
     /// seconds so times survive Postgres' microsecond precision unchanged.
     pub fn starting_now() -> Self {
-        Self::new(Utc::now().trunc_subsecs(0))
+        let now = OffsetDateTime::now_utc();
+        Self::new(now - Duration::nanoseconds(i64::from(now.nanosecond())))
     }
 
-    pub fn advance(&self, by: TimeDelta) {
+    pub fn advance(&self, by: Duration) {
         *self.0.lock().expect("clock lock") += by;
     }
 }
 
 impl Clock for ManualClock {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> OffsetDateTime {
         *self.0.lock().expect("clock lock")
     }
 }

@@ -5,9 +5,9 @@
 use argon2::Argon2;
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use chrono::{DateTime, TimeDelta, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
+use time::{Duration, OffsetDateTime};
 
 use crate::{Error, Studio};
 
@@ -15,13 +15,13 @@ use crate::{Error, Studio};
 pub const MIN_PASSWORD_LENGTH: usize = 12;
 
 /// How long a signed-in session lasts.
-pub const SESSION_LIFETIME: TimeDelta = TimeDelta::days(30);
+pub const SESSION_LIFETIME: Duration = Duration::days(30);
 
 /// Wrong passwords in a row that lock sign-in.
 pub const MAX_FAILED_SIGN_INS: u32 = 5;
 
 /// How long sign-in stays locked after too many wrong passwords.
-pub const LOCKOUT: TimeDelta = TimeDelta::minutes(15);
+pub const LOCKOUT: Duration = Duration::minutes(15);
 
 /// Whether the first-run setup wizard still has to create the password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +59,7 @@ pub enum SignInError {
     #[error("wrong password; {attempts_left} attempts left before lockout")]
     WrongPassword { attempts_left: u32 },
     #[error("sign-in is locked for another {retry_after}")]
-    LockedOut { retry_after: TimeDelta },
+    LockedOut { retry_after: Duration },
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -149,7 +149,7 @@ impl Studio {
     pub async fn sign_in(&self, password: &str) -> Result<SessionToken, SignInError> {
         // The row lock serialises concurrent attempts, so none slip past the count.
         let mut tx = self.pool.begin().await?;
-        let row: Option<(String, i32, Option<DateTime<Utc>>)> = sqlx::query_as(
+        let row: Option<(String, i32, Option<OffsetDateTime>)> = sqlx::query_as(
             "SELECT password_hash, failed_sign_ins, locked_until FROM operator FOR UPDATE",
         )
         .fetch_optional(&mut *tx)
@@ -219,7 +219,7 @@ impl Studio {
 
 async fn start_session(
     tx: &mut Transaction<'_, Postgres>,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Result<SessionToken, sqlx::Error> {
     let token = SessionToken::generate();
     sqlx::query(

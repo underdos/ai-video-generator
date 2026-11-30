@@ -1,9 +1,9 @@
 //! Operator access: first-run setup wizard, sign-in, lockout, and sessions
 //! (spec #1, US 1–2; ADR-0002, ADR-0005). Driven through Studio only.
 
-use chrono::TimeDelta;
 use db::testing::TestDb;
 use studio::{CreatePasswordError, ManualClock, SetupState, SignInError, Studio};
+use time::Duration;
 
 async fn studio() -> (TestDb, Studio) {
     let (test_db, pool) = TestDb::migrated().await;
@@ -125,10 +125,10 @@ async fn a_session_expires_after_thirty_days() {
     let (_db, studio, clock) = set_up_studio().await;
     let session = studio.sign_in(PASSWORD).await.unwrap();
 
-    clock.advance(TimeDelta::days(29));
+    clock.advance(Duration::days(29));
     assert!(studio.session_is_valid(session.as_str()).await.unwrap());
 
-    clock.advance(TimeDelta::days(1));
+    clock.advance(Duration::days(1));
     assert!(!studio.session_is_valid(session.as_str()).await.unwrap());
 }
 
@@ -142,18 +142,18 @@ async fn five_wrong_passwords_lock_sign_in_for_fifteen_minutes() {
     let fifth = studio.sign_in("bukan-password-ini").await;
 
     assert!(
-        matches!(fifth, Err(SignInError::LockedOut { retry_after }) if retry_after == TimeDelta::minutes(15)),
+        matches!(fifth, Err(SignInError::LockedOut { retry_after }) if retry_after == Duration::minutes(15)),
         "{fifth:?}"
     );
     // Even the right password is refused while locked.
-    clock.advance(TimeDelta::minutes(10));
+    clock.advance(Duration::minutes(10));
     let locked = studio.sign_in(PASSWORD).await;
     assert!(
-        matches!(locked, Err(SignInError::LockedOut { retry_after }) if retry_after == TimeDelta::minutes(5)),
+        matches!(locked, Err(SignInError::LockedOut { retry_after }) if retry_after == Duration::minutes(5)),
         "{locked:?}"
     );
 
-    clock.advance(TimeDelta::minutes(5));
+    clock.advance(Duration::minutes(5));
     assert!(studio.sign_in(PASSWORD).await.is_ok());
 }
 
@@ -163,7 +163,7 @@ async fn after_a_lockout_the_operator_gets_five_fresh_attempts() {
     for _ in 0..5 {
         let _ = studio.sign_in("bukan-password-ini").await;
     }
-    clock.advance(TimeDelta::minutes(15));
+    clock.advance(Duration::minutes(15));
 
     assert!(matches!(
         studio.sign_in("bukan-password-ini").await,
