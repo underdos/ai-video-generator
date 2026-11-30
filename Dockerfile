@@ -2,11 +2,12 @@
 #
 # One image for every role: `ai-video-generator` (serve + work, the default),
 # `ai-video-generator serve`, or `ai-video-generator work`.
+#
+# Base images are pinned by digest so builds are reproducible; Dependabot
+# (.github/dependabot.yml) bumps the digests. Keep both stages on the same
+# Debian release so the binary's glibc matches the runtime.
 
-ARG RUST_VERSION=1
-ARG DEBIAN_RELEASE=trixie
-
-FROM rust:${RUST_VERSION}-${DEBIAN_RELEASE} AS build
+FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS build
 ARG CARGO_LEPTOS_VERSION=0.3.11
 WORKDIR /src
 
@@ -24,10 +25,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/ai-video-generator /out/ \
  && cp -r target/site /out/site
 
-FROM debian:${DEBIAN_RELEASE}-slim AS runtime
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 # ffmpeg is a runtime dependency of the worker (ADR-0001); curl serves the
-# container health check.
+# container health check. `upgrade` pulls in Debian security fixes released
+# after the base image was built (Trivy fails the build on fixable HIGH/CRITICAL).
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /app app
