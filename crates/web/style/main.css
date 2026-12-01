@@ -116,3 +116,13 @@
 @utility bg-gradient-progress {
   background-image: linear-gradient(90deg, var(--accent-deep), var(--accent-hover));
 }
+/* Image slots (style presets, stills) before generated content: a dark red
+   fade from the top. */
+@utility bg-gradient-image-placeholder {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-deep) 45%, var(--bg)),
+    color-mix(in srgb, var(--accent-deep) 14%, var(--bg)) 60%,
+    var(--bg-raised)
+  );
+}

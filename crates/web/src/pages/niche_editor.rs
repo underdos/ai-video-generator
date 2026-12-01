@@ -8,6 +8,7 @@ use crate::components::{
     Alert, AlertTone, Button, Chip, Icon, IconName, Input, Segment, SegmentedControl, Select, Tab,
     Tabs, Textarea, TopBar,
 };
+use crate::niche_style::niche_style_path;
 use crate::niches::{
     DURATION_STEP_SECONDS, ENGLISH, HORIZONTAL, INDONESIAN, MAX_DURATION_SECONDS,
     MIN_DURATION_SECONDS, NICHES_PATH, NicheEditorData, NicheFieldError, NicheForm, SaveNiche,
@@ -60,7 +61,7 @@ fn NicheEditor(id: Option<i64>) -> impl IntoView {
 }
 
 #[component]
-fn NicheNotFound() -> impl IntoView {
+pub(crate) fn NicheNotFound() -> impl IntoView {
     view! {
         <TopBar crumbs=vec!["Niche", "404"] title="Niche tidak ditemukan" />
         <main class="flex flex-1 flex-col items-start gap-[var(--space-4)] p-[var(--space-6)] text-[color:var(--text-secondary)]">
@@ -221,14 +222,7 @@ fn EditorForm(id: Option<i64>, data: NicheEditorData) -> impl IntoView {
                 data-pencil-id="FMJ8Z"
                 class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
             >
-                <Tabs label="Pengaturan Niche">
-                    <Tab label="Umum" active=true />
-                    <Tab label="Gaya & Suara" />
-                    <Tab label="Review Gate" />
-                    <Tab label="Characters" />
-                    <Tab label="Jadwal" />
-                    <Tab label="Musik & SFX" />
-                </Tabs>
+                <NicheTabs id active=NicheTab::General />
                 {status}
                 <div data-pencil-id="KSabL" class="flex w-full items-start gap-[var(--space-6)]">
                     <div data-pencil-id="U1v7P" class="flex min-w-0 flex-1 flex-col gap-[28px]">
@@ -297,9 +291,42 @@ fn EditorForm(id: Option<i64>, data: NicheEditorData) -> impl IntoView {
     }
 }
 
+/// The Niche Editor's tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NicheTab {
+    /// *Umum* (S1-07).
+    General,
+    /// *Gaya & Suara* (S1-08).
+    Style,
+}
+
+/// The Niche Editor's tab row. A new Niche has only *Umum* until it is
+/// saved; tabs whose ticket has not landed are shown disabled.
+#[component]
+pub(crate) fn NicheTabs(id: Option<i64>, active: NicheTab) -> impl IntoView {
+    let tab = move |tab: NicheTab, label: &'static str, path: fn(i64) -> String| match (
+        active == tab,
+        id,
+    ) {
+        (true, _) => view! { <Tab label active=true /> }.into_any(),
+        (false, Some(id)) => view! { <Tab label href=path(id) /> }.into_any(),
+        (false, None) => view! { <Tab label /> }.into_any(),
+    };
+    view! {
+        <Tabs label="Pengaturan Niche">
+            {tab(NicheTab::General, "Umum", niche_path)}
+            {tab(NicheTab::Style, "Gaya & Suara", niche_style_path)}
+            <Tab label="Review Gate" />
+            <Tab label="Characters" />
+            <Tab label="Jadwal" />
+            <Tab label="Musik & SFX" />
+        </Tabs>
+    }
+}
+
 /// A form section: a titled surface card (e.g. S1-07 `o3dFUM`).
 #[component]
-fn Card(
+pub(crate) fn Card(
     pencil_id: &'static str,
     title: &'static str,
     description: &'static str,

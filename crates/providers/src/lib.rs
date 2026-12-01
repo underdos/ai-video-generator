@@ -16,6 +16,7 @@ pub mod keys;
 pub mod music;
 pub mod speech;
 pub mod stand_in;
+pub mod voices;
 pub mod writer;
 
 mod cost;

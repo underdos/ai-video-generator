@@ -16,6 +16,7 @@ use std::net::SocketAddr;
 
 use providers::Providers;
 use providers::keys::HttpKeyValidator;
+use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -72,6 +73,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     let studio = Studio::new(pool.clone())
         .with_master_key(config.master_key.clone())
         .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()))
+        .with_voice_catalog(HttpVoiceCatalog::new(&config.provider_endpoints.elevenlabs))
         .with_assets(AssetStore::new(&config.data_dir));
     // Real adapters plug in per capability here, built with
     // `studio.key_store()` and `config.provider_endpoints`.

@@ -15,6 +15,9 @@ pub mod testing;
 /// Migrations embedded from `crates/db/migrations` at compile time.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+// Makes sccache recompile this crate when a migration changes (see build.rs).
+include!(concat!(env!("OUT_DIR"), "/migrations_fingerprint.rs"));
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database error: {0}")]

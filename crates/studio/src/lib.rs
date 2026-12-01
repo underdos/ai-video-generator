@@ -8,6 +8,9 @@
 mod api_keys;
 mod assets;
 mod clock;
+mod music_library;
+mod narrator_voices;
+mod niche_style;
 mod niches;
 mod operator_access;
 mod pipeline;
@@ -24,6 +27,12 @@ pub use assets::{AssetKind, AssetStore};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use ledger::{Charge, Entry as SpendingEntry};
+pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
+pub use narrator_voices::NarratorVoicesError;
+pub use niche_style::{
+    CaptionStyle, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
+    SaveNicheStyleError, VisualStyle,
+};
 pub use niches::{
     AspectRatio, Format, Language, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, Niche, NicheId,
     NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
@@ -39,10 +48,12 @@ pub use productions::{
     StartProductionError, StepProgress, StepState,
 };
 pub use providers::keys::Provider;
+pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use secrets::{MasterKey, MasterKeyError};
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
+use providers::voices::{HttpVoiceCatalog, VoiceCatalog};
 
 /// A failure Studio cannot do anything about (the database is unreachable,
 /// a query failed). Callers report it; they do not branch on it.
@@ -55,7 +66,7 @@ pub enum Error {
 }
 
 /// The application core. Cheap to clone; every clone shares one pool,
-/// clock, master key, and key validator.
+/// clock, master key, key validator, and voice catalog.
 #[derive(Clone)]
 pub struct Studio {
     pool: PgPool,
@@ -71,6 +82,8 @@ pub struct Studio {
     /// Where Productions keep their files.
     assets: AssetStore,
     compositor: Compositor,
+    /// Lists the ElevenLabs voices a Narrator can use.
+    voice_catalog: Arc<dyn VoiceCatalog>,
 }
 
 impl Studio {
@@ -89,6 +102,9 @@ impl Studio {
             dry_run_providers: Providers::stand_ins(),
             assets: AssetStore::new("data"),
             compositor: Compositor::default(),
+            voice_catalog: Arc::new(HttpVoiceCatalog::new(
+                &ProviderEndpoints::production().elevenlabs,
+            )),
         }
     }
 
@@ -119,6 +135,13 @@ impl Studio {
     /// Replaces how API keys are checked, e.g. with a stand-in in tests.
     pub fn with_key_validator(mut self, validator: impl KeyValidator) -> Self {
         self.key_validator = Arc::new(validator);
+        self
+    }
+
+    /// Replaces where Narrator voices are listed from, e.g. with a stand-in
+    /// in tests.
+    pub fn with_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
+        self.voice_catalog = Arc::new(catalog);
         self
     }
 
