@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 pub const LOGIN_PATH: &str = "/login";
 /// The setup wizard's password step.
 pub const SETUP_PATH: &str = "/setup";
-/// Where the Operator lands after signing in or creating the password.
-/// (The API Keys step of the wizard arrives with its own ticket.)
+/// The setup wizard's API Keys step, right after the password.
+pub const SETUP_API_KEYS_PATH: &str = "/setup/api-keys";
+/// Where the Operator lands after signing in or finishing the wizard.
 pub const HOME_PATH: &str = "/";
 
 /// Shortest password the setup wizard accepts; Studio enforces it.
@@ -81,7 +82,7 @@ pub async fn create_password(
     match studio()?.create_password(&password, &confirmation).await {
         Ok(session) => {
             session_cookie::start(&session);
-            leptos_axum::redirect(HOME_PATH);
+            leptos_axum::redirect(SETUP_API_KEYS_PATH);
             Ok(CreatePasswordOutcome::Created)
         }
         Err(CreatePasswordError::TooShort { .. }) => Ok(CreatePasswordOutcome::TooShort),

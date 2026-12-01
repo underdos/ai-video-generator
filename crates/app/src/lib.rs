@@ -14,6 +14,8 @@ mod worker;
 
 use std::net::SocketAddr;
 
+use providers::keys::HttpKeyValidator;
+use studio::Studio;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
@@ -71,7 +73,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
         http_addr = Some(listener.local_addr()?);
         tracing::info!(addr = %listener.local_addr()?, "serve role listening");
-        let router = http::router(pool.clone(), config.leptos.clone());
+        let studio = Studio::new(pool.clone())
+            .with_master_key(config.master_key.clone())
+            .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()));
+        let router = http::router(pool.clone(), studio, config.leptos.clone());
         let mut stop = shutdown_rx.clone();
         tasks.spawn(async move {
             axum::serve(listener, router)

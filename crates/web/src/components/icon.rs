@@ -5,13 +5,17 @@ use leptos::prelude::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconName {
     ArrowRight,
+    AudioLines,
     Bell,
+    Brain,
     Check,
     ChevronRight,
     CircleAlert,
     CircleCheck,
     Clapperboard,
+    Image,
     Info,
+    KeyRound,
     Layers,
     Lightbulb,
     Lock,
@@ -21,6 +25,8 @@ pub enum IconName {
     Settings,
     Sparkles,
     Wallet,
+    X,
+    Youtube,
 }
 
 #[component]
@@ -37,6 +43,26 @@ pub fn Icon(
             <path d="m12 5 7 7-7 7" />
         }
         .into_any(),
+        IconName::AudioLines => view! {
+            <path d="M2 10v3" />
+            <path d="M6 6v11" />
+            <path d="M10 3v18" />
+            <path d="M14 8v7" />
+            <path d="M18 5v13" />
+            <path d="M22 10v3" />
+        }
+        .into_any(),
+        IconName::Brain => view! {
+            <path d="M12 18V5" />
+            <path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4" />
+            <path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5" />
+            <path d="M17.997 5.125a4 4 0 0 1 2.526 5.77" />
+            <path d="M18 18a4 4 0 0 0 2-7.464" />
+            <path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517" />
+            <path d="M6 18a4 4 0 0 1-2-7.464" />
+            <path d="M6.003 5.125a4 4 0 0 0-2.526 5.77" />
+        }
+        .into_any(),
         IconName::Check => view! { <path d="M20 6 9 17l-5-5" /> }.into_any(),
         IconName::CircleAlert => view! {
             <circle cx="12" cy="12" r="10" />
@@ -47,6 +73,17 @@ pub fn Icon(
         IconName::CircleCheck => view! {
             <circle cx="12" cy="12" r="10" />
             <path d="m9 12 2 2 4-4" />
+        }
+        .into_any(),
+        IconName::Image => view! {
+            <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+            <circle cx="9" cy="9" r="2" />
+            <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+        }
+        .into_any(),
+        IconName::KeyRound => view! {
+            <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+            <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
         }
         .into_any(),
         IconName::Info => view! {
@@ -116,6 +153,16 @@ pub fn Icon(
         IconName::Wallet => view! {
             <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
             <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+        }
+        .into_any(),
+        IconName::X => view! {
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+        }
+        .into_any(),
+        IconName::Youtube => view! {
+            <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
+            <path d="m10 15 5-3-5-3z" />
         }
         .into_any(),
     };

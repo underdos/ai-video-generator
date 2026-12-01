@@ -15,6 +15,12 @@ pub async fn start_serve(database_url: &str) -> Running {
     start(database_url, Role::Serve).await
 }
 
+/// Starts the `serve` role with a hand-made configuration, e.g. provider
+/// APIs on a mock server.
+pub async fn start_serve_with(config: Config) -> Running {
+    app::start(config, Role::Serve).await.expect("app starts")
+}
+
 /// What came back from one HTTP request. Redirects are not followed.
 #[derive(Debug)]
 pub struct Reply {

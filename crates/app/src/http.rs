@@ -34,10 +34,10 @@ impl FromRef<AppState> for Studio {
     }
 }
 
-pub fn router(pool: PgPool, leptos: LeptosOptions) -> Router {
+pub fn router(pool: PgPool, studio: Studio, leptos: LeptosOptions) -> Router {
     let routes = generate_route_list(web::App);
     let state = AppState {
-        studio: Studio::new(pool.clone()),
+        studio,
         pool,
         leptos: leptos.clone(),
     };

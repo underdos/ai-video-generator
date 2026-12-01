@@ -18,6 +18,7 @@ clap.workspace = true
 db.workspace = true
 leptos = { workspace = true, features = ["ssr"] }
 leptos_axum.workspace = true
+providers.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 studio.workspace = true
@@ -30,10 +31,12 @@ web = { workspace = true, features = ["ssr"] }
 [dev-dependencies]
 clap.workspace = true
 db = { workspace = true, features = ["testing"] }
+providers.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 studio.workspace = true
 web = { workspace = true, features = ["ssr"] }
+wiremock.workspace = true
 
 [lints]
 workspace = true

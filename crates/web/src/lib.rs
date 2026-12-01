@@ -2,6 +2,7 @@
 //! (`hydrate`). It reaches the rest of the system through Studio only
 //! (server functions, added by later tickets). UI copy is Bahasa Indonesia.
 
+pub mod api_keys;
 pub mod components;
 pub mod operator_access;
 pub mod pages;
@@ -13,7 +14,7 @@ use leptos_router::components::{Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::path;
 
 use components::Sidebar;
-use pages::{Login, NotFound, Productions, SetupPassword};
+use pages::{Login, NotFound, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword};
 
 /// The HTML document the server renders around [`App`].
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -54,8 +55,10 @@ pub fn App() -> impl IntoView {
             <Routes fallback=|| view! { <StudioShell><NotFound /></StudioShell> }>
                 <Route path=path!("login") view=Login />
                 <Route path=path!("setup") view=SetupPassword />
+                <Route path=path!("setup/api-keys") view=SetupApiKeys />
                 <ParentRoute path=path!("") view=|| view! { <StudioShell><Outlet /></StudioShell> }>
                     <Route path=path!("") view=Productions />
+                    <Route path=path!("pengaturan") view=SettingsApiKeys />
                 </ParentRoute>
             </Routes>
         </Router>
