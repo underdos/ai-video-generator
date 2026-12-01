@@ -43,7 +43,7 @@ async fn a_dry_run_goes_through_every_step_to_a_playable_final_video() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, true)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().expect("exists");
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -106,7 +106,7 @@ async fn every_provider_call_is_charged_to_the_production() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -151,7 +151,7 @@ async fn a_dry_run_spends_nothing_and_never_calls_real_providers() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, true)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -183,7 +183,7 @@ async fn a_format_override_applies_to_this_production_only() {
         })
         .await
         .unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.format, format);
@@ -259,7 +259,7 @@ async fn a_transient_provider_failure_is_retried_after_a_backoff_without_paying_
     assert_eq!(waiting.step, Step::Voices);
 
     harness.clock.advance(time::Duration::minutes(1));
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");

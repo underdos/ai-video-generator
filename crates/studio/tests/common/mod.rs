@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use db::testing::TestDb;
 use providers::Providers;
-use studio::{AssetStore, ManualClock, NicheId, NicheSettings, Studio};
+use studio::{
+    AssetStore, ManualClock, NicheId, NicheSettings, ProductionId, ProductionStatus, Step, Studio,
+};
 
 /// A directory under the system temp dir, removed on drop.
 pub struct TempDir(PathBuf);
@@ -71,4 +73,26 @@ pub async fn short_niche(studio: &Studio) -> NicheId {
         .create_niche(settings)
         .await
         .expect("Niche is created")
+}
+
+/// Runs the Production `id` until it waits at the Storyboard Gate,
+/// passing the gates before it.
+pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
+    let _ = id;
+    studio.work_until_idle().await.expect("work runs");
+}
+
+/// Runs the Production `id` as far as it goes, approving every Review Gate
+/// it waits at.
+pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
+    loop {
+        studio.work_until_idle().await.expect("work runs");
+        let production = studio.production(id).await.unwrap().expect("exists");
+        match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Storyboard) => {
+                studio.approve_storyboard(id).await.expect("approved");
+            }
+            _ => return,
+        }
+    }
 }

@@ -13,8 +13,10 @@ mod http;
 mod worker;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use providers::Providers;
+use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
@@ -77,7 +79,13 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         .with_assets(AssetStore::new(&config.data_dir));
     // Real adapters plug in per capability here, built with
     // `studio.key_store()` and `config.provider_endpoints`.
-    let real_providers = Providers::unavailable();
+    let real_providers = Providers {
+        images: Arc::new(FalImages::new(
+            &config.provider_endpoints,
+            studio.key_store(),
+        )),
+        ..Providers::unavailable()
+    };
     let studio = studio.with_providers(real_providers);
 
     if role.serves() {

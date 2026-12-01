@@ -1,8 +1,10 @@
-//! The `serve` role's HTTP surface: health endpoint and the Leptos UI, all
-//! behind the access guard.
+//! The `serve` role's HTTP surface: health endpoint, Production files, and
+//! the Leptos UI, all behind the access guard.
 
-use axum::extract::{FromRef, State};
+use axum::body::Body;
+use axum::extract::{FromRef, Path, Request, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router, middleware};
 use db::PgPool;
@@ -11,6 +13,7 @@ use leptos::prelude::provide_context;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 use serde_json::{Value, json};
 use studio::Studio;
+use tower_http::services::ServeFile;
 use tower_http::trace::TraceLayer;
 
 use crate::access;
@@ -46,6 +49,7 @@ pub fn router(pool: PgPool, studio: Studio, leptos: LeptosOptions) -> Router {
     let provide_studio = move || provide_context(studio.clone());
     Router::new()
         .route("/health", get(health))
+        .route(web::productions::MEDIA_ROUTE, get(production_file))
         .leptos_routes_with_context(&state, routes, provide_studio, move || {
             web::shell(leptos.clone())
         })
@@ -80,4 +84,28 @@ async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
         StatusCode::SERVICE_UNAVAILABLE
     };
     (code, Json(body))
+}
+
+/// `GET /media/produksi/{id}/{*key}`: a file the Production `id` recorded
+/// (a still, a Scene's audio, the Final Video), with range requests so
+/// audio and video can seek. 404 for any key the Production did not record.
+async fn production_file(
+    State(studio): State<Studio>,
+    Path((id, key)): Path<(i64, String)>,
+    request: Request,
+) -> Response {
+    match studio.production_asset(id.into(), &key).await {
+        Ok(Some(path)) => match ServeFile::new(path).try_call(request).await {
+            Ok(response) => response.map(Body::new),
+            Err(error) => {
+                tracing::error!(%error, "could not read a Production file");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        },
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look up a Production file");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
