@@ -229,7 +229,7 @@ fn request_failed(error: &reqwest::Error) -> KeyCheck {
 
 /// `"401 Unauthorized: invalid x-api-key"`: the status and the provider's
 /// own message, wherever its error format keeps it.
-fn reason(status: StatusCode, body: &Value) -> String {
+pub(crate) fn reason(status: StatusCode, body: &Value) -> String {
     let status_line = match status.canonical_reason() {
         Some(text) => format!("{} {text}", status.as_u16()),
         None => status.as_u16().to_string(),
@@ -244,7 +244,7 @@ fn reason(status: StatusCode, body: &Value) -> String {
 }
 
 /// Never repeat the key back, even when a provider echoes it.
-fn redact(text: &str, key: &str) -> String {
+pub(crate) fn redact(text: &str, key: &str) -> String {
     if key.is_empty() {
         text.to_owned()
     } else {

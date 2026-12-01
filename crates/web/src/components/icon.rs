@@ -15,6 +15,7 @@ pub enum IconName {
     CircleCheck,
     CircleDot,
     Clapperboard,
+    FolderOpen,
     GripVertical,
     Image,
     Info,
@@ -26,6 +27,7 @@ pub enum IconName {
     Monitor,
     OctagonAlert,
     Pause,
+    Play,
     Plus,
     Settings,
     ShieldCheck,
@@ -115,6 +117,11 @@ pub fn Icon(
         IconName::Pause => view! {
             <rect x="14" y="3" width="5" height="18" rx="1" />
             <rect x="5" y="3" width="5" height="18" rx="1" />
+        }
+        .into_any(),
+        IconName::Play => view! { <polygon points="6 3 20 12 6 21 6 3" /> }.into_any(),
+        IconName::FolderOpen => view! {
+            <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
         }
         .into_any(),
         IconName::Sparkles => view! {

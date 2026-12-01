@@ -14,6 +14,9 @@ pub fn Select(
     /// `(value, label)` pairs, in order.
     #[prop(into)]
     options: Signal<Vec<(String, String)>>,
+    /// Shown but not usable, e.g. a setting whose slice has not landed.
+    #[prop(optional, into)]
+    disabled: Signal<bool>,
 ) -> impl IntoView {
     view! {
         <div data-pencil-id="VAUvW" class="flex w-full flex-col gap-[6px]">
@@ -27,8 +30,9 @@ pub fn Select(
                 <select
                     id=name
                     name=name
+                    disabled=disabled
                     on:change=move |ev| value.set(event_target_value(&ev))
-                    class="h-full w-full min-w-0 appearance-none bg-transparent pl-[var(--space-3)] pr-[36px] outline-none text-[length:var(--text-body)] text-[color:var(--text-primary)] cursor-pointer"
+                    class="h-full w-full min-w-0 appearance-none bg-transparent pl-[var(--space-3)] pr-[36px] outline-none text-[length:var(--text-body)] text-[color:var(--text-primary)] cursor-pointer disabled:cursor-not-allowed disabled:text-[color:var(--text-muted)]"
                 >
                     {move || {
                         options

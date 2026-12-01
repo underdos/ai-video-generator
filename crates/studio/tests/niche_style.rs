@@ -1,0 +1,142 @@
+//! A Niche's style and voice settings, the editor's *Gaya & Suara* tab
+//! (spec #1, US 12, 13, 18, 19, 80): visual style, image model, Narrator
+//! voice, Captions, and the local music library. Driven through Studio.
+
+use db::testing::TestDb;
+use studio::{
+    CaptionStyle, IMAGE_MODELS, NarratorVoice, NicheId, NicheSettings, NicheStyle,
+    NicheStyleProblem, SaveNicheStyleError, Studio, VisualStyle,
+};
+
+async fn studio() -> (TestDb, Studio) {
+    let (test_db, pool) = TestDb::migrated().await;
+    (test_db, Studio::new(pool))
+}
+
+fn horror() -> NicheSettings {
+    NicheSettings {
+        name: "Horor Urban Legend".into(),
+        content_direction: "Kisah horor dan urban legend Indonesia.".into(),
+        ..NicheSettings::default()
+    }
+}
+
+#[tokio::test]
+async fn a_new_niche_has_the_default_style() {
+    let (_db, studio) = studio().await;
+
+    let id = studio.create_niche(horror()).await.unwrap();
+
+    let niche = studio.niche(id).await.unwrap().unwrap();
+    assert_eq!(niche.style, NicheStyle::default());
+    assert_eq!(niche.style.visual_style, VisualStyle::CinematicDark);
+    assert_eq!(niche.style.image_model, "fal-ai/flux-pro/v1.1");
+    assert_eq!(niche.style.narrator_voice, None);
+    assert!(niche.style.captions);
+    assert_eq!(niche.style.caption_style, CaptionStyle::BoldPop);
+    assert_eq!(niche.style.music_folder, None);
+}
+
+#[tokio::test]
+async fn the_style_of_a_niche_is_stored_per_niche() {
+    let (_db, studio) = studio().await;
+    let horror_id = studio.create_niche(horror()).await.unwrap();
+    let other_id = studio
+        .create_niche(NicheSettings {
+            name: "Sejarah Singkat".into(),
+            ..horror()
+        })
+        .await
+        .unwrap();
+    let style = NicheStyle {
+        visual_style: VisualStyle::AnimeNoir,
+        image_model: "fal-ai/flux/schnell".into(),
+        narrator_voice: Some(NarratorVoice {
+            id: "pNInz6obpgDQGcFmaJgB".into(),
+            name: "Budi".into(),
+        }),
+        captions: false,
+        caption_style: CaptionStyle::Karaoke,
+        music_folder: None,
+    };
+
+    studio
+        .edit_niche_style(horror_id, style.clone())
+        .await
+        .unwrap();
+
+    let horror = studio.niche(horror_id).await.unwrap().unwrap();
+    assert_eq!(horror.style, style);
+    let listed = studio.niches().await.unwrap();
+    assert_eq!(listed[0].style, style);
+    let other = studio.niche(other_id).await.unwrap().unwrap();
+    assert_eq!(other.style, NicheStyle::default());
+}
+
+#[tokio::test]
+async fn editing_the_general_settings_keeps_the_style() {
+    let (_db, studio) = studio().await;
+    let id = studio.create_niche(horror()).await.unwrap();
+    let style = NicheStyle {
+        visual_style: VisualStyle::Documentary,
+        caption_style: CaptionStyle::Minimal,
+        ..NicheStyle::default()
+    };
+    studio.edit_niche_style(id, style.clone()).await.unwrap();
+
+    studio
+        .edit_niche(
+            id,
+            NicheSettings {
+                name: "Horor Nusantara".into(),
+                ..horror()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(studio.niche(id).await.unwrap().unwrap().style, style);
+}
+
+#[tokio::test]
+async fn the_style_of_a_missing_niche_is_not_saved() {
+    let (_db, studio) = studio().await;
+
+    let result = studio
+        .edit_niche_style(NicheId::from(404), NicheStyle::default())
+        .await;
+
+    assert!(matches!(result, Err(SaveNicheStyleError::NotFound)));
+}
+
+#[tokio::test]
+async fn only_offered_image_models_are_stored() {
+    let (_db, studio) = studio().await;
+    let id = studio.create_niche(horror()).await.unwrap();
+    for model in IMAGE_MODELS {
+        let style = NicheStyle {
+            image_model: model.id.to_owned(),
+            ..NicheStyle::default()
+        };
+        studio.edit_niche_style(id, style).await.unwrap();
+    }
+
+    let result = studio
+        .edit_niche_style(
+            id,
+            NicheStyle {
+                image_model: "fal-ai/unknown-model".into(),
+                ..NicheStyle::default()
+            },
+        )
+        .await;
+
+    match result {
+        Err(SaveNicheStyleError::Invalid(problems)) => {
+            assert_eq!(problems, vec![NicheStyleProblem::UnknownImageModel]);
+        }
+        other => panic!("expected the image model to be refused, got {other:?}"),
+    }
+    let stored = studio.niche(id).await.unwrap().unwrap().style.image_model;
+    assert_eq!(stored, IMAGE_MODELS[IMAGE_MODELS.len() - 1].id);
+}

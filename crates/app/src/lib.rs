@@ -15,6 +15,7 @@ mod worker;
 use std::net::SocketAddr;
 
 use providers::keys::HttpKeyValidator;
+use providers::voices::HttpVoiceCatalog;
 use studio::Studio;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -75,7 +76,8 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         tracing::info!(addr = %listener.local_addr()?, "serve role listening");
         let studio = Studio::new(pool.clone())
             .with_master_key(config.master_key.clone())
-            .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()));
+            .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()))
+            .with_voice_catalog(HttpVoiceCatalog::new(&config.provider_endpoints.elevenlabs));
         let router = http::router(pool.clone(), studio, config.leptos.clone());
         let mut stop = shutdown_rx.clone();
         tasks.spawn(async move {

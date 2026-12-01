@@ -4,7 +4,8 @@
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 
-use crate::{Error, Studio};
+use crate::niche_style::{STYLE_COLUMNS, style_from_row};
+use crate::{Error, NicheStyle, Studio};
 
 /// Identifies a Niche.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -227,7 +228,10 @@ pub fn default_story_template() -> Vec<StoryBeat> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Niche {
     pub id: NicheId,
+    /// The *Umum* tab.
     pub settings: NicheSettings,
+    /// The *Gaya & Suara* tab.
+    pub style: NicheStyle,
 }
 
 /// Shortest target duration of a Format.
@@ -325,6 +329,10 @@ impl From<sqlx::Error> for SaveNicheError {
 const NICHE_COLUMNS: &str = "id, name, content_direction, language, aspect_ratio, \
      duration_seconds, avoid_list, video_budget_cents";
 
+fn niche_columns() -> String {
+    format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}")
+}
+
 impl Studio {
     /// Creates a Niche.
     pub async fn create_niche(&self, settings: NicheSettings) -> Result<NicheId, SaveNicheError> {
@@ -392,10 +400,13 @@ impl Studio {
 
     /// The Niche `id`, if it exists.
     pub async fn niche(&self, id: NicheId) -> Result<Option<Niche>, Error> {
-        let row = sqlx::query(&format!("SELECT {NICHE_COLUMNS} FROM niches WHERE id = $1"))
-            .bind(id.0)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(&format!(
+            "SELECT {} FROM niches WHERE id = $1",
+            niche_columns()
+        ))
+        .bind(id.0)
+        .fetch_optional(&self.pool)
+        .await?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -414,9 +425,12 @@ impl Studio {
 
     /// Every Niche, oldest first.
     pub async fn niches(&self) -> Result<Vec<Niche>, Error> {
-        let rows = sqlx::query(&format!("SELECT {NICHE_COLUMNS} FROM niches ORDER BY id"))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(&format!(
+            "SELECT {} FROM niches ORDER BY id",
+            niche_columns()
+        ))
+        .fetch_all(&self.pool)
+        .await?;
         let beats = sqlx::query(
             "SELECT niche_id, name, description, optional FROM niche_story_beats \
              ORDER BY niche_id, position",
@@ -492,6 +506,7 @@ fn niche_from_row(row: &PgRow, story_template: Vec<StoryBeat>) -> Result<Niche, 
             avoid_list: row.try_get("avoid_list")?,
             video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
         },
+        style: style_from_row(row)?,
     })
 }
 

@@ -3,6 +3,7 @@
 
 mod alert;
 mod api_key_row;
+mod audio_player;
 mod badge;
 mod button;
 mod chip;
@@ -16,11 +17,13 @@ mod sidebar;
 mod tab;
 mod textarea;
 mod toast;
+mod toggle_row;
 mod top_bar;
 mod wizard_steps;
 
 pub use alert::{Alert, AlertTone};
 pub use api_key_row::ApiKeyRow;
+pub use audio_player::AudioPlayer;
 pub use badge::{Badge, BadgeTone};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use chip::Chip;
@@ -34,5 +37,6 @@ pub use sidebar::Sidebar;
 pub use tab::{Tab, Tabs};
 pub use textarea::Textarea;
 pub use toast::{Toast, ToastHost};
+pub use toggle_row::{Toggle, ToggleRow};
 pub use top_bar::TopBar;
 pub use wizard_steps::WizardSteps;

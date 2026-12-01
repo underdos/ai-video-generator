@@ -7,6 +7,9 @@
 
 mod api_keys;
 mod clock;
+mod music_library;
+mod narrator_voices;
+mod niche_style;
 mod niches;
 mod operator_access;
 mod secrets;
@@ -17,6 +20,12 @@ use db::PgPool;
 
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
+pub use narrator_voices::NarratorVoicesError;
+pub use niche_style::{
+    CaptionStyle, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
+    SaveNicheStyleError, VisualStyle,
+};
 pub use niches::{
     AspectRatio, Format, Language, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, Niche, NicheId,
     NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
@@ -27,9 +36,11 @@ pub use operator_access::{
     SessionToken, SetupState, SignInError,
 };
 pub use providers::keys::Provider;
+pub use providers::voices::Voice;
 pub use secrets::{MasterKey, MasterKeyError};
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
+use providers::voices::{HttpVoiceCatalog, VoiceCatalog};
 
 /// A failure Studio cannot do anything about (the database is unreachable,
 /// a query failed). Callers report it; they do not branch on it.
@@ -42,7 +53,7 @@ pub enum Error {
 }
 
 /// The application core. Cheap to clone; every clone shares one pool,
-/// clock, master key, and key validator.
+/// clock, master key, key validator, and voice catalog.
 #[derive(Clone)]
 pub struct Studio {
     pool: PgPool,
@@ -51,6 +62,8 @@ pub struct Studio {
     master_key: Option<Arc<MasterKey>>,
     /// Tests a provider API key before it is saved.
     key_validator: Arc<dyn KeyValidator>,
+    /// Lists the ElevenLabs voices a Narrator can use.
+    voice_catalog: Arc<dyn VoiceCatalog>,
 }
 
 impl Studio {
@@ -62,6 +75,9 @@ impl Studio {
             clock: Arc::new(SystemClock),
             master_key: None,
             key_validator: Arc::new(HttpKeyValidator::new(ProviderEndpoints::production())),
+            voice_catalog: Arc::new(HttpVoiceCatalog::new(
+                &ProviderEndpoints::production().elevenlabs,
+            )),
         }
     }
 
@@ -74,6 +90,13 @@ impl Studio {
     /// Replaces how API keys are checked, e.g. with a stand-in in tests.
     pub fn with_key_validator(mut self, validator: impl KeyValidator) -> Self {
         self.key_validator = Arc::new(validator);
+        self
+    }
+
+    /// Replaces where Narrator voices are listed from, e.g. with a stand-in
+    /// in tests.
+    pub fn with_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
+        self.voice_catalog = Arc::new(catalog);
         self
     }
 
