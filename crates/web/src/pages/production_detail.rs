@@ -8,6 +8,7 @@ use crate::components::{
 };
 use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
+    storyboard_path,
 };
 use crate::story_gate::story_gate_path;
 
@@ -124,7 +125,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
         .and_then(|step| {
             let revising = step.detail.as_deref().is_some_and(|d| d.starts_with("Revisi"));
             match step.state.as_str() {
-                "waiting" => Some("Review Story"),
+                "waiting" => Some("Buka Story Gate"),
                 "running" if revising => Some("Lihat revisi Story"),
                 _ => None,
             }
@@ -133,7 +134,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
             view! {
                 <A
                     href=story_gate_path(production.id)
-                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] rounded-[var(--radius-pill)] px-[20px] py-[10px] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-body)] font-medium text-[color:var(--on-accent)]"
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
                 >
                     {label}
                 </A>
@@ -154,6 +155,19 @@ fn Detail(production: ProductionView) -> impl IntoView {
         ),
     };
     let now_label = current.as_ref().map(step_meta).unwrap_or_default();
+    // The Storyboard Gate is answered on its own screen (US 64).
+    let storyboard_link = (production.status == "waiting"
+        && production.current_step == "storyboard")
+        .then(|| {
+            view! {
+                <A
+                    href=storyboard_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+                >
+                    "Buka Storyboard Gate"
+                </A>
+            }
+        });
     let steps = production
         .steps
         .iter()
@@ -265,6 +279,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                                 </div>
                             </div>
                             {story_gate}
+                            {storyboard_link}
                         </section>
                         <section
                             data-pencil-id="R1ThGC"

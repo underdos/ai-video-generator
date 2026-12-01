@@ -79,7 +79,10 @@ pub trait KeyValidator: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderEndpoints {
     pub anthropic: String,
+    /// fal.ai platform API (pricing, key checks).
     pub fal: String,
+    /// fal.ai queue, where image and video jobs run.
+    pub fal_queue: String,
     pub elevenlabs: String,
     pub youtube: String,
 }
@@ -90,6 +93,7 @@ impl ProviderEndpoints {
         Self {
             anthropic: "https://api.anthropic.com".into(),
             fal: "https://api.fal.ai".into(),
+            fal_queue: "https://queue.fal.run".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
         }
@@ -101,6 +105,7 @@ impl ProviderEndpoints {
         Self {
             anthropic: base.clone(),
             fal: base.clone(),
+            fal_queue: base.clone(),
             elevenlabs: base.clone(),
             youtube: base,
         }

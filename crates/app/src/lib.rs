@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use providers::Providers;
 use providers::claude::ClaudeWriter;
+use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
@@ -81,6 +82,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     // `studio.key_store()` and `config.provider_endpoints`.
     let real_providers = Providers {
         writer: Arc::new(ClaudeWriter::new(
+            &config.provider_endpoints,
+            studio.key_store(),
+        )),
+        images: Arc::new(FalImages::new(
             &config.provider_endpoints,
             studio.key_store(),
         )),

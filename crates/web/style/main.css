@@ -127,6 +127,25 @@
   );
 }
 
+/* S1-13 Storyboard Gate decision bar: a red glow from the right edge. */
+@utility bg-gradient-decision-bar {
+  background-image: radial-gradient(
+    100% 300% at 100% 50%,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent
+  );
+}
+
+/* Vi6YX Storyboard Tile, still being made again: a muted red fade. */
+@utility bg-gradient-still-pending {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-deep) 10%, var(--bg-raised)),
+    color-mix(in srgb, var(--accent-deep) 16%, var(--bg-raised)) 50%,
+    color-mix(in srgb, var(--accent-deep) 10%, var(--bg-raised))
+  );
+}
+
 /* S1-11 Story Head: a faint red glow from the top-left corner. */
 @utility bg-gradient-story-head {
   background-image: radial-gradient(

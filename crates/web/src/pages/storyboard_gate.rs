@@ -1,0 +1,435 @@
+use leptos::html;
+use leptos::prelude::*;
+use leptos_meta::Title;
+use leptos_router::components::A;
+use leptos_router::hooks::{use_navigate, use_params_map};
+
+use crate::components::{
+    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName,
+    StoryboardTile, Textarea, TopBar,
+};
+use crate::productions::{PRODUCTIONS_PATH, production_path};
+use crate::storyboard::{
+    ApproveStoryboard, GateAnswer, RegenerateStill, StoryboardView, load_storyboard,
+};
+
+/// While a still is being made again, the page checks back this often.
+const POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `/produksi/:id/storyboard` · S1-13 Storyboard Gate · Review (`f2QOiI`):
+/// every Scene's still next to its voiced audio, regenerating one still
+/// with feedback, and approving the Storyboard (US 58, 59, 61, 63, 64).
+#[component]
+pub fn StoryboardGate() -> impl IntoView {
+    let params = use_params_map();
+    let id = move || params.with(|p| p.get("id").and_then(|id| id.parse::<i64>().ok()));
+    let storyboard = Resource::new(id, |id| async move {
+        match id {
+            Some(id) => load_storyboard(id).await,
+            None => Ok(None),
+        }
+    });
+    // The Gate is drawn again on every reload; what the Operator is doing
+    // (an open popover, an answer on its way) lives here so it survives.
+    let state = GateState {
+        regenerate: ServerAction::<RegenerateStill>::new(),
+        approve: ServerAction::<ApproveStoryboard>::new(),
+        open: RwSignal::new(None),
+        feedback: RwSignal::new(String::new()),
+        refusal: RwSignal::new(None),
+    };
+    // After an answer: show why it was refused, and show the new state.
+    Effect::new(move |_| {
+        if let Some(result) = state.regenerate.value().get() {
+            state.refusal.set(match result {
+                Ok(answer) => answer.message(),
+                Err(_) => Some(SERVER_ERROR),
+            });
+            storyboard.refetch();
+        }
+    });
+    let navigate = use_navigate();
+    Effect::new(move |_| match state.approve.value().get() {
+        Some(Ok(GateAnswer::Accepted)) => {
+            if let Some(id) = id() {
+                navigate(&production_path(id), Default::default());
+            }
+        }
+        Some(Ok(answer)) => {
+            state.refusal.set(answer.message());
+            storyboard.refetch();
+        }
+        Some(Err(_)) => state.refusal.set(Some(SERVER_ERROR)),
+        None => {}
+    });
+    // Check back while a still is being made again.
+    Effect::new(move |_| {
+        let busy = storyboard.with(|loaded| {
+            matches!(loaded, Some(Ok(Some(view))) if view.tiles.iter().any(|tile| tile.regenerating))
+        });
+        if busy {
+            set_timeout(move || storyboard.refetch(), POLL);
+        }
+    });
+    view! {
+        <Title text="Storyboard Gate · AI Video Studio" />
+        <Transition fallback=|| {
+            view! { <TopBar crumbs=vec!["Produksi", "Storyboard Gate"] title="Storyboard Gate" /> }
+        }>
+            {move || Suspend::new(async move {
+                match storyboard.await {
+                    Ok(Some(view)) => view! { <Gate view state /> }.into_any(),
+                    Ok(None) => view! { <NotFound /> }.into_any(),
+                    Err(_) => {
+                        view! {
+                            <TopBar crumbs=vec!["Produksi", "Storyboard Gate"] title="Storyboard Gate" />
+                            <main class="flex-1 p-[var(--space-6)]">
+                                <Alert
+                                    tone=AlertTone::Danger
+                                    title="Storyboard belum bisa dimuat"
+                                    description="Terjadi kesalahan di server. Coba muat ulang halaman."
+                                />
+                            </main>
+                        }
+                            .into_any()
+                    }
+                }
+            })}
+        </Transition>
+    }
+}
+
+#[component]
+fn NotFound() -> impl IntoView {
+    view! {
+        <TopBar crumbs=vec!["Produksi", "404"] title="Produksi tidak ditemukan" />
+        <main class="flex flex-1 flex-col items-start gap-[var(--space-4)] p-[var(--space-6)] text-[color:var(--text-secondary)]">
+            <p>"Produksi ini tidak ada."</p>
+            <A
+                href=PRODUCTIONS_PATH
+                attr:class="text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+            >
+                "Kembali ke daftar Produksi"
+            </A>
+        </main>
+    }
+}
+
+/// `k3tSzb` · Pipeline Strip: the steps up to the Final Video in one row.
+#[component]
+fn PipelineStrip(steps: Vec<(String, String)>) -> impl IntoView {
+    let last = steps.len().saturating_sub(1);
+    let items = steps
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, state))| {
+            let (marker, icon, text) = match state.as_str() {
+                "done" => (
+                    "bg-[var(--success-soft)] border-[color:var(--success)] text-[color:var(--success)]",
+                    IconName::Check,
+                    "text-[color:var(--text-primary)]",
+                ),
+                "waiting" => (
+                    "bg-[var(--warning-soft)] border-[color:var(--warning)] text-[color:var(--warning)]",
+                    IconName::Hand,
+                    "font-semibold text-[color:var(--text-primary)]",
+                ),
+                "running" => (
+                    "bg-[var(--accent-soft)] border-[color:var(--accent)] text-[color:var(--accent-hover)]",
+                    IconName::Loader,
+                    "font-semibold text-[color:var(--text-primary)]",
+                ),
+                "failed" => (
+                    "bg-[var(--danger-soft)] border-[color:var(--danger)] text-[color:var(--danger)]",
+                    IconName::X,
+                    "text-[color:var(--text-primary)]",
+                ),
+                _ => (
+                    "bg-[var(--surface-2)] border-[color:var(--border-strong)] text-[color:var(--text-muted)]",
+                    IconName::CircleDashed,
+                    "text-[color:var(--text-muted)]",
+                ),
+            };
+            let link = if state == "done" {
+                "h-px min-w-[12px] flex-1 bg-[var(--accent-border)]"
+            } else {
+                "h-px min-w-[12px] flex-1 bg-[var(--border)]"
+            };
+            view! {
+                <li class="flex shrink-0 items-center gap-[6px]">
+                    <span class=format!(
+                        "flex size-[22px] items-center justify-center rounded-[var(--radius-pill)] border {marker}",
+                    )>
+                        <Icon name=icon size=11 />
+                    </span>
+                    <span class=format!("text-[length:var(--text-xs)] {text}")>{label}</span>
+                </li>
+                {(index < last).then(|| view! { <li aria-hidden="true" class=link></li> })}
+            }
+        })
+        .collect_view();
+    view! {
+        <ol
+            data-pencil-id="k3tSzb"
+            aria-label="Pipeline"
+            class="flex w-full items-center gap-[var(--space-2)] px-[16px] py-[12px] rounded-[var(--radius-md)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            {items}
+        </ol>
+    }
+}
+
+#[component]
+fn Number(key: &'static str, value: String) -> impl IntoView {
+    view! {
+        <div class="flex flex-col gap-[2px]">
+            <span class="text-[11px] text-[color:var(--text-muted)]">{key}</span>
+            <span class="font-[family-name:var(--font-mono)] text-[15px] text-[color:var(--text-primary)]">
+                {value}
+            </span>
+        </div>
+    }
+}
+
+/// What the Operator is doing at the gate, kept across reloads.
+#[derive(Clone, Copy)]
+struct GateState {
+    regenerate: ServerAction<RegenerateStill>,
+    approve: ServerAction<ApproveStoryboard>,
+    /// The Scene whose *Ulangi* popover is open.
+    open: RwSignal<Option<i64>>,
+    feedback: RwSignal<String>,
+    /// Why the last answer was not taken.
+    refusal: RwSignal<Option<&'static str>>,
+}
+
+const SERVER_ERROR: &str = "Terjadi kesalahan di server. Coba lagi sebentar lagi.";
+
+#[component]
+fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
+    let id = view.id;
+    let GateState {
+        regenerate,
+        approve,
+        open,
+        feedback,
+        refusal,
+    } = state;
+
+    let busy = view.tiles.iter().any(|tile| tile.regenerating);
+    let at_gate = view.at_gate;
+    let open_for = Callback::new(move |scene: i64| {
+        feedback.set(String::new());
+        open.set(Some(scene));
+    });
+    let tiles = view
+        .tiles
+        .iter()
+        .cloned()
+        .map(|tile| {
+            view! {
+                <StoryboardTile
+                    tile
+                    aspect_ratio=view.aspect_ratio.clone()
+                    on_regenerate=open_for
+                    can_regenerate=Signal::derive(move || {
+                        at_gate && !regenerate.pending().get() && open.get().is_none()
+                    })
+                />
+            }
+        })
+        .collect_view();
+    let numbers_of = view.tiles.clone();
+    let scene_number = move |scene: i64| {
+        numbers_of
+            .iter()
+            .find(|tile| tile.scene_id == scene)
+            .map_or(0, |tile| tile.number)
+    };
+    let still_price = view.still_price.clone();
+    let popover = move || {
+        open.get().map(|scene| {
+            let number = scene_number(scene);
+            let price = still_price.clone();
+            view! {
+                <div
+                    class="fixed inset-0 z-40 flex items-center justify-center bg-[color-mix(in_srgb,black_40%,transparent)]"
+                    on:click=move |_| open.set(None)
+                >
+                    <form
+                        data-pencil-id="BuppE"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="regenerate-title"
+                        class="flex w-[360px] max-w-full flex-col gap-[12px] p-[16px] rounded-[var(--radius-md)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] shadow-[0_16px_40px_color-mix(in_srgb,black_80%,transparent)]"
+                        on:click=|ev| ev.stop_propagation()
+                        on:submit=move |ev| {
+                            ev.prevent_default();
+                            regenerate
+                                .dispatch(RegenerateStill {
+                                    production: id,
+                                    scene,
+                                    feedback: feedback.get_untracked(),
+                                });
+                            open.set(None);
+                        }
+                    >
+                        <h2
+                            id="regenerate-title"
+                            class="text-[14px] font-medium text-[color:var(--text-primary)]"
+                        >
+                            {format!("Ulangi still Scene {number}")}
+                        </h2>
+                        <Textarea
+                            label="Arahan (opsional)"
+                            name="feedback"
+                            value=feedback
+                            placeholder="Misalnya: spionnya lebih dekat, ada siluet samar."
+                        />
+                        <div class="flex w-full justify-end gap-[var(--space-2)]">
+                            <button
+                                type="button"
+                                on:click=move |_| open.set(None)
+                                class="cursor-pointer px-[14px] py-[6px] rounded-[var(--radius-pill)] text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]"
+                            >
+                                "Batal"
+                            </button>
+                            <Button
+                                kind=ButtonKind::Primary
+                                size=ButtonSize::Sm
+                                button_type="submit"
+                                icon=IconName::RefreshCw
+                            >
+                                {format!("Ulangi · ~{price}")}
+                            </Button>
+                        </div>
+                    </form>
+                </div>
+            }
+        })
+    };
+
+    let voice_track = NodeRef::<html::Audio>::new();
+    let playing_all = RwSignal::new(false);
+    let has_track = view.voice_track_url.is_some();
+    let play_all = move |_| {
+        if let Some(audio) = voice_track.get_untracked() {
+            if audio.paused() {
+                let _ = audio.play();
+            } else {
+                let _ = audio.pause();
+            }
+        }
+    };
+
+    let crumb: String = view.idea.chars().take(40).collect();
+    let decision = if at_gate {
+        view! {
+            <section
+                data-pencil-id="i0pue"
+                aria-label="Keputusan Storyboard"
+                class="flex w-full flex-wrap items-center gap-[24px] px-[20px] py-[16px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-decision-bar border border-[color:var(--warning)]"
+            >
+                <div class="flex min-w-[200px] flex-1 flex-col items-start gap-[4px]">
+                    <Badge tone=BadgeTone::Warning label="Menunggu review Storyboard" />
+                    <p class="text-[16px] leading-[1.35] text-[color:var(--text-primary)]">
+                        "Periksa tampilan setiap Scene sebelum visual final dibuat"
+                    </p>
+                </div>
+                <div data-pencil-id="o62D5m" class="flex items-center gap-[28px]">
+                    <Number key="Durasi suara" value=view.voiced.clone() />
+                    <Number key="Scene" value=view.scene_summary.clone() />
+                    <Number key="Perkiraan biaya" value=view.estimated_cost.clone() />
+                    <Number key="Sisa budget" value=view.budget_left.clone() />
+                </div>
+                <audio
+                    node_ref=voice_track
+                    src=view.voice_track_url.clone()
+                    preload="none"
+                    on:play=move |_| playing_all.set(true)
+                    on:pause=move |_| playing_all.set(false)
+                    on:ended=move |_| playing_all.set(false)
+                ></audio>
+                <button
+                    data-pencil-id="JmGBh"
+                    type="button"
+                    disabled=!has_track
+                    aria-pressed=move || playing_all.get().to_string()
+                    on:click=play_all
+                    class="inline-flex cursor-pointer items-center justify-center gap-[var(--space-2)] px-[20px] py-[10px] rounded-[var(--radius-pill)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    {move || {
+                        let name = if playing_all.get() { IconName::Pause } else { IconName::Play };
+                        view! { <Icon name size=16 /> }
+                    }}
+                    {move || if playing_all.get() { "Jeda" } else { "Putar semua" }}
+                </button>
+                <form on:submit=move |ev| {
+                    ev.prevent_default();
+                    approve.dispatch(ApproveStoryboard { production: id });
+                }>
+                    <Button
+                        kind=ButtonKind::Primary
+                        button_type="submit"
+                        icon=IconName::Check
+                        disabled=Signal::derive(move || busy || approve.pending().get())
+                    >
+                        "Setujui Storyboard"
+                    </Button>
+                </form>
+            </section>
+        }
+        .into_any()
+    } else {
+        view! {
+            <Alert
+                tone=AlertTone::Info
+                title="Storyboard tidak sedang menunggu review"
+                description="Storyboard Gate hanya bisa dijawab saat Produksi berhenti di sini."
+            />
+            <A
+                href=production_path(id)
+                attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+            >
+                "Lihat Produksi"
+            </A>
+        }
+        .into_any()
+    };
+
+    view! {
+        <div data-pencil-id="f2QOiI" class="flex min-h-0 flex-1 flex-col">
+            <TopBar
+                crumbs=vec!["Produksi".to_owned(), crumb, "Storyboard Gate".to_owned()]
+                title="Storyboard Gate"
+            />
+            <main
+                data-pencil-id="ZZ9VY"
+                class="flex flex-1 flex-col gap-[24px] overflow-y-auto p-[32px]"
+            >
+                <PipelineStrip steps=view.pipeline.clone() />
+                {decision}
+                {move || {
+                    refusal
+                        .get()
+                        .map(|message| {
+                            view! {
+                                <Alert
+                                    tone=AlertTone::Warning
+                                    title="Jawaban belum diterima"
+                                    description=message
+                                />
+                            }
+                        })
+                }}
+                <div
+                    data-pencil-id="A28HC"
+                    class="grid w-full grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-[20px]"
+                >
+                    {tiles}
+                </div>
+            </main>
+            {popover}
+        </div>
+    }
+}

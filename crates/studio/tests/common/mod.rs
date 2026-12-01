@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use db::testing::TestDb;
 use providers::Providers;
-use studio::{AssetStore, ManualClock, NicheId, NicheSettings, ProductionId, Studio};
+use studio::{
+    AssetStore, ManualClock, NicheId, NicheSettings, ProductionId, ProductionStatus, Step, Studio,
+};
 
 /// A directory under the system temp dir, removed on drop.
 pub struct TempDir(PathBuf);
@@ -59,17 +61,6 @@ pub async fn studio() -> Harness {
     studio_with(Providers::stand_ins()).await
 }
 
-/// Runs the worker until it is idle, approving every Review Gate the
-/// Production `id` waits at on the way.
-pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
-    loop {
-        studio.work_until_idle().await.expect("worker runs");
-        if studio.approve_story(id).await.is_err() {
-            break;
-        }
-    }
-}
-
 /// A Niche with the shortest Format, so Final Videos render quickly.
 pub async fn short_niche(studio: &Studio) -> NicheId {
     let mut settings = NicheSettings {
@@ -82,4 +73,37 @@ pub async fn short_niche(studio: &Studio) -> NicheId {
         .create_niche(settings)
         .await
         .expect("Niche is created")
+}
+
+/// Runs the Production `id` until it waits at the Storyboard Gate,
+/// passing the gates before it.
+pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
+    loop {
+        studio.work_until_idle().await.expect("work runs");
+        let production = studio.production(id).await.unwrap().expect("exists");
+        match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Story) => {
+                studio.approve_story(id).await.expect("approved");
+            }
+            _ => return,
+        }
+    }
+}
+
+/// Runs the Production `id` as far as it goes, approving every Review Gate
+/// it waits at.
+pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
+    loop {
+        studio.work_until_idle().await.expect("work runs");
+        let production = studio.production(id).await.unwrap().expect("exists");
+        match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Story) => {
+                studio.approve_story(id).await.expect("approved");
+            }
+            (ProductionStatus::Waiting, Step::Storyboard) => {
+                studio.approve_storyboard(id).await.expect("approved");
+            }
+            _ => return,
+        }
+    }
 }

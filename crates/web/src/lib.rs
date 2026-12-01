@@ -11,6 +11,7 @@ pub mod pages;
 pub mod password_strength;
 pub mod productions;
 pub mod story_gate;
+pub mod storyboard;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
@@ -21,6 +22,7 @@ use components::Sidebar;
 use pages::{
     EditNiche, EditNicheStyle, Login, NewNiche, NewProduction, NicheList, NotFound,
     ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword, StoryGate,
+    StoryboardGate,
 };
 
 /// The HTML document the server renders around [`App`].
@@ -68,6 +70,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("produksi/baru") view=NewProduction />
                     <Route path=path!("produksi/:id") view=ProductionDetail />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
+                    <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />
                     <Route path=path!("niche") view=NicheList />
                     <Route path=path!("niche/baru") view=NewNiche />
                     <Route path=path!("niche/:id") view=EditNiche />

@@ -105,7 +105,7 @@ async fn approving_the_story_voices_every_line_and_runs_on_to_the_final_video() 
     let studio = &harness.studio;
 
     studio.approve_story(id).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -189,7 +189,7 @@ async fn inline_edits_of_lines_scene_descriptions_and_scene_order_persist() {
 
     // The edited Story is the one that gets voiced.
     studio.approve_story(id).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
 }

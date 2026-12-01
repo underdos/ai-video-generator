@@ -16,6 +16,20 @@ pub fn production_path(id: i64) -> String {
     format!("/produksi/{id}")
 }
 
+/// The Storyboard Gate of the Production `id`.
+pub fn storyboard_path(id: i64) -> String {
+    format!("/produksi/{id}/storyboard")
+}
+
+/// The Axum route that serves a Production's recorded files.
+pub const MEDIA_ROUTE: &str = "/media/produksi/{id}/{*key}";
+
+/// The URL of the file `key` (an asset key such as `scene-12/still.png`) of
+/// the Production `id`.
+pub fn media_url(id: i64, key: &str) -> String {
+    format!("/media/produksi/{id}/{key}")
+}
+
 /// A Niche the modal offers, with the defaults a Production inherits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NicheChoice {

@@ -54,6 +54,7 @@ impl Studio {
     async fn run_job(&self, job: &Job) -> Result<(), Error> {
         match job.kind.as_str() {
             pipeline::ADVANCE => self.advance(job).await,
+            pipeline::REGENERATE_STILL => self.regenerate_still_now(job).await,
             other => {
                 self.fail_job(job, &format!("unknown job kind {other:?}"))
                     .await

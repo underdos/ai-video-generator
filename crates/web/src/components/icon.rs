@@ -18,6 +18,7 @@ pub enum IconName {
     CircleMinus,
     Clapperboard,
     Film,
+    Ellipsis,
     FolderOpen,
     GripVertical,
     Hand,
@@ -27,6 +28,7 @@ pub enum IconName {
     Layers,
     Lightbulb,
     Loader,
+    LoaderCircle,
     Lock,
     Megaphone,
     Mic,
@@ -36,6 +38,7 @@ pub enum IconName {
     Pencil,
     Play,
     Plus,
+    RefreshCw,
     Settings,
     ShieldCheck,
     Smartphone,
@@ -302,6 +305,20 @@ pub fn Icon(
             <line x1="10" x2="14" y1="2" y2="2" />
             <line x1="12" x2="15" y1="14" y2="11" />
             <circle cx="12" cy="14" r="8" />
+        }
+        .into_any(),
+        IconName::Ellipsis => view! {
+            <circle cx="12" cy="12" r="1" />
+            <circle cx="19" cy="12" r="1" />
+            <circle cx="5" cy="12" r="1" />
+        }
+        .into_any(),
+        IconName::LoaderCircle => view! { <path d="M21 12a9 9 0 1 1-6.219-8.56" /> }.into_any(),
+        IconName::RefreshCw => view! {
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
         }
         .into_any(),
         IconName::X => view! {

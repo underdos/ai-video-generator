@@ -36,9 +36,14 @@ use crate::{
 };
 
 pub use gates::Gate;
+pub(crate) use gates::pass as pass_gate;
+pub(crate) use storyboard::{VOICE_TRACK, still_request};
 
 /// The job kind that runs a Production's current step.
 pub(crate) const ADVANCE: &str = "production.advance";
+
+/// The job kind that makes one Scene's still again at the Storyboard Gate.
+pub(crate) const REGENERATE_STILL: &str = "storyboard.regenerate_still";
 
 /// Asset key of the Final Video.
 pub(crate) const FINAL_VIDEO: &str = "final.mp4";
@@ -156,8 +161,8 @@ pub(crate) struct ProductionRecord {
     #[allow(dead_code)] // Read by the Video Budget estimate (Slice 4).
     pub video_budget: Usd,
     pub dry_run: bool,
-    status: ProductionStatus,
-    step: Step,
+    pub status: ProductionStatus,
+    pub step: Step,
 }
 
 /// What a running step can use: the Production, its providers (stand-ins
@@ -320,6 +325,19 @@ pub(crate) fn advance_job(production: ProductionId, step: Step, now: OffsetDateT
     NewJob::new(
         ADVANCE,
         serde_json::json!({ "production": production.get(), "step": step.slug() }),
+        now,
+    )
+}
+
+/// The job that makes the still of `scene` again.
+pub(crate) fn regenerate_still_job(
+    production: ProductionId,
+    scene: i64,
+    now: OffsetDateTime,
+) -> NewJob {
+    NewJob::new(
+        REGENERATE_STILL,
+        serde_json::json!({ "production": production.get(), "scene": scene }),
         now,
     )
 }
@@ -512,6 +530,63 @@ impl Studio {
         Ok(())
     }
 
+    /// Runs a `storyboard.regenerate_still` job. A failure that will not
+    /// go away leaves the old still and records why on the Scene; the
+    /// Production keeps waiting at the Storyboard Gate either way.
+    pub(crate) async fn regenerate_still_now(&self, job: &Job) -> Result<(), Error> {
+        let production = job.payload["production"].as_i64().map(ProductionId::from);
+        let scene = job.payload["scene"].as_i64();
+        let (Some(production), Some(scene)) = (production, scene) else {
+            return self
+                .fail_job(job, "invalid storyboard.regenerate_still payload")
+                .await;
+        };
+        let Some(record) = self.production_record(production).await? else {
+            return self.complete_job(job).await;
+        };
+        let ctx = StepContext {
+            studio: self,
+            production: record,
+            step: Step::Storyboard,
+        };
+        let error = match storyboard::regenerate(&ctx, scene).await {
+            Ok(()) => return self.complete_job(job).await,
+            Err(error) => error,
+        };
+        let now = self.clock.now();
+        let message = error.to_string();
+        if error.retryable() && job.can_retry() {
+            let run_at = now
+                + time::Duration::try_from(queue::backoff(job.attempt))
+                    .unwrap_or(time::Duration::MINUTE);
+            tracing::warn!(production = production.get(), scene, %message, "still failed; retrying");
+            Queue::new(self.pool.clone())
+                .retry(job, &message, run_at, now)
+                .await?;
+            return Ok(());
+        }
+        tracing::error!(production = production.get(), scene, %message, "still failed");
+        let mut tx = self.pool.begin().await?;
+        let number: Option<i32> = sqlx::query_scalar(
+            "UPDATE scenes SET still_regenerating = false, still_error = $3 \
+             WHERE id = $1 AND production_id = $2 RETURNING position + 1",
+        )
+        .bind(scene)
+        .bind(production.get())
+        .bind(&message)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let note = format!(
+            "Scene {} · still gagal dibuat ulang: {message}",
+            number.unwrap_or_default()
+        );
+        log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
+        if Queue::fail(&mut tx, job, &message, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
     async fn complete_job(&self, job: &Job) -> Result<(), Error> {
         let mut tx = self.pool.begin().await?;
         if Queue::complete(&mut tx, job, self.clock.now()).await? {
@@ -529,7 +604,10 @@ impl Studio {
         Ok(())
     }
 
-    async fn production_record(&self, id: ProductionId) -> Result<Option<ProductionRecord>, Error> {
+    pub(crate) async fn production_record(
+        &self,
+        id: ProductionId,
+    ) -> Result<Option<ProductionRecord>, Error> {
         let row = sqlx::query(
             "SELECT p.niche_id, i.text AS idea, p.dry_run, p.aspect_ratio, p.duration_seconds, \
              p.video_budget_cents, p.status, p.step \

@@ -9,28 +9,12 @@ use providers::writer::{LineDraft, SceneDraft, StoryDraft};
 use queue::Queue;
 use sqlx::{PgConnection, Row};
 
-use crate::pipeline::{self, Step};
+use crate::pipeline::{self, Gate, Step};
 use crate::{
-    Cost, Error, Format, Language, ProductionId, ProductionStatus, StepState, Studio, Usd,
+    Cost, Error, Format, Language, ProductionId, ProductionStatus, SceneId, StepState, Studio, Usd,
 };
 
 pub use providers::writer::FactualClaim;
-
-/// Identifies a Scene.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct SceneId(i64);
-
-impl SceneId {
-    pub fn get(self) -> i64 {
-        self.0
-    }
-}
-
-impl From<i64> for SceneId {
-    fn from(id: i64) -> Self {
-        Self(id)
-    }
-}
 
 /// Identifies a Line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -385,7 +369,7 @@ async fn scene_rows(
             });
         }
         rows.push(SceneRow {
-            id: SceneId(id),
+            id: SceneId::from(id),
             beat: scene.try_get("beat")?,
             title: scene.try_get("title")?,
             visual_description: scene.try_get("visual_description")?,
@@ -545,22 +529,17 @@ impl Studio {
     pub async fn approve_story(&self, id: ProductionId) -> Result<(), StoryGateError> {
         let now = self.clock.now();
         let mut tx = self.pool.begin().await?;
-        let next = Step::Story.next().unwrap_or(Step::Story);
-        let updated = sqlx::query(
-            "UPDATE productions SET status = 'queued', step = $2, updated_at = $3 \
-             WHERE id = $1 AND status = 'waiting' AND step = 'story'",
+        let waiting: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM productions WHERE id = $1 AND status = 'waiting' AND step = 'story' \
+             FOR UPDATE",
         )
         .bind(id.get())
-        .bind(next.slug())
-        .bind(now)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if updated.rows_affected() == 0 {
+        if waiting.is_none() {
             return Err(self.refusal(id).await);
         }
-        pipeline::set_step_state(&mut tx, id, Step::Story, StepState::Done, None, now).await?;
-        pipeline::log_event(&mut tx, id, Step::Story, "Story disetujui", now).await?;
-        Queue::enqueue(&mut tx, &pipeline::advance_job(id, next, now)).await?;
+        pipeline::pass_gate(&mut tx, id, Gate::Story, "Story disetujui", now).await?;
         tx.commit().await?;
         Ok(())
     }

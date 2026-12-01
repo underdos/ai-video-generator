@@ -131,6 +131,52 @@ impl Compositor {
         Ok(())
     }
 
+    /// Mixes `voices`, each at its start, into one AAC audio file `length`
+    /// long (an `.m4a` at `output`), e.g. a Scene's voiced Lines for
+    /// playback at the Storyboard Gate. The file appears only once complete.
+    pub async fn mix_audio(
+        &self,
+        voices: &[PlacedAudio],
+        length: Duration,
+        output: &Path,
+    ) -> Result<(), CompositorError> {
+        let partial = output.with_extension("partial.m4a");
+        let result = run(&self.ffmpeg, audio_arguments(voices, length, &partial)).await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&partial).await;
+        }
+        result?;
+        tokio::fs::rename(&partial, output).await?;
+        Ok(())
+    }
+
+    /// The playing time of an audio or video file.
+    pub async fn duration(&self, file: &Path) -> Result<Duration, CompositorError> {
+        let output = run(
+            &self.ffprobe,
+            [
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+            ]
+            .into_iter()
+            .map(OsString::from)
+            .chain([file.as_os_str().to_owned()])
+            .collect(),
+        )
+        .await?;
+        let json: serde_json::Value = serde_json::from_slice(&output)
+            .map_err(|error| CompositorError::Probe(error.to_string()))?;
+        json["format"]["duration"]
+            .as_str()
+            .and_then(|seconds| seconds.parse::<f64>().ok())
+            .map(Duration::from_secs_f64)
+            .ok_or_else(|| CompositorError::Probe("duration".into()))
+    }
+
     /// Reads the size, frame rate, duration, and audio presence of `video`.
     pub async fn probe(&self, video: &Path) -> Result<Probe, CompositorError> {
         let output = run(
@@ -215,6 +261,40 @@ fn arguments(timeline: &Timeline, output: &Path) -> Vec<OsString> {
     args.push(["-pix_fmt", "yuv420p", "-r", &fps]);
     args.push(["-c:a", "aac", "-b:a", "160k", "-ar", "48000"]);
     args.push(["-movflags", "+faststart", "-t", &total]);
+    args.path(output);
+    args.0
+}
+
+/// The `ffmpeg` arguments that mix `voices` over `length` of silence.
+fn audio_arguments(voices: &[PlacedAudio], length: Duration, output: &Path) -> Vec<OsString> {
+    let total = seconds(length);
+    let mut args = Args::default();
+    args.push(["-y", "-hide_banner", "-loglevel", "error"]);
+    let silence = format!("anullsrc=r={AUDIO_RATE}:cl=stereo");
+    args.push(["-f", "lavfi", "-t", &total, "-i", &silence]);
+    for voice in voices {
+        args.push(["-i"]);
+        args.path(&voice.path);
+    }
+    let mut graph = Vec::new();
+    let mut mix = vec!["[0:a]".to_owned()];
+    for (offset, voice) in voices.iter().enumerate() {
+        let delay = voice.start.as_millis();
+        graph.push(format!(
+            "[{}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,\
+             adelay=delays={delay}:all=1[a{offset}]",
+            offset + 1
+        ));
+        mix.push(format!("[a{offset}]"));
+    }
+    graph.push(format!(
+        "{}amix=inputs={}:duration=first:normalize=0[a]",
+        mix.concat(),
+        mix.len()
+    ));
+    args.push(["-filter_complex", &graph.join(";"), "-map", "[a]"]);
+    args.push(["-c:a", "aac", "-b:a", "128k", "-ar", "48000"]);
+    args.push(["-movflags", "+faststart", "-t", &total, "-f", "mp4"]);
     args.path(output);
     args.0
 }
