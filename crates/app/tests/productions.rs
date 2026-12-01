@@ -13,7 +13,9 @@ use db::testing::TestDb;
 use providers::stand_in::StandInSpeech;
 use providers::{ProviderError, Providers};
 use serde_json::json;
-use studio::{AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Studio};
+use studio::{
+    AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Step, Studio,
+};
 
 async fn studio(url: &str) -> Studio {
     Studio::new(db::connect(url).await.expect("connect"))
@@ -55,6 +57,11 @@ async fn the_work_role_runs_a_dry_run_to_its_final_video() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let production = loop {
         let production = studio.production(id).await.unwrap().unwrap();
+        // A Dry Run waits at every Review Gate like a real Production.
+        if production.status == ProductionStatus::Waiting && production.step == Step::Storyboard {
+            studio.approve_storyboard(id).await.unwrap();
+            continue;
+        }
         let finished = matches!(
             production.status,
             ProductionStatus::Done | ProductionStatus::Failed

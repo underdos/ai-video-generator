@@ -16,6 +16,7 @@ mod operator_access;
 mod pipeline;
 mod productions;
 mod secrets;
+mod storyboard_gate;
 mod voicing;
 mod worker;
 
@@ -52,6 +53,7 @@ pub use providers::keys::Provider;
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use secrets::{MasterKey, MasterKeyError};
+pub use storyboard_gate::{SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind};
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};

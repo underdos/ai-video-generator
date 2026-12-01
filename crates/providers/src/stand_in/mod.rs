@@ -65,6 +65,11 @@ impl Script {
         self.lock().cost = cost;
     }
 
+    /// What a successful call reports now.
+    pub fn cost(&self) -> Cost {
+        self.lock().cost
+    }
+
     /// How many calls were made so far, failed ones included.
     pub fn calls(&self) -> u32 {
         self.lock().calls
@@ -344,10 +349,12 @@ impl Speech for StandInSpeech {
 }
 
 /// Stands in for fal.ai images: a dark red gradient PNG at a quarter of the
-/// requested size, tinted by the prompt so Scenes differ.
+/// requested size, tinted by the prompt so Scenes differ. It quotes the
+/// cost its script reports, and keeps every request it was sent.
 #[derive(Debug, Clone, Default)]
 pub struct StandInImages {
     script: Script,
+    requests: Arc<Mutex<Vec<ImageRequest>>>,
 }
 
 impl StandInImages {
@@ -358,6 +365,14 @@ impl StandInImages {
     pub fn script(&self) -> &Script {
         &self.script
     }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<ImageRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
 }
 
 impl ImageGenerator for StandInImages {
@@ -365,6 +380,10 @@ impl ImageGenerator for StandInImages {
         &'a self,
         request: &'a ImageRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
         let result = self.script.bill(Provider::Fal, || {
             let width = (request.width / 4).max(16);
             let height = (request.height / 4).max(16);
@@ -386,6 +405,10 @@ impl ImageGenerator for StandInImages {
             }
         });
         Box::pin(std::future::ready(result))
+    }
+
+    fn quote(&self, _request: &ImageRequest) -> Cost {
+        self.script.cost()
     }
 }
 
@@ -482,6 +505,10 @@ impl ImageGenerator for Unavailable {
         _request: &'a ImageRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
         unavailable("image")
+    }
+
+    fn quote(&self, _request: &ImageRequest) -> Cost {
+        Cost::ZERO
     }
 }
 

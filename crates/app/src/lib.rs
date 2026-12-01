@@ -16,6 +16,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use providers::Providers;
+use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::speech::ElevenLabsSpeech;
 use providers::voices::HttpVoiceCatalog;
@@ -82,6 +83,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     let real_providers = Providers {
         speech: Arc::new(ElevenLabsSpeech::new(
             &config.provider_endpoints.elevenlabs,
+            studio.key_store(),
+        )),
+        images: Arc::new(FalImages::new(
+            &config.provider_endpoints,
             studio.key_store(),
         )),
         ..Providers::unavailable()

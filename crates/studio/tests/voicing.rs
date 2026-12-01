@@ -8,7 +8,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{short_niche, studio_with};
+use common::{short_niche, studio_with, work_through_gates};
 use compositor::Compositor;
 use providers::stand_in::{StandInSpeech, StandInWriter};
 use providers::{ProviderError, Providers};
@@ -64,7 +64,7 @@ async fn produce(studio: &Studio, niche: NicheId) -> ProductionId {
         })
         .await
         .unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
     id
@@ -257,7 +257,7 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
     assert_eq!(partly.duration_ms, None, "not every Line is voiced yet");
 
     harness.clock.advance(time::Duration::minutes(1));
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");

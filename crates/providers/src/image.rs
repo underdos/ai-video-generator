@@ -1,7 +1,14 @@
 //! Image generation (fal.ai, model chosen per Niche): stills and Character
 //! References.
+//!
+//! [`FalImages`] is the real adapter; `stand_in::StandInImages` is the
+//! scriptable stand-in.
 
-use crate::{Billed, BoxFuture, Media, ProviderError};
+mod fal;
+
+pub use fal::FalImages;
+
+use crate::{Billed, BoxFuture, Cost, Media, ProviderError};
 
 /// Generates images.
 pub trait ImageGenerator: Send + Sync + 'static {
@@ -9,6 +16,11 @@ pub trait ImageGenerator: Send + Sync + 'static {
         &'a self,
         request: &'a ImageRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>>;
+
+    /// What [`ImageGenerator::generate`] would charge for `request`, from
+    /// the adapter's configured prices. Shown before the Operator asks for
+    /// an image.
+    fn quote(&self, request: &ImageRequest) -> Cost;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,4 +33,17 @@ pub struct ImageRequest {
     pub model: String,
     pub width: u32,
     pub height: u32,
+}
+
+impl ImageRequest {
+    /// The prompt with the style added, as the model is asked.
+    pub fn styled_prompt(&self) -> String {
+        let prompt = self.prompt.trim();
+        let style = self.style.trim();
+        if style.is_empty() {
+            prompt.to_owned()
+        } else {
+            format!("{prompt}\n\nStyle: {style}")
+        }
+    }
 }

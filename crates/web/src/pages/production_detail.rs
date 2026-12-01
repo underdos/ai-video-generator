@@ -8,6 +8,7 @@ use crate::components::{
 };
 use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
+    storyboard_path,
 };
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
@@ -139,6 +140,19 @@ fn Detail(production: ProductionView) -> impl IntoView {
         ),
     };
     let now_label = current.as_ref().map(step_meta).unwrap_or_default();
+    // The Storyboard Gate is answered on its own screen (US 64).
+    let storyboard_link = (production.status == "waiting"
+        && production.current_step == "storyboard")
+        .then(|| {
+            view! {
+                <A
+                    href=storyboard_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+                >
+                    "Buka Storyboard Gate"
+                </A>
+            }
+        });
     let steps = production
         .steps
         .iter()
@@ -249,6 +263,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                                     ></div>
                                 </div>
                             </div>
+                            {storyboard_link}
                         </section>
                         <section
                             data-pencil-id="R1ThGC"
