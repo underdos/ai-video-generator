@@ -12,6 +12,7 @@ mod productions;
 mod settings_api_keys;
 mod setup_api_keys;
 mod setup_password;
+mod story_gate;
 
 pub use login::Login;
 pub use new_production::NewProduction;
@@ -24,3 +25,4 @@ pub use productions::Productions;
 pub use settings_api_keys::SettingsApiKeys;
 pub use setup_api_keys::SetupApiKeys;
 pub use setup_password::SetupPassword;
+pub use story_gate::StoryGate;

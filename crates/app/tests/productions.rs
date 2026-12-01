@@ -59,6 +59,12 @@ async fn the_work_role_runs_a_dry_run_to_its_final_video() {
         if finished || tokio::time::Instant::now() > deadline {
             break production;
         }
+        if production.status == ProductionStatus::Waiting {
+            studio
+                .approve_story(id)
+                .await
+                .expect("the Story Gate waits");
+        }
         tokio::time::sleep(Duration::from_millis(250)).await;
     };
     app.shutdown().await;

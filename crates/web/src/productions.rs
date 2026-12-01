@@ -112,6 +112,7 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("story", "done") => "Story disetujui",
         ("story", "running") => "Menulis Story",
         ("story", "waiting") => "Story Gate",
+        ("story", "failed") => "Story",
         ("story", _) => "Story",
         ("voices", "done") => "Suara dibuat",
         ("voices", "running") => "Membuat suara",
@@ -139,6 +140,7 @@ pub fn status_label(status: &str, dry_run: bool) -> String {
         "waiting" => "Menunggu review",
         "done" => "Selesai",
         "failed" => "Gagal",
+        "rejected" => "Ditolak",
         _ => "—",
     };
     if dry_run {
@@ -267,6 +269,7 @@ mod convert {
             ProductionStatus::Waiting => "waiting",
             ProductionStatus::Done => "done",
             ProductionStatus::Failed => "failed",
+            ProductionStatus::Rejected => "rejected",
         }
     }
 

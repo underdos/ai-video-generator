@@ -1,0 +1,636 @@
+//! Claude as the writer: the real [`Writer`] adapter, on the Anthropic
+//! Messages API (`POST /v1/messages`).
+//!
+//! Each call asks for JSON that matches a schema (structured outputs), so
+//! the answer parses straight into the writer's plain types. The Story is
+//! written by the strongest model; the Story check and the Publish Kit use a
+//! cheaper one ([`ClaudeModels`]). A request a safety classifier declines
+//! is re-run on a fallback model by the API itself (`fallbacks: "default"`).
+//!
+//! Cost comes from the token usage Claude reports, priced per model
+//! ([`ModelPrice`]); a call answered by a fallback model is priced as that
+//! model when its price is known.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+
+use crate::keys::{ProviderEndpoints, reason, redact};
+use crate::writer::{
+    FactualClaim, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief, StoryCheck,
+    StoryCheckBrief, StoryDraft, Writer,
+};
+use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
+
+/// The API version this adapter speaks.
+const API_VERSION: &str = "2026-10-21";
+/// Lets the API re-run a declined request on a fallback model.
+const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
+/// Room for the model's thinking plus the answer, without streaming.
+const MAX_TOKENS: u32 = 16_000;
+/// A Story with thinking can take minutes.
+const TIMEOUT: Duration = Duration::from_secs(300);
+
+/// What one model costs, in US dollars per million tokens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelPrice {
+    pub model: String,
+    pub input: Cost,
+    pub output: Cost,
+    /// Writing to the prompt cache (5-minute entries).
+    pub cache_write: Cost,
+    pub cache_read: Cost,
+}
+
+impl ModelPrice {
+    fn new(model: &str, input_cents: i64, output_cents: i64, cache_read_micros: i64) -> Self {
+        let input = Cost::from_cents(input_cents);
+        Self {
+            model: model.to_owned(),
+            input,
+            output: Cost::from_cents(output_cents),
+            // 1.25 × the input price.
+            cache_write: Cost::from_micros(input.micros() * 5 / 4),
+            cache_read: Cost::from_micros(cache_read_micros),
+        }
+    }
+
+    /// Claude Opus 5.5.
+    pub fn opus() -> Self {
+        Self::new("claude-opus-5-5", 400, 2_000, 200_000)
+    }
+
+    /// Claude Sonnet 5.5.
+    pub fn sonnet() -> Self {
+        Self::new("claude-sonnet-5-5", 200, 1_000, 100_000)
+    }
+
+    /// The price of a model a request may fall back to.
+    fn known(model: &str) -> Option<Self> {
+        [
+            Self::opus(),
+            Self::sonnet(),
+            Self::new("claude-opus-5", 500, 2_500, 500_000),
+            Self::new("claude-opus-4-8", 500, 2_500, 500_000),
+            Self::new("claude-sonnet-5", 200, 1_000, 200_000),
+            Self::new("claude-haiku-5-5", 10, 50, 10_000),
+        ]
+        .into_iter()
+        .find(|price| price.model == model)
+    }
+
+    /// What `usage` (the response's `usage` object) costs at this price.
+    fn cost(&self, usage: &Value) -> Cost {
+        let tokens = |field: &str| usage.get(field).and_then(Value::as_i64).unwrap_or(0);
+        let per_million = |tokens: i64, price: Cost| {
+            let micros = i128::from(tokens) * i128::from(price.micros()) / 1_000_000;
+            Cost::from_micros(i64::try_from(micros).unwrap_or(i64::MAX))
+        };
+        per_million(tokens("input_tokens"), self.input)
+            + per_million(tokens("output_tokens"), self.output)
+            + per_million(tokens("cache_creation_input_tokens"), self.cache_write)
+            + per_million(tokens("cache_read_input_tokens"), self.cache_read)
+    }
+}
+
+/// Which model does what, and its price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeModels {
+    /// Writes and revises Stories: the strongest model.
+    pub story: ModelPrice,
+    /// Checks Stories against the Content Rules.
+    pub check: ModelPrice,
+    /// Writes Publish Kits.
+    pub publish_kit: ModelPrice,
+}
+
+impl Default for ClaudeModels {
+    fn default() -> Self {
+        Self {
+            story: ModelPrice::opus(),
+            check: ModelPrice::sonnet(),
+            publish_kit: ModelPrice::sonnet(),
+        }
+    }
+}
+
+/// The real writer, on Claude.
+#[derive(Clone)]
+pub struct ClaudeWriter {
+    client: reqwest::Client,
+    base_url: String,
+    keys: Arc<dyn KeyStore>,
+    models: ClaudeModels,
+}
+
+impl std::fmt::Debug for ClaudeWriter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClaudeWriter")
+            .field("base_url", &self.base_url)
+            .field("models", &self.models)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One request: which model, how hard to think, what to say, and the JSON
+/// schema of the answer.
+struct Ask<'a> {
+    price: &'a ModelPrice,
+    effort: &'static str,
+    system: String,
+    prompt: String,
+    schema: Value,
+}
+
+impl ClaudeWriter {
+    /// A writer on the Anthropic API at `endpoints.anthropic`, using the
+    /// Operator's key from `keys`.
+    pub fn new(endpoints: &ProviderEndpoints, keys: Arc<dyn KeyStore>) -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        Self {
+            client,
+            base_url: endpoints.anthropic.trim_end_matches('/').to_owned(),
+            keys,
+            models: ClaudeModels::default(),
+        }
+    }
+
+    /// Uses `models` instead of the default ones.
+    pub fn with_models(mut self, models: ClaudeModels) -> Self {
+        self.models = models;
+        self
+    }
+
+    /// Sends `ask` and returns the answer's JSON and what it cost.
+    async fn ask(&self, ask: Ask<'_>) -> Result<Billed<Value>, ProviderError> {
+        let key = self
+            .keys
+            .api_key(Provider::Anthropic)
+            .await?
+            .ok_or_else(|| ProviderError::fatal("no Anthropic API key is saved"))?;
+        let body = json!({
+            "model": ask.price.model,
+            "max_tokens": MAX_TOKENS,
+            "system": ask.system,
+            "messages": [{ "role": "user", "content": ask.prompt }],
+            "output_config": {
+                "effort": ask.effort,
+                "format": { "type": "json_schema", "schema": ask.schema },
+            },
+            "fallbacks": "default",
+        });
+        let response = self
+            .client
+            .post(format!("{}/v1/messages", self.base_url))
+            .header("x-api-key", &key)
+            .header("anthropic-version", API_VERSION)
+            .header("anthropic-beta", FALLBACK_BETA)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| request_failed(&error))?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if !status.is_success() {
+            let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
+            return Err(if retryable(status) {
+                ProviderError::retryable(message)
+            } else {
+                ProviderError::fatal(message)
+            });
+        }
+
+        let model = answer.get("model").and_then(Value::as_str);
+        let price = model
+            .and_then(ModelPrice::known)
+            .unwrap_or_else(|| ask.price.clone());
+        let cost = answer
+            .get("usage")
+            .map_or(Cost::ZERO, |usage| price.cost(usage));
+        match answer.get("stop_reason").and_then(Value::as_str) {
+            Some("refusal") => {
+                let why = answer
+                    .pointer("/stop_details/explanation")
+                    .and_then(Value::as_str)
+                    .unwrap_or("no reason given");
+                return Err(ProviderError::fatal(format!(
+                    "Claude declined to write this: {why}"
+                )));
+            }
+            Some("max_tokens") => {
+                return Err(ProviderError::retryable(
+                    "Claude's answer was cut off at the token limit",
+                ));
+            }
+            _ => {}
+        }
+        let json_text = answer
+            .get("content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+            .and_then(|block| block.get("text"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| ProviderError::retryable("Claude's answer has no text"))?;
+        let value = serde_json::from_str(json_text)
+            .map_err(|_| ProviderError::retryable("Claude's answer is not valid JSON"))?;
+        Ok(Billed {
+            value,
+            provider: Provider::Anthropic,
+            cost,
+        })
+    }
+}
+
+fn retryable(status: StatusCode) -> bool {
+    status == StatusCode::TOO_MANY_REQUESTS
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status.is_server_error()
+        // 529: overloaded.
+        || status.as_u16() == 529
+}
+
+fn request_failed(error: &reqwest::Error) -> ProviderError {
+    if error.is_timeout() {
+        ProviderError::retryable("Claude did not answer in time")
+    } else if error.is_connect() {
+        ProviderError::retryable("could not connect to Claude")
+    } else if error.is_builder() {
+        ProviderError::fatal("the Anthropic API key contains characters that are not allowed")
+    } else {
+        ProviderError::retryable("the request to Claude failed")
+    }
+}
+
+fn language_name(code: &str) -> &str {
+    match code {
+        "id" => "Bahasa Indonesia",
+        "en" => "English",
+        other => other,
+    }
+}
+
+/// The Content Rules every Story obeys, plus the Niche's avoid-list.
+fn content_rules(avoid: &[String]) -> String {
+    let mut rules = String::from(
+        "- No identifiable real people (living or dead, public or private). Invent names.\n\
+         - No copyrighted characters, brands, products, or trademarks.\n\
+         - No factual claims about the real world unless the Trend Evidence backs them; \
+         otherwise tell it as fiction or folklore.\n",
+    );
+    for topic in avoid.iter().filter(|topic| !topic.trim().is_empty()) {
+        rules.push_str(&format!("- Never touch this topic: {}\n", topic.trim()));
+    }
+    rules
+}
+
+fn story_json(story: &StoryDraft) -> Value {
+    json!({
+        "title": story.title,
+        "mood": story.mood,
+        "scenes": story.scenes.iter().map(|scene| json!({
+            "beat": scene.beat,
+            "title": scene.title,
+            "visual_description": scene.visual_description,
+            "lines": scene.lines.iter().map(|line| json!({ "text": line.text })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn story_schema(beats: &[String]) -> Value {
+    let beat = if beats.is_empty() {
+        json!({ "type": "string" })
+    } else {
+        json!({ "type": "string", "enum": beats })
+    };
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "mood", "scenes"],
+        "properties": {
+            "title": { "type": "string" },
+            "mood": { "type": "string" },
+            "scenes": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["beat", "title", "visual_description", "lines"],
+                    "properties": {
+                        "beat": beat,
+                        "title": { "type": "string" },
+                        "visual_description": { "type": "string" },
+                        "lines": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["text"],
+                                "properties": { "text": { "type": "string" } },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn story_system() -> String {
+    "You write Stories for short faceless videos: a Narrator speaks over a sequence of \
+     Scenes, each shown as one generated image. A Story is a list of Scenes; each Scene has \
+     a visual description (what the image shows, concrete and filmable, no text overlays) \
+     and the Lines the Narrator speaks over it. Hook the viewer within the first three \
+     seconds. Follow the Story Template beats in order and tag each Scene with the beat it \
+     plays. Write every Line to be read aloud: short sentences, no stage directions, no \
+     speaker names. Stay within the Word Budget: the spoken words of all Lines together \
+     must land within 10% of it. Obey the Content Rules strictly."
+        .to_owned()
+}
+
+fn story_prompt(brief: &StoryBrief) -> String {
+    let beats: String = brief
+        .beats
+        .iter()
+        .map(|beat| {
+            let optional = if beat.optional { " (optional)" } else { "" };
+            format!("- {}{optional}: {}\n", beat.name, beat.description)
+        })
+        .collect();
+    let mut prompt = format!(
+        "Idea: {idea}\n\
+         Content direction of the channel: {direction}\n\
+         Language of every Line, title, and visual description: {language}\n\
+         Target duration: {duration} seconds\n\
+         Word Budget: {budget} spoken words in total\n\n\
+         Story Template beats, in order:\n{beats}\n\
+         Content Rules:\n{rules}\n\
+         Every Line is spoken by the Narrator. Give each Scene a title of a few words and a \
+         one- or two-word mood for the whole Story (it picks the music).",
+        idea = brief.idea,
+        direction = brief.content_direction,
+        language = language_name(&brief.language),
+        duration = brief.duration_seconds,
+        budget = brief.word_budget,
+        rules = content_rules(&brief.avoid),
+    );
+    if let Some(revision) = &brief.revision {
+        prompt.push_str(&format!(
+            "\n\nRevise this Story, which the Operator reviewed:\n{previous}\n\n\
+             The Operator's feedback: {feedback}\n\
+             Apply the feedback; keep what it does not ask to change. The rules above still \
+             hold.",
+            previous = story_json(&revision.previous),
+            feedback = revision.feedback,
+        ));
+    }
+    prompt
+}
+
+fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
+    let malformed = || ProviderError::retryable("Claude's Story does not match the schema");
+    let text = |value: &Value, field: &str| {
+        value
+            .get(field)
+            .and_then(Value::as_str)
+            .map(|text| text.trim().to_owned())
+    };
+    let scenes = value
+        .get("scenes")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|scene| {
+            Ok(SceneDraft {
+                beat: text(scene, "beat").filter(|beat| !beat.is_empty()),
+                title: text(scene, "title").unwrap_or_default(),
+                visual_description: text(scene, "visual_description").ok_or_else(malformed)?,
+                lines: scene
+                    .get("lines")
+                    .and_then(Value::as_array)
+                    .ok_or_else(malformed)?
+                    .iter()
+                    .map(|line| {
+                        Ok(LineDraft {
+                            character: None,
+                            text: text(line, "text").ok_or_else(malformed)?,
+                        })
+                    })
+                    .collect::<Result<_, ProviderError>>()?,
+            })
+        })
+        .collect::<Result<_, ProviderError>>()?;
+    Ok(StoryDraft {
+        title: text(value, "title").ok_or_else(malformed)?,
+        mood: text(value, "mood").unwrap_or_default(),
+        scenes,
+    })
+}
+
+fn check_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_violations", "factual_claims"],
+        "properties": {
+            "rule_violations": { "type": "array", "items": { "type": "string" } },
+            "factual_claims": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["claim", "supported"],
+                    "properties": {
+                        "claim": { "type": "string" },
+                        "supported": { "type": "boolean" },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn check_prompt(brief: &StoryCheckBrief) -> String {
+    let evidence = if brief.evidence.is_empty() {
+        "(none: the Idea came from the Operator, not from research)".to_owned()
+    } else {
+        brief
+            .evidence
+            .iter()
+            .map(|item| format!("- {item}\n"))
+            .collect()
+    };
+    format!(
+        "Check this Story against the Content Rules.\n\nContent Rules:\n{rules}\n\
+         Trend Evidence:\n{evidence}\n\nStory:\n{story}\n\n\
+         List every breach of a Content Rule, each as one short sentence in {language} that \
+         names the Scene and what breaks the rule; an empty list when there is none. Then \
+         list every statement the Story presents as real-world fact (not fiction or \
+         folklore), each marked supported only when the Trend Evidence backs it.",
+        rules = content_rules(&brief.avoid),
+        story = story_json(&brief.story),
+        language = language_name(&brief.language),
+    )
+}
+
+fn parse_check(value: &Value) -> Result<StoryCheck, ProviderError> {
+    let malformed = || ProviderError::retryable("Claude's Story check does not match the schema");
+    let rule_violations = value
+        .get("rule_violations")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let factual_claims = value
+        .get("factual_claims")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|claim| {
+            Ok(FactualClaim {
+                claim: claim
+                    .get("claim")
+                    .and_then(Value::as_str)
+                    .ok_or_else(malformed)?
+                    .trim()
+                    .to_owned(),
+                supported: claim
+                    .get("supported")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(malformed)?,
+            })
+        })
+        .collect::<Result<_, ProviderError>>()?;
+    Ok(StoryCheck {
+        rule_violations,
+        factual_claims,
+    })
+}
+
+fn publish_kit_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "description", "hashtags"],
+        "properties": {
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "hashtags": { "type": "array", "items": { "type": "string" } },
+        },
+    })
+}
+
+fn parse_publish_kit(value: &Value) -> Result<PublishKitDraft, ProviderError> {
+    let malformed = || ProviderError::retryable("Claude's Publish Kit does not match the schema");
+    let text = |field: &str| {
+        value
+            .get(field)
+            .and_then(Value::as_str)
+            .map(|text| text.trim().to_owned())
+            .ok_or_else(malformed)
+    };
+    Ok(PublishKitDraft {
+        title: text("title")?,
+        description: text("description")?,
+        hashtags: value
+            .get("hashtags")
+            .and_then(Value::as_array)
+            .ok_or_else(malformed)?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|tag| tag.trim().trim_start_matches('#').to_owned())
+            .filter(|tag| !tag.is_empty())
+            .collect(),
+    })
+}
+
+impl Writer for ClaudeWriter {
+    fn write_story<'a>(
+        &'a self,
+        brief: &'a StoryBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        Box::pin(async move {
+            let beats: Vec<String> = brief.beats.iter().map(|beat| beat.name.clone()).collect();
+            let billed = self
+                .ask(Ask {
+                    price: &self.models.story,
+                    effort: "high",
+                    system: story_system(),
+                    prompt: story_prompt(brief),
+                    schema: story_schema(&beats),
+                })
+                .await?;
+            Ok(Billed {
+                value: parse_story(&billed.value)?,
+                provider: billed.provider,
+                cost: billed.cost,
+            })
+        })
+    }
+
+    fn check_story<'a>(
+        &'a self,
+        brief: &'a StoryCheckBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>> {
+        Box::pin(async move {
+            let billed = self
+                .ask(Ask {
+                    price: &self.models.check,
+                    effort: "medium",
+                    system: "You review short-video Stories for a channel's Content Rules. \
+                             Be strict about the rules and literal about what the Story says."
+                        .to_owned(),
+                    prompt: check_prompt(brief),
+                    schema: check_schema(),
+                })
+                .await?;
+            Ok(Billed {
+                value: parse_check(&billed.value)?,
+                provider: billed.provider,
+                cost: billed.cost,
+            })
+        })
+    }
+
+    fn write_publish_kit<'a>(
+        &'a self,
+        brief: &'a PublishKitBrief,
+    ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        Box::pin(async move {
+            let prompt = format!(
+                "Write the upload copy for this short video, in {language}.\n\
+                 Idea: {idea}\nStory title: {title}\nWhat the Narrator says:\n{transcript}\n\n\
+                 Give a catchy title (at most 100 characters), a description of two or three \
+                 sentences, and 5 to 10 hashtags without the # sign.",
+                language = language_name(&brief.language),
+                idea = brief.idea,
+                title = brief.story_title,
+                transcript = brief.transcript,
+            );
+            let billed = self
+                .ask(Ask {
+                    price: &self.models.publish_kit,
+                    effort: "low",
+                    system: "You write upload copy for short videos.".to_owned(),
+                    prompt,
+                    schema: publish_kit_schema(),
+                })
+                .await?;
+            Ok(Billed {
+                value: parse_publish_kit(&billed.value)?,
+                provider: billed.provider,
+                cost: billed.cost,
+            })
+        })
+    }
+}

@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{short_niche, studio, studio_with};
+use common::{short_niche, studio, studio_with, work_through_gates};
 use compositor::Compositor;
 use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
 use providers::{Cost, ProviderError, Providers};
@@ -43,7 +43,7 @@ async fn a_dry_run_goes_through_every_step_to_a_playable_final_video() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, true)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().expect("exists");
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -106,7 +106,7 @@ async fn every_provider_call_is_charged_to_the_production() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -118,8 +118,9 @@ async fn every_provider_call_is_charged_to_the_production() {
             .map(|entry| entry.charge.cost)
             .collect::<Vec<_>>()
     };
-    // Story and Publish Kit; one voice per Line; one still per Scene; one music bed.
-    assert_eq!(charged(Capability::Writing), vec![Cost::from_cents(2); 2]);
+    // Story, its check, and Publish Kit; one voice per Line; one still per
+    // Scene; one music bed.
+    assert_eq!(charged(Capability::Writing), vec![Cost::from_cents(2); 3]);
     let lines = priced.speech.script().calls() as usize;
     let scenes = priced.images.script().calls() as usize;
     assert!(lines >= 2 && scenes >= 2, "{lines} Lines, {scenes} Scenes");
@@ -151,7 +152,7 @@ async fn a_dry_run_spends_nothing_and_never_calls_real_providers() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, true)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -183,7 +184,7 @@ async fn a_format_override_applies_to_this_production_only() {
         })
         .await
         .unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.format, format);
@@ -252,14 +253,14 @@ async fn a_transient_provider_failure_is_retried_after_a_backoff_without_paying_
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let waiting = studio.production(id).await.unwrap().unwrap();
     assert_eq!(waiting.status, ProductionStatus::Running);
     assert_eq!(waiting.step, Step::Voices);
 
     harness.clock.advance(time::Duration::minutes(1));
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -285,7 +286,7 @@ async fn a_fatal_provider_failure_fails_the_production_at_its_step() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Failed);

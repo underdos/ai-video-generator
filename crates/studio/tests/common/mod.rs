@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use db::testing::TestDb;
 use providers::Providers;
-use studio::{AssetStore, ManualClock, NicheId, NicheSettings, Studio};
+use studio::{AssetStore, ManualClock, NicheId, NicheSettings, ProductionId, Studio};
 
 /// A directory under the system temp dir, removed on drop.
 pub struct TempDir(PathBuf);
@@ -57,6 +57,17 @@ pub async fn studio_with(providers: Providers) -> Harness {
 
 pub async fn studio() -> Harness {
     studio_with(Providers::stand_ins()).await
+}
+
+/// Runs the worker until it is idle, approving every Review Gate the
+/// Production `id` waits at on the way.
+pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
+    loop {
+        studio.work_until_idle().await.expect("worker runs");
+        if studio.approve_story(id).await.is_err() {
+            break;
+        }
+    }
 }
 
 /// A Niche with the shortest Format, so Final Videos render quickly.

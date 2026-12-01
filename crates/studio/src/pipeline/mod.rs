@@ -108,7 +108,6 @@ pub(crate) enum StepOutcome {
     /// Done; move on. `detail` is the note shown on the step.
     Advance { detail: String },
     /// Pause at `gate` until the Operator answers it.
-    #[allow(dead_code)] // Gate tickets make gates wait.
     Wait { gate: Gate, detail: String },
 }
 
@@ -570,7 +569,7 @@ impl Studio {
     }
 }
 
-async fn set_step_state(
+pub(crate) async fn set_step_state(
     tx: &mut PgConnection,
     production: ProductionId,
     step: Step,

@@ -9,6 +9,7 @@ use crate::components::{
 use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
 };
+use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
 /// pipeline steps and their status, the activity log, and spending. Live
@@ -97,7 +98,7 @@ fn status_tone(status: &str) -> BadgeTone {
         "running" => BadgeTone::Info,
         "waiting" => BadgeTone::Warning,
         "done" => BadgeTone::Success,
-        "failed" => BadgeTone::Danger,
+        "failed" | "rejected" => BadgeTone::Danger,
         _ => BadgeTone::Neutral,
     }
 }
@@ -116,8 +117,31 @@ fn Detail(production: ProductionView) -> impl IntoView {
         .iter()
         .find(|step| step.slug == production.current_step)
         .cloned();
+    // The Story Gate is open while the Story waits there or is being revised.
+    let story_gate = (production.current_step == "story")
+        .then_some(current.as_ref())
+        .flatten()
+        .and_then(|step| {
+            let revising = step.detail.as_deref().is_some_and(|d| d.starts_with("Revisi"));
+            match step.state.as_str() {
+                "waiting" => Some("Review Story"),
+                "running" if revising => Some("Lihat revisi Story"),
+                _ => None,
+            }
+        })
+        .map(|label| {
+            view! {
+                <A
+                    href=story_gate_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] rounded-[var(--radius-pill)] px-[20px] py-[10px] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-body)] font-medium text-[color:var(--on-accent)]"
+                >
+                    {label}
+                </A>
+            }
+        });
     let now_title = match production.status.as_str() {
         "done" => "Final Video siap".to_owned(),
+        "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
         "failed" => format!(
             "Gagal · {}",
             current
@@ -240,6 +264,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                                     ></div>
                                 </div>
                             </div>
+                            {story_gate}
                         </section>
                         <section
                             data-pencil-id="R1ThGC"
