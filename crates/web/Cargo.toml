@@ -36,6 +36,8 @@ serde.workspace = true
 studio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+# DataTransfer for dragging Story Template beats.
+web-sys.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

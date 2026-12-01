@@ -66,3 +66,30 @@
     color-mix(in srgb, var(--accent) 3%, transparent)
   );
 }
+
+/* Segment (nw8P1), active state: an accent wash from top to bottom. */
+@utility bg-gradient-segment-active {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 25%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent)
+  );
+}
+
+/* Empty State (nFIUT): a faint red glow from the top centre. */
+@utility bg-gradient-empty-state {
+  background-image: radial-gradient(
+    120% 120% at 50% 0%,
+    color-mix(in srgb, var(--accent) 8%, transparent),
+    transparent
+  );
+}
+
+/* S1-06 Niche card (hover) and S1-07 Ringkasan panel: a red glow from the top. */
+@utility bg-gradient-card-glow {
+  background-image: radial-gradient(
+    140% 120% at 10% 0%,
+    color-mix(in srgb, var(--accent) 12%, transparent),
+    transparent
+  );
+}

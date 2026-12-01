@@ -3,6 +3,7 @@
 //! (server functions, added by later tickets). UI copy is Bahasa Indonesia.
 
 pub mod components;
+pub mod niches;
 pub mod operator_access;
 pub mod pages;
 pub mod password_strength;
@@ -13,7 +14,7 @@ use leptos_router::components::{Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::path;
 
 use components::Sidebar;
-use pages::{Login, NotFound, Productions, SetupPassword};
+use pages::{EditNiche, Login, NewNiche, NicheList, NotFound, Productions, SetupPassword};
 
 /// The HTML document the server renders around [`App`].
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -56,6 +57,9 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("setup") view=SetupPassword />
                 <ParentRoute path=path!("") view=|| view! { <StudioShell><Outlet /></StudioShell> }>
                     <Route path=path!("") view=Productions />
+                    <Route path=path!("niche") view=NicheList />
+                    <Route path=path!("niche/baru") view=NewNiche />
+                    <Route path=path!("niche/:id") view=EditNiche />
                 </ParentRoute>
             </Routes>
         </Router>

@@ -4,14 +4,17 @@ use super::icon::{Icon, IconName};
 
 /// pen.dev `ySovT` · Top Bar: breadcrumb, page title, and an actions slot.
 #[component]
-pub fn TopBar(
+pub fn TopBar<C>(
     /// Breadcrumb trail; the last crumb is the current location.
-    crumbs: Vec<&'static str>,
+    crumbs: Vec<C>,
     #[prop(into)] title: String,
     /// Actions on the right (pen.dev slot `TkzHx`).
     #[prop(optional)]
     children: Option<Children>,
-) -> impl IntoView {
+) -> impl IntoView
+where
+    C: Into<String> + 'static,
+{
     let last = crumbs.len().saturating_sub(1);
     let trail = crumbs
         .into_iter()
@@ -33,7 +36,7 @@ pub fn TopBar(
                             />
                         }
                     })}
-                <span class=color>{crumb}</span>
+                <span class=color>{Into::<String>::into(crumb)}</span>
             }
         })
         .collect_view();

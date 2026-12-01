@@ -55,7 +55,33 @@ pub async fn request(
     if !form.is_empty() {
         builder = builder.form(form);
     }
-    let response = builder.send().await.expect("request succeeds");
+    reply(builder.send().await.expect("request succeeds")).await
+}
+
+/// POSTs `body` as JSON (for server functions with `input = Json`) with a
+/// session cookie.
+pub async fn request_json(
+    app: &Running,
+    path: &str,
+    cookie: &str,
+    body: &serde_json::Value,
+) -> Reply {
+    let addr = app.http_addr().expect("role serves HTTP");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+    let response = client
+        .post(format!("http://{addr}{path}"))
+        .header("cookie", cookie)
+        .json(body)
+        .send()
+        .await
+        .expect("request succeeds");
+    reply(response).await
+}
+
+async fn reply(response: reqwest::Response) -> Reply {
     let header = |name: &str| {
         response
             .headers()

@@ -6,6 +6,7 @@
 //! Production) lives here as the `pipeline` module.
 
 mod clock;
+mod niches;
 mod operator_access;
 
 use std::sync::Arc;
@@ -13,6 +14,11 @@ use std::sync::Arc;
 use db::PgPool;
 
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use niches::{
+    AspectRatio, Format, Language, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, Niche, NicheId,
+    NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
+    Usd, default_story_template,
+};
 pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,

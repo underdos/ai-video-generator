@@ -7,20 +7,30 @@ pub enum IconName {
     ArrowRight,
     Bell,
     Check,
+    ChevronDown,
     ChevronRight,
     CircleAlert,
     CircleCheck,
+    CircleDot,
     Clapperboard,
+    GripVertical,
     Info,
     Layers,
     Lightbulb,
     Lock,
+    Megaphone,
+    Monitor,
     OctagonAlert,
     Pause,
     Plus,
     Settings,
+    ShieldCheck,
+    Smartphone,
     Sparkles,
+    TrendingUp,
     Wallet,
+    X,
+    Zap,
 }
 
 #[component]
@@ -116,6 +126,59 @@ pub fn Icon(
         IconName::Wallet => view! {
             <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
             <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+        }
+        .into_any(),
+        IconName::ChevronDown => view! {
+            <path d="m6 9 6 6 6-6" />
+        }
+        .into_any(),
+        IconName::CircleDot => view! {
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="1" />
+        }
+        .into_any(),
+        IconName::GripVertical => view! {
+            <circle cx="9" cy="12" r="1" />
+            <circle cx="9" cy="5" r="1" />
+            <circle cx="9" cy="19" r="1" />
+            <circle cx="15" cy="12" r="1" />
+            <circle cx="15" cy="5" r="1" />
+            <circle cx="15" cy="19" r="1" />
+        }
+        .into_any(),
+        IconName::Megaphone => view! {
+            <path d="m3 11 18-5v12L3 14v-3z" />
+            <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+        }
+        .into_any(),
+        IconName::Monitor => view! {
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" x2="16" y1="21" y2="21" />
+            <line x1="12" x2="12" y1="17" y2="21" />
+        }
+        .into_any(),
+        IconName::ShieldCheck => view! {
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+            <path d="m9 12 2 2 4-4" />
+        }
+        .into_any(),
+        IconName::Smartphone => view! {
+            <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+            <path d="M12 18h.01" />
+        }
+        .into_any(),
+        IconName::TrendingUp => view! {
+            <path d="M16 7h6v6" />
+            <path d="m22 7-8.5 8.5-5-5L2 17" />
+        }
+        .into_any(),
+        IconName::X => view! {
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+        }
+        .into_any(),
+        IconName::Zap => view! {
+            <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
         }
         .into_any(),
     };
