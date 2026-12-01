@@ -11,7 +11,8 @@ use crate::productions::{
 };
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
-/// pipeline steps and their status, the activity log, and spending. Live
+/// pipeline steps and their status (with voicing progress, `Line 3 dari
+/// 14`, and the voiced duration), the activity log, and spending. Live
 /// updates arrive with the dashboard ticket; for now the page shows the
 /// state when it was loaded.
 #[component]
@@ -110,12 +111,20 @@ fn Detail(production: ProductionView) -> impl IntoView {
         .iter()
         .filter(|step| step.state == "done")
         .count();
-    let percent = done * 100 / production.steps.len().max(1);
     let current = production
         .steps
         .iter()
         .find(|step| step.slug == production.current_step)
         .cloned();
+    // While Lines are being voiced, the bar follows the Lines; otherwise
+    // it follows the pipeline steps.
+    let voicing_now = current
+        .as_ref()
+        .is_some_and(|step| step.slug == "voices" && step.state == "running");
+    let percent = match &production.voicing {
+        Some(voicing) if voicing_now => voicing.percent() as usize,
+        _ => done * 100 / production.steps.len().max(1),
+    };
     let now_title = match production.status.as_str() {
         "done" => "Final Video siap".to_owned(),
         "failed" => format!(

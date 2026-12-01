@@ -13,13 +13,15 @@
 mod encode;
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::writer::{
-    LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief, StoryDraft, Writer,
+    FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief, StoryDraft,
+    Writer,
 };
 use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError};
 
@@ -29,7 +31,8 @@ pub struct Script(Arc<Mutex<ScriptState>>);
 
 #[derive(Debug, Default)]
 struct ScriptState {
-    failures: VecDeque<ProviderError>,
+    /// How the next calls go: `None` succeeds, `Some` fails.
+    failures: VecDeque<Option<ProviderError>>,
     cost: Cost,
     calls: u32,
 }
@@ -43,7 +46,17 @@ impl Script {
     pub fn fail_next(&self, times: u32, error: ProviderError) {
         let mut state = self.lock();
         for _ in 0..times {
-            state.failures.push_back(error.clone());
+            state.failures.push_back(Some(error.clone()));
+        }
+    }
+
+    /// The next `times` calls succeed, before any failure queued after
+    /// this. With [`Script::fail_next`], it makes a later call fail, e.g.
+    /// the second Line's voice.
+    pub fn pass_next(&self, times: u32) {
+        let mut state = self.lock();
+        for _ in 0..times {
+            state.failures.push_back(None);
         }
     }
 
@@ -61,7 +74,7 @@ impl Script {
     fn call(&self) -> Result<Cost, ProviderError> {
         let mut state = self.lock();
         state.calls += 1;
-        match state.failures.pop_front() {
+        match state.failures.pop_front().flatten() {
             Some(error) => Err(error),
             None => Ok(state.cost),
         }
@@ -115,6 +128,16 @@ impl Writer for StandInWriter {
         Box::pin(std::future::ready(result))
     }
 
+    fn fit_story<'a>(
+        &'a self,
+        brief: &'a FitBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        let result = self
+            .script
+            .bill(Provider::Anthropic, || fitted_story(brief));
+        Box::pin(std::future::ready(result))
+    }
+
     fn write_publish_kit<'a>(
         &'a self,
         brief: &'a PublishKitBrief,
@@ -135,27 +158,7 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
     let scene_count = (brief.duration_seconds / SECONDS_PER_SCENE).clamp(2, 12);
     let lines_per_scene = if brief.duration_seconds >= 30 { 2 } else { 1 };
     let line_count = scene_count * lines_per_scene;
-    let vocabulary: &[&str] = match brief.language.as_str() {
-        "en" => &[
-            "the", "night", "was", "quiet", "until", "a", "voice", "called", "from", "the", "dark",
-            "road",
-        ],
-        _ => &[
-            "malam",
-            "itu",
-            "sunyi",
-            "sampai",
-            "terdengar",
-            "suara",
-            "memanggil",
-            "dari",
-            "ujung",
-            "jalan",
-            "yang",
-            "gelap",
-        ],
-    };
-    let mut next_word = vocabulary.iter().cycle();
+    let mut next_word = vocabulary(&brief.language).iter().cycle();
     let budget = brief.word_budget.max(line_count);
     let scenes = (0..scene_count)
         .map(|scene| SceneDraft {
@@ -185,11 +188,86 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
     }
 }
 
+fn vocabulary(language: &str) -> &'static [&'static str] {
+    match language {
+        "en" => &[
+            "the", "night", "was", "quiet", "until", "a", "voice", "called", "from", "the", "dark",
+            "road",
+        ],
+        _ => &[
+            "malam",
+            "itu",
+            "sunyi",
+            "sampai",
+            "terdengar",
+            "suara",
+            "memanggil",
+            "dari",
+            "ujung",
+            "jalan",
+            "yang",
+            "gelap",
+        ],
+    }
+}
+
+/// The Story at about `brief.word_target` words, changing as few Lines as
+/// possible: words come off the last Lines first (each keeps one), and new
+/// words go onto the last Line.
+fn fitted_story(brief: &FitBrief) -> StoryDraft {
+    let mut story = brief.story.clone();
+    let count = |text: &str| u32::try_from(text.split_whitespace().count()).unwrap_or(u32::MAX);
+    let current: u32 = story
+        .scenes
+        .iter()
+        .flat_map(|scene| &scene.lines)
+        .map(|line| count(&line.text))
+        .sum();
+    let mut lines: Vec<&mut LineDraft> = story
+        .scenes
+        .iter_mut()
+        .flat_map(|scene| scene.lines.iter_mut())
+        .collect();
+    if brief.word_target < current {
+        let mut surplus = (current - brief.word_target) as usize;
+        for line in lines.iter_mut().rev() {
+            if surplus == 0 {
+                break;
+            }
+            let words: Vec<&str> = line.text.split_whitespace().collect();
+            let keep = words.len().saturating_sub(surplus).max(1);
+            surplus -= words.len() - keep;
+            line.text = words[..keep].join(" ");
+        }
+    } else if brief.word_target > current
+        && let Some(last) = lines.last_mut()
+    {
+        let extra = (brief.word_target - current) as usize;
+        let more = vocabulary(&brief.language).iter().cycle().take(extra);
+        let words: Vec<&str> = last.text.split_whitespace().chain(more.copied()).collect();
+        last.text = words.join(" ");
+    }
+    story
+}
+
 /// Stands in for ElevenLabs speech: a quiet tone per word at a steady pace
-/// of [`StandInSpeech::MS_PER_WORD`], with matching word timings.
-#[derive(Debug, Clone, Default)]
+/// (by default [`StandInSpeech::MS_PER_WORD`]), with matching word timings.
+/// Clones share their script, pace, and record of what was spoken.
+#[derive(Debug, Clone)]
 pub struct StandInSpeech {
     script: Script,
+    ms_per_word: Arc<AtomicU32>,
+    spoken: Arc<Mutex<Vec<SpeechRequest>>>,
+}
+
+impl Default for StandInSpeech {
+    fn default() -> Self {
+        Self {
+            script: Script::default(),
+            ms_per_word: Arc::new(AtomicU32::new(Self::MS_PER_WORD)),
+            spoken: Arc::default(),
+        }
+    }
 }
 
 impl StandInSpeech {
@@ -203,6 +281,20 @@ impl StandInSpeech {
     pub fn script(&self) -> &Script {
         &self.script
     }
+
+    /// From now on, speak each word in `ms` milliseconds (at least 100),
+    /// e.g. slower than the Word Budget assumes.
+    pub fn set_ms_per_word(&self, ms: u32) {
+        self.ms_per_word.store(ms.max(100), Ordering::Relaxed);
+    }
+
+    /// Every Line voiced so far, in order (failed calls excluded).
+    pub fn spoken(&self) -> Vec<SpeechRequest> {
+        self.spoken
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
 }
 
 const SAMPLE_RATE: u32 = 22_050;
@@ -212,21 +304,26 @@ impl Speech for StandInSpeech {
         &'a self,
         request: &'a SpeechRequest,
     ) -> BoxFuture<'a, Result<Billed<Voiced>, ProviderError>> {
+        let pace = self.ms_per_word.load(Ordering::Relaxed);
         let result = self.script.bill(Provider::ElevenLabs, || {
+            self.spoken
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(request.clone());
             let words: Vec<&str> = request.text.split_whitespace().collect();
             let timings: Vec<WordTiming> = words
                 .iter()
                 .zip(0u32..)
                 .map(|(word, i)| WordTiming {
                     word: (*word).to_owned(),
-                    start_ms: i * Self::MS_PER_WORD,
-                    end_ms: i * Self::MS_PER_WORD + Self::MS_PER_WORD - 40,
+                    start_ms: i * pace,
+                    end_ms: i * pace + pace - 40,
                 })
                 .collect();
             let duration_ms = u32::try_from(words.len().max(1))
                 .unwrap_or(u32::MAX)
-                .saturating_mul(Self::MS_PER_WORD);
-            let word_samples = (SAMPLE_RATE * (Self::MS_PER_WORD - 40) / 1000) as usize;
+                .saturating_mul(pace);
+            let word_samples = (SAMPLE_RATE * (pace - 40) / 1000) as usize;
             let gap_samples = (SAMPLE_RATE * 40 / 1000) as usize;
             let mut samples = Vec::new();
             for _ in 0..words.len().max(1) {
@@ -351,6 +448,13 @@ impl Writer for Unavailable {
     fn write_story<'a>(
         &'a self,
         _brief: &'a StoryBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn fit_story<'a>(
+        &'a self,
+        _brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
         unavailable("writer")
     }

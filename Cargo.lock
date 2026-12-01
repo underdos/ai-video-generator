@@ -138,6 +138,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "studio",
+ "time",
  "tokio",
  "tower-http",
  "tracing",
@@ -2214,6 +2215,7 @@ dependencies = [
 name = "providers"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "reqwest",
  "serde",
  "serde_json",

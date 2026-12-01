@@ -16,6 +16,7 @@ mod operator_access;
 mod pipeline;
 mod productions;
 mod secrets;
+mod voicing;
 mod worker;
 
 use std::sync::Arc;
@@ -51,6 +52,7 @@ pub use providers::keys::Provider;
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use secrets::{MasterKey, MasterKeyError};
+pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
 use providers::voices::{HttpVoiceCatalog, VoiceCatalog};

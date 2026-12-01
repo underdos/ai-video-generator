@@ -83,6 +83,25 @@ pub struct ProductionView {
     /// Spending per capability: label and amount.
     pub spending: Vec<(String, String)>,
     pub activity: Vec<ActivityView>,
+    /// Voicing, once the Production has a Story.
+    pub voicing: Option<VoicingView>,
+}
+
+/// How far voicing is (US 51, 55).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoicingView {
+    pub voiced_lines: u32,
+    pub lines: u32,
+}
+
+impl VoicingView {
+    /// Share of the Lines voiced, 0–100.
+    pub fn percent(&self) -> u32 {
+        (self.voiced_lines * 100)
+            .checked_div(self.lines)
+            .unwrap_or(0)
+            .min(100)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,7 +242,16 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .production_activity(id.into())
         .await
         .map_err(internal)?;
-    Ok(Some(convert::view(production, &spending, &activity)))
+    let voicing = studio
+        .production_voicing(id.into())
+        .await
+        .map_err(internal)?;
+    let mut view = convert::view(production, &spending, &activity);
+    view.voicing = voicing.map(|voicing| VoicingView {
+        voiced_lines: voicing.voiced_lines,
+        lines: voicing.lines,
+    });
+    Ok(Some(view))
 }
 
 #[cfg(feature = "ssr")]
@@ -354,6 +382,7 @@ mod convert {
                     message: entry.message.clone(),
                 })
                 .collect(),
+            voicing: None,
         }
     }
 }

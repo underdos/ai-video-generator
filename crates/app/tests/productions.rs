@@ -4,13 +4,16 @@
 
 mod common;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use app::{Config, Role};
 use common::{request, request_json, signed_in_cookie, start_serve};
 use db::testing::TestDb;
+use providers::stand_in::StandInSpeech;
+use providers::{ProviderError, Providers};
 use serde_json::json;
-use studio::{NicheSettings, ProductionStatus, StartProduction, Studio};
+use studio::{AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Studio};
 
 async fn studio(url: &str) -> Studio {
     Studio::new(db::connect(url).await.expect("connect"))
@@ -215,6 +218,57 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
     assert!(html.contains("9:16 · 15 dtk"));
     assert!(html.contains("$0.00 / $3.00"));
     app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_detail_page_shows_voicing_progress_and_then_the_voiced_duration() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    // The second Line's voice fails once, so voicing stops halfway.
+    let speech = StandInSpeech::new();
+    speech.script().pass_next(1);
+    speech
+        .script()
+        .fail_next(1, ProviderError::retryable("503 from ElevenLabs"));
+    let assets = std::env::temp_dir().join(format!("voicing-page-{}", uuid::Uuid::new_v4()));
+    let clock = ManualClock::starting_now();
+    let studio = studio(&test_db.url)
+        .await
+        .with_clock(clock.clone())
+        .with_assets(AssetStore::new(&assets))
+        .with_providers(Providers {
+            speech: Arc::new(speech),
+            ..Providers::stand_ins()
+        });
+    let niche = short_niche(&studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    let path = format!("/produksi/{}", id.get());
+
+    studio.work_until_idle().await.unwrap();
+    let halfway = request(&app, "GET", &path, Some(&session), &[]).await.body;
+
+    clock.advance(time::Duration::minutes(1));
+    studio.work_until_idle().await.unwrap();
+    let done = request(&app, "GET", &path, Some(&session), &[]).await.body;
+
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(&assets);
+    assert!(halfway.contains("Membuat suara"), "{halfway}");
+    assert!(halfway.contains("Line 1 dari 2"), "{halfway}");
+    assert!(halfway.contains(r#"aria-valuenow="50""#), "{halfway}");
+    assert!(done.contains("Suara dibuat"), "{done}");
+    assert!(done.contains("2 Line · 0:1"), "{done}");
+    assert!(done.contains("(target 0:15, dalam toleransi)"), "{done}");
 }
 
 #[tokio::test]

@@ -39,6 +39,7 @@ providers.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 studio.workspace = true
+time.workspace = true
 web = { workspace = true, features = ["ssr"] }
 wiremock.workspace = true
 

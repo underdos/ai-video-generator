@@ -1,10 +1,13 @@
-//! Step 3, voicing: every Line is voiced, then each Scene's duration is set
-//! from its voiced Lines (audio-first timeline, ADR-0004). The duration-fit
-//! loop (±10% of the target) extends this step.
+//! Step 3, voicing: every Line is voiced with the Niche's Narrator, then
+//! each Scene's duration is set from its voiced Lines (audio-first
+//! timeline, ADR-0004). When the voiced total misses the Format's duration
+//! by more than ±10%, the writer trims or extends the Story and only the
+//! Lines it changed are voiced again (the duration-fit loop, US 55).
 
-use providers::Capability;
 use providers::speech::SpeechRequest;
-use sqlx::Row;
+use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft};
+use providers::{Capability, ProviderError};
+use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome, clock_time};
 use crate::AssetKind;
@@ -12,7 +15,44 @@ use crate::AssetKind;
 /// Silence after each Line before the next one starts.
 const LINE_GAP_MS: i32 = 150;
 
+/// How many times the Story is fitted to its duration before voicing
+/// accepts whatever length it has.
+const MAX_FITS: i32 = 2;
+
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    let target_ms = i64::from(ctx.production.format.duration_seconds) * 1000;
+    loop {
+        let lines = voice_lines(ctx).await?;
+        let total_ms = fit_scenes(ctx).await?;
+        let within = within_tolerance(total_ms, target_ms);
+        if within || fits_so_far(ctx).await? >= MAX_FITS {
+            let tolerance = if within {
+                "dalam toleransi"
+            } else {
+                "di luar toleransi"
+            };
+            ctx.log(format!(
+                "{lines} Line disuarakan · total {} (target {}, {tolerance})",
+                clock_time(total_ms),
+                clock_time(target_ms)
+            ))
+            .await?;
+            return Ok(StepOutcome::Advance {
+                detail: format!("{lines} Line · {}", clock_time(total_ms)),
+            });
+        }
+        fit_story(ctx, total_ms, target_ms).await?;
+    }
+}
+
+/// Whether `total_ms` is within ±10% of `target_ms`.
+fn within_tolerance(total_ms: i64, target_ms: i64) -> bool {
+    (total_ms - target_ms).abs() * 10 <= target_ms
+}
+
+/// Voices every Line that has no voice yet. Returns how many Lines the
+/// Story has.
+async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
     let lines = sqlx::query(
         "SELECT l.id, l.text, l.voice_asset IS NOT NULL AS voiced \
          FROM lines l JOIN scenes s ON s.id = l.scene_id \
@@ -22,6 +62,18 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     .fetch_all(ctx.pool())
     .await?;
     let language = ctx.production.niche.settings.language.code();
+    let narrator = ctx
+        .production
+        .niche
+        .style
+        .narrator_voice
+        .as_ref()
+        .map(|voice| voice.id.clone())
+        .unwrap_or_default();
+    let mut voiced_count = lines
+        .iter()
+        .filter(|line| line.try_get::<bool, _>("voiced").unwrap_or(false))
+        .count();
     for (number, line) in (1..).zip(&lines) {
         if line.try_get::<bool, _>("voiced")? {
             continue;
@@ -29,7 +81,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         let id: i64 = line.try_get("id")?;
         let request = SpeechRequest {
             text: line.try_get("text")?,
-            voice: String::new(),
+            voice: narrator.clone(),
             language: language.to_owned(),
         };
         let billed = ctx.providers().speech.speak(&request).await?;
@@ -48,6 +100,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
                 })
                 .collect(),
         );
+        voiced_count += 1;
         let mut tx = ctx.begin().await?;
         ctx.store_asset(&mut tx, &key, AssetKind::Working, &voiced.audio.bytes)
             .await?;
@@ -67,13 +120,30 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
             format!("Line {number}"),
         )
         .await?;
+        show_progress(
+            ctx,
+            &mut tx,
+            &format!("Line {voiced_count} dari {}", lines.len()),
+        )
+        .await?;
         tx.commit().await?;
     }
+    Ok(lines.len())
+}
 
-    let total_ms = fit_scenes(ctx).await?;
-    let detail = format!("{} Line · {}", lines.len(), clock_time(total_ms));
-    ctx.log(format!("{detail} disuarakan")).await?;
-    Ok(StepOutcome::Advance { detail })
+/// Shows `detail` on the running step, e.g. `Line 3 dari 14`.
+async fn show_progress(
+    ctx: &StepContext<'_>,
+    tx: &mut PgConnection,
+    detail: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE production_steps SET detail = $3 WHERE production_id = $1 AND step = $2")
+        .bind(ctx.production.id.get())
+        .bind(ctx.step.slug())
+        .bind(detail)
+        .execute(tx)
+        .await?;
+    Ok(())
 }
 
 /// Places every Line in its Scene back to back and sets each Scene's
@@ -120,13 +190,258 @@ async fn fit_scenes(ctx: &StepContext<'_>) -> Result<i64, sqlx::Error> {
 }
 
 async fn set_scene_duration(
-    tx: &mut sqlx::PgConnection,
+    tx: &mut PgConnection,
     scene: i64,
     duration_ms: i32,
 ) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE scenes SET duration_ms = $2 WHERE id = $1")
         .bind(scene)
         .bind(duration_ms.max(1))
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+async fn fits_so_far(ctx: &StepContext<'_>) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT fits FROM stories WHERE production_id = $1")
+        .bind(ctx.production.id.get())
+        .fetch_one(ctx.pool())
+        .await
+}
+
+/// A saved Scene and its Lines, with their ids.
+struct SavedScene {
+    id: i64,
+    visual_description: String,
+    lines: Vec<SavedLine>,
+}
+
+struct SavedLine {
+    id: i64,
+    character: Option<String>,
+    text: String,
+    voice_asset: Option<String>,
+}
+
+async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT s.id AS scene_id, s.visual_description, l.id AS line_id, l.character, l.text, \
+         l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
+         WHERE s.production_id = $1 ORDER BY s.position, l.position",
+    )
+    .bind(ctx.production.id.get())
+    .fetch_all(ctx.pool())
+    .await?;
+    let mut scenes: Vec<SavedScene> = Vec::new();
+    for row in &rows {
+        let scene_id: i64 = row.try_get("scene_id")?;
+        if scenes.last().is_none_or(|scene| scene.id != scene_id) {
+            scenes.push(SavedScene {
+                id: scene_id,
+                visual_description: row.try_get("visual_description")?,
+                lines: Vec::new(),
+            });
+        }
+        if let Some(line_id) = row.try_get::<Option<i64>, _>("line_id")?
+            && let Some(scene) = scenes.last_mut()
+        {
+            scene.lines.push(SavedLine {
+                id: line_id,
+                character: row.try_get("character")?,
+                text: row.try_get("text")?,
+                voice_asset: row.try_get("voice_asset")?,
+            });
+        }
+    }
+    Ok(scenes)
+}
+
+/// Asks the writer to trim or extend the Story towards the word count that
+/// lands on the target at the pace it was voiced, and saves the result:
+/// changed Lines lose their voice, unchanged ones keep it. The revision,
+/// its cost, and the fit count are recorded in one transaction.
+async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Result<(), StepError> {
+    let saved = saved_story(ctx).await?;
+    let (title, mood): (String, String) =
+        sqlx::query_as("SELECT title, mood FROM stories WHERE production_id = $1")
+            .bind(ctx.production.id.get())
+            .fetch_one(ctx.pool())
+            .await?;
+    let story = StoryDraft {
+        title,
+        mood,
+        scenes: saved
+            .iter()
+            .map(|scene| SceneDraft {
+                visual_description: scene.visual_description.clone(),
+                lines: scene
+                    .lines
+                    .iter()
+                    .map(|line| LineDraft {
+                        character: line.character.clone(),
+                        text: line.text.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    };
+    let words: i64 = saved
+        .iter()
+        .flat_map(|scene| &scene.lines)
+        .map(|line| i64::try_from(line.text.split_whitespace().count()).unwrap_or(0))
+        .sum();
+    let line_count = saved.iter().map(|scene| scene.lines.len()).sum::<usize>();
+    let word_target = (words * target_ms + total_ms / 2) / total_ms.max(1);
+    let brief = FitBrief {
+        story,
+        language: ctx.production.niche.settings.language.code().to_owned(),
+        duration_seconds: ctx.production.format.duration_seconds,
+        voiced_ms: u32::try_from(total_ms).unwrap_or(u32::MAX),
+        word_target: u32::try_from(word_target.max(i64::try_from(line_count).unwrap_or(1)))
+            .unwrap_or(u32::MAX),
+    };
+    let billed = ctx.providers().writer.fit_story(&brief).await?;
+    let revised = &billed.value;
+    let empty = revised.scenes.is_empty()
+        || revised
+            .scenes
+            .iter()
+            .any(|scene| scene.lines.iter().all(|line| line.text.trim().is_empty()));
+    if empty {
+        return Err(ProviderError::retryable(
+            "the writer returned a fitted Story with an empty Scene",
+        )
+        .into());
+    }
+
+    let mut tx = ctx.begin().await?;
+    let mut dropped_voices = Vec::new();
+    let changed = apply(ctx, &mut tx, &saved, revised, &mut dropped_voices).await?;
+    if !dropped_voices.is_empty() {
+        sqlx::query("DELETE FROM production_assets WHERE production_id = $1 AND key = ANY($2)")
+            .bind(ctx.production.id.get())
+            .bind(&dropped_voices)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE stories SET fits = fits + 1, updated_at = $2 WHERE production_id = $1")
+        .bind(ctx.production.id.get())
+        .bind(ctx.now())
+        .execute(&mut *tx)
+        .await?;
+    let longer = total_ms > target_ms;
+    let note = if longer {
+        "Story dipangkas agar pas durasi"
+    } else {
+        "Story diperpanjang agar pas durasi"
+    };
+    ctx.charge(&mut tx, Capability::Writing, &billed, note)
+        .await?;
+    tx.commit().await?;
+    for key in &dropped_voices {
+        // The record is gone; a file left behind is only wasted disk.
+        let _ = tokio::fs::remove_file(ctx.asset_path(key)).await;
+    }
+    ctx.log(format!(
+        "Suara {} dari target {} · {note} ({changed} Line diubah)",
+        clock_time(total_ms),
+        clock_time(target_ms)
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Saves `revised` over `saved`, Scene by Scene and Line by Line in order.
+/// Returns how many Lines changed (and so need voicing again); the voice
+/// assets of removed Lines are added to `dropped_voices`.
+async fn apply(
+    ctx: &StepContext<'_>,
+    tx: &mut PgConnection,
+    saved: &[SavedScene],
+    revised: &StoryDraft,
+    dropped_voices: &mut Vec<String>,
+) -> Result<usize, sqlx::Error> {
+    let mut changed = 0;
+    for (position, draft) in (0i32..).zip(&revised.scenes) {
+        let lines: Vec<&LineDraft> = draft
+            .lines
+            .iter()
+            .filter(|line| !line.text.trim().is_empty())
+            .collect();
+        let Some(scene) = saved.get(position as usize) else {
+            let scene_id: i64 = sqlx::query_scalar(
+                "INSERT INTO scenes (production_id, position, visual_description) \
+                 VALUES ($1, $2, $3) RETURNING id",
+            )
+            .bind(ctx.production.id.get())
+            .bind(position)
+            .bind(&draft.visual_description)
+            .fetch_one(&mut *tx)
+            .await?;
+            for (line_position, line) in (0i32..).zip(&lines) {
+                insert_line(tx, scene_id, line_position, line).await?;
+                changed += 1;
+            }
+            continue;
+        };
+        if scene.visual_description != draft.visual_description {
+            sqlx::query("UPDATE scenes SET visual_description = $2 WHERE id = $1")
+                .bind(scene.id)
+                .bind(&draft.visual_description)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (line_position, line) in (0i32..).zip(&lines) {
+            let text = line.text.trim();
+            match scene.lines.get(line_position as usize) {
+                Some(old) if old.text == text && old.character == line.character => {}
+                Some(old) => {
+                    sqlx::query(
+                        "UPDATE lines SET text = $2, character = $3, voice_asset = NULL, \
+                         duration_ms = NULL, start_ms = NULL, words = NULL WHERE id = $1",
+                    )
+                    .bind(old.id)
+                    .bind(text)
+                    .bind(&line.character)
+                    .execute(&mut *tx)
+                    .await?;
+                    changed += 1;
+                }
+                None => {
+                    insert_line(tx, scene.id, line_position, line).await?;
+                    changed += 1;
+                }
+            }
+        }
+        for old in scene.lines.iter().skip(lines.len()) {
+            sqlx::query("DELETE FROM lines WHERE id = $1")
+                .bind(old.id)
+                .execute(&mut *tx)
+                .await?;
+            dropped_voices.extend(old.voice_asset.clone());
+        }
+    }
+    for scene in saved.iter().skip(revised.scenes.len()) {
+        sqlx::query("DELETE FROM scenes WHERE id = $1")
+            .bind(scene.id)
+            .execute(&mut *tx)
+            .await?;
+        dropped_voices.extend(scene.lines.iter().filter_map(|l| l.voice_asset.clone()));
+    }
+    Ok(changed)
+}
+
+async fn insert_line(
+    tx: &mut PgConnection,
+    scene: i64,
+    position: i32,
+    line: &LineDraft,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO lines (scene_id, position, character, text) VALUES ($1, $2, $3, $4)")
+        .bind(scene)
+        .bind(position)
+        .bind(&line.character)
+        .bind(line.text.trim())
         .execute(tx)
         .await?;
     Ok(())
