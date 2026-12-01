@@ -1,0 +1,325 @@
+//! Provider API keys: which providers hold one, and checking a key against
+//! its provider before it is saved (spec #1, US 3–4; ADR-0005).
+//!
+//! [`HttpKeyValidator`] is the real adapter: one cheap, read-only request
+//! per provider. [`StandInKeyValidator`] answers as scripted, for tests and
+//! Dry Runs.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use serde_json::Value;
+
+/// A boxed `Send` future, so validators can sit behind `dyn`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A provider whose API key the Operator enters in the UI. Keys are global,
+/// not per Niche (ADR-0005).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Provider {
+    /// Claude: research, Story, Publish Kit, Quality Check.
+    Anthropic,
+    /// fal.ai: image and video generation.
+    Fal,
+    /// ElevenLabs: speech, music, sound effects.
+    ElevenLabs,
+    /// YouTube Data API: trend signals.
+    YouTube,
+}
+
+impl Provider {
+    /// Every provider, in the order the UI lists them.
+    pub const ALL: [Provider; 4] = [
+        Provider::Anthropic,
+        Provider::Fal,
+        Provider::ElevenLabs,
+        Provider::YouTube,
+    ];
+
+    /// Stable identifier, used in the database and between UI and server.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Provider::Anthropic => "anthropic",
+            Provider::Fal => "fal",
+            Provider::ElevenLabs => "elevenlabs",
+            Provider::YouTube => "youtube",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.slug() == slug)
+    }
+}
+
+/// What a provider said about a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyCheck {
+    /// The provider accepted the key. `quota_used_percent` is how much of
+    /// the current quota period is used, when the provider reports it.
+    Valid { quota_used_percent: Option<u8> },
+    /// The provider refused the key, for `reason` (status and message).
+    Rejected { reason: String },
+    /// The provider could not be asked (network error, rate limit, outage),
+    /// so the key is neither good nor bad yet.
+    Unavailable { reason: String },
+}
+
+/// Checks a key against its provider.
+pub trait KeyValidator: Send + Sync + 'static {
+    fn check<'a>(&'a self, provider: Provider, key: &'a str) -> BoxFuture<'a, KeyCheck>;
+}
+
+/// Base URLs of the providers' APIs (no trailing slash).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderEndpoints {
+    pub anthropic: String,
+    pub fal: String,
+    pub elevenlabs: String,
+    pub youtube: String,
+}
+
+impl ProviderEndpoints {
+    /// The real providers.
+    pub fn production() -> Self {
+        Self {
+            anthropic: "https://api.anthropic.com".into(),
+            fal: "https://api.fal.ai".into(),
+            elevenlabs: "https://api.elevenlabs.io".into(),
+            youtube: "https://www.googleapis.com".into(),
+        }
+    }
+
+    /// Every provider at one base URL, e.g. a local mock server.
+    pub fn all_at(base: &str) -> Self {
+        let base = base.trim_end_matches('/').to_owned();
+        Self {
+            anthropic: base.clone(),
+            fal: base.clone(),
+            elevenlabs: base.clone(),
+            youtube: base,
+        }
+    }
+}
+
+impl Default for ProviderEndpoints {
+    fn default() -> Self {
+        Self::production()
+    }
+}
+
+/// The real adapter: asks each provider's API whether it accepts the key.
+#[derive(Debug, Clone)]
+pub struct HttpKeyValidator {
+    client: reqwest::Client,
+    endpoints: ProviderEndpoints,
+}
+
+/// How long one key check may take before the provider counts as unavailable.
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The fal.ai model whose price is asked for, only to make an
+/// authenticated request that spends nothing.
+const FAL_PROBE_ENDPOINT: &str = "fal-ai/flux/dev";
+
+impl HttpKeyValidator {
+    pub fn new(endpoints: ProviderEndpoints) -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        Self { client, endpoints }
+    }
+
+    async fn check_now(&self, provider: Provider, key: &str) -> KeyCheck {
+        let request = match provider {
+            // Listing models is free and needs a valid key.
+            Provider::Anthropic => self
+                .client
+                .get(format!("{}/v1/models", self.endpoints.anthropic))
+                .query(&[("limit", "1")])
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01"),
+            // Pricing needs an authenticated caller and spends nothing.
+            Provider::Fal => self
+                .client
+                .get(format!("{}/v1/models/pricing", self.endpoints.fal))
+                .query(&[("endpoint_id", FAL_PROBE_ENDPOINT)])
+                .header(reqwest::header::AUTHORIZATION, format!("Key {key}")),
+            // The subscription also tells how much of the quota is used.
+            Provider::ElevenLabs => self
+                .client
+                .get(format!(
+                    "{}/v1/user/subscription",
+                    self.endpoints.elevenlabs
+                ))
+                .header("xi-api-key", key),
+            // One quota unit: the first entry of the most-popular chart.
+            Provider::YouTube => self
+                .client
+                .get(format!("{}/youtube/v3/videos", self.endpoints.youtube))
+                .query(&[
+                    ("part", "id"),
+                    ("chart", "mostPopular"),
+                    ("maxResults", "1"),
+                    ("key", key),
+                ]),
+        };
+
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(error) => return request_failed(&error),
+        };
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+
+        if status.is_success() {
+            let quota_used_percent = match provider {
+                Provider::ElevenLabs => elevenlabs_quota_used(&body),
+                _ => None,
+            };
+            return KeyCheck::Valid { quota_used_percent };
+        }
+        if provider == Provider::YouTube && youtube_quota_exhausted(status, &body) {
+            // The key works; today's quota is simply used up.
+            return KeyCheck::Valid {
+                quota_used_percent: Some(100),
+            };
+        }
+
+        let reason = redact(&reason(status, &body), key);
+        if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+            KeyCheck::Unavailable { reason }
+        } else {
+            KeyCheck::Rejected { reason }
+        }
+    }
+}
+
+impl KeyValidator for HttpKeyValidator {
+    fn check<'a>(&'a self, provider: Provider, key: &'a str) -> BoxFuture<'a, KeyCheck> {
+        Box::pin(self.check_now(provider, key))
+    }
+}
+
+/// A failed request, described without its URL (YouTube's carries the key).
+fn request_failed(error: &reqwest::Error) -> KeyCheck {
+    if error.is_builder() {
+        return KeyCheck::Rejected {
+            reason: "the key contains characters that are not allowed".into(),
+        };
+    }
+    let reason = if error.is_timeout() {
+        "the provider did not answer in time"
+    } else if error.is_connect() {
+        "could not connect to the provider"
+    } else {
+        "the request to the provider failed"
+    };
+    KeyCheck::Unavailable {
+        reason: reason.into(),
+    }
+}
+
+/// `"401 Unauthorized: invalid x-api-key"`: the status and the provider's
+/// own message, wherever its error format keeps it.
+fn reason(status: StatusCode, body: &Value) -> String {
+    let status_line = match status.canonical_reason() {
+        Some(text) => format!("{} {text}", status.as_u16()),
+        None => status.as_u16().to_string(),
+    };
+    let message = ["/error/message", "/detail/message", "/detail", "/message"]
+        .into_iter()
+        .find_map(|pointer| body.pointer(pointer).and_then(Value::as_str));
+    match message {
+        Some(message) if !message.trim().is_empty() => format!("{status_line}: {}", message.trim()),
+        _ => status_line,
+    }
+}
+
+/// Never repeat the key back, even when a provider echoes it.
+fn redact(text: &str, key: &str) -> String {
+    if key.is_empty() {
+        text.to_owned()
+    } else {
+        text.replace(key, "••••")
+    }
+}
+
+fn elevenlabs_quota_used(body: &Value) -> Option<u8> {
+    let used = body.get("character_count")?.as_u64()?;
+    let limit = body.get("character_limit")?.as_u64()?;
+    if limit == 0 {
+        return None;
+    }
+    u8::try_from((used.saturating_mul(100) / limit).min(100)).ok()
+}
+
+fn youtube_quota_exhausted(status: StatusCode, body: &Value) -> bool {
+    status == StatusCode::FORBIDDEN
+        && body
+            .pointer("/error/errors")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|error| error.get("reason").and_then(Value::as_str))
+            .any(|reason| matches!(reason, "quotaExceeded" | "dailyLimitExceeded"))
+}
+
+/// A scriptable validator: every key is valid unless told otherwise.
+/// Clones share their script and their record of checks.
+#[derive(Debug, Clone, Default)]
+pub struct StandInKeyValidator {
+    state: Arc<Mutex<StandInState>>,
+}
+
+#[derive(Debug, Default)]
+struct StandInState {
+    answers: HashMap<Provider, KeyCheck>,
+    checks: Vec<Provider>,
+}
+
+impl StandInKeyValidator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// From now on, every key for `provider` gets `answer`.
+    pub fn answer(&self, provider: Provider, answer: KeyCheck) {
+        self.lock().answers.insert(provider, answer);
+    }
+
+    /// The providers asked so far, in order.
+    pub fn checks(&self) -> Vec<Provider> {
+        self.lock().checks.clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, StandInState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl KeyValidator for StandInKeyValidator {
+    fn check<'a>(&'a self, provider: Provider, _key: &'a str) -> BoxFuture<'a, KeyCheck> {
+        let answer = {
+            let mut state = self.lock();
+            state.checks.push(provider);
+            state
+                .answers
+                .get(&provider)
+                .cloned()
+                .unwrap_or(KeyCheck::Valid {
+                    quota_used_percent: None,
+                })
+        };
+        Box::pin(std::future::ready(answer))
+    }
+}

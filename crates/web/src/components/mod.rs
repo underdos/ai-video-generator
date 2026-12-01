@@ -2,6 +2,8 @@
 //! One file per component; each root element carries its `data-pencil-id`.
 
 mod alert;
+mod api_key_row;
+mod badge;
 mod button;
 mod chip;
 mod empty_state;
@@ -13,10 +15,13 @@ mod select;
 mod sidebar;
 mod tab;
 mod textarea;
+mod toast;
 mod top_bar;
 mod wizard_steps;
 
 pub use alert::{Alert, AlertTone};
+pub use api_key_row::ApiKeyRow;
+pub use badge::{Badge, BadgeTone};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use chip::Chip;
 pub use empty_state::EmptyState;
@@ -28,5 +33,6 @@ pub use select::Select;
 pub use sidebar::Sidebar;
 pub use tab::{Tab, Tabs};
 pub use textarea::Textarea;
+pub use toast::{Toast, ToastHost};
 pub use top_bar::TopBar;
 pub use wizard_steps::WizardSteps;

@@ -17,7 +17,11 @@ pub fn Alert(
     tone: AlertTone,
     #[prop(into)] title: String,
     #[prop(into)] description: String,
+    /// Replaces the tone's default icon (e.g. a key on the master key note).
+    #[prop(optional)]
+    icon: Option<IconName>,
 ) -> impl IntoView {
+    let custom_icon = icon;
     let (tone_class, icon, icon_class) = match tone {
         AlertTone::Info => (
             "bg-[var(--info-soft)] border-[color:var(--info)]",
@@ -53,7 +57,7 @@ pub fn Alert(
                 "flex w-full gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-sm)] border-l-2 {tone_class}",
             )
         >
-            <Icon name=icon size=18 class=icon_class />
+            <Icon name=custom_icon.unwrap_or(icon) size=18 class=icon_class />
             <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
                 <p class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]">
                     {title}

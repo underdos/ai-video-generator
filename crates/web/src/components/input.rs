@@ -9,16 +9,29 @@ use super::icon::{Icon, IconName};
 #[component]
 pub fn Input(
     label: &'static str,
-    /// Form field name, also used as the element id.
+    /// Form field name, also the element id unless `id` is given.
     name: &'static str,
     value: RwSignal<String>,
+    /// Element id, when several fields on a page share a `name`.
+    #[prop(optional)]
+    id: Option<&'static str>,
+    #[prop(optional)] placeholder: &'static str,
+    /// Keeps the label for screen readers only (the design hides it).
+    #[prop(optional)]
+    hide_label: bool,
     #[prop(default = "text")] input_type: &'static str,
     #[prop(optional)] autocomplete: &'static str,
     #[prop(optional)] autofocus: bool,
     #[prop(optional)] help: Option<&'static str>,
     #[prop(optional, into)] error: Signal<Option<String>>,
 ) -> impl IntoView {
-    let help_id = format!("{name}-help");
+    let id = id.unwrap_or(name);
+    let help_id = format!("{id}-help");
+    let label_class = if hide_label {
+        "sr-only"
+    } else {
+        "text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]"
+    };
     let has_error = move || error.with(Option::is_some);
     let field_class = move || {
         if has_error() {
@@ -30,17 +43,15 @@ pub fn Input(
     let help_text = move || error.get().or_else(|| help.map(str::to_owned));
     view! {
         <div data-pencil-id="NaCvY" class="flex w-full flex-col gap-[6px]">
-            <label
-                for=name
-                class="text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]"
-            >
+            <label for=id class=label_class>
                 {label}
             </label>
             <div class=field_class>
                 <input
-                    id=name
+                    id=id
                     name=name
                     type=input_type
+                    placeholder=placeholder
                     autocomplete=autocomplete
                     autofocus=autofocus
                     aria-invalid=move || has_error().to_string()

@@ -35,12 +35,16 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432 cargo test --workspace
 cargo leptos build --release     # or: cargo leptos watch
-DATABASE_URL=postgres://... target/release/ai-video-generator   # serve + work on :3000
+DATABASE_URL=postgres://... MASTER_KEY=$(openssl rand -hex 32) target/release/ai-video-generator   # serve + work on :3000
 ```
+
+The server needs exactly two values: `DATABASE_URL` and `MASTER_KEY` (64 hex characters). The master key encrypts the
+provider API keys entered in the UI (ADR-0005); keep it stable and back it up separately from the database. Losing it
+loses no data, but every API key must be entered again.
 
 Tests create and drop their own throwaway databases on the `TEST_DATABASE_URL` server.
 
-With Docker: `docker compose up --build`, then open <http://localhost:3000> (health at `/health`).
+With Docker: `export MASTER_KEY=$(openssl rand -hex 32)`, `docker compose up --build`, then open <http://localhost:3000> (health at `/health`).
 
 ## Security checks
 

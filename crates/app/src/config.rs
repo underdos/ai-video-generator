@@ -2,6 +2,8 @@ use std::net::SocketAddr;
 
 use anyhow::Context;
 use leptos::config::{LeptosOptions, get_configuration};
+use providers::keys::ProviderEndpoints;
+use studio::MasterKey;
 
 /// Name of the cargo-leptos site; the CSS and WASM bundles are named after it.
 const OUTPUT_NAME: &str = "ai-video-generator";
@@ -51,12 +53,17 @@ impl Role {
     }
 }
 
-/// Server configuration. Only `DATABASE_URL` is required; the Leptos site
-/// settings (`LEPTOS_SITE_ADDR`, `LEPTOS_SITE_ROOT`, ...) have defaults and
-/// are set by cargo-leptos during development and by the Docker image.
+/// Server configuration. Exactly two values are required: `DATABASE_URL`
+/// and `MASTER_KEY` (64 hex characters, e.g. `openssl rand -hex 32`), which
+/// encrypts provider API keys (ADR-0005). The Leptos site settings
+/// (`LEPTOS_SITE_ADDR`, `LEPTOS_SITE_ROOT`, ...) have defaults and are set
+/// by cargo-leptos during development and by the Docker image.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
+    pub master_key: MasterKey,
+    /// Where provider APIs are reached; the real ones outside tests.
+    pub provider_endpoints: ProviderEndpoints,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -64,6 +71,9 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+        let master_key = std::env::var("MASTER_KEY")
+            .context("MASTER_KEY must be set (generate one with `openssl rand -hex 32`)")?;
+        let master_key = MasterKey::from_hex(&master_key).context("MASTER_KEY is invalid")?;
         let mut leptos = get_configuration(None)
             .context("invalid LEPTOS_* environment")?
             .leptos_options;
@@ -72,12 +82,16 @@ impl Config {
         }
         Ok(Self {
             database_url,
+            master_key,
+            provider_endpoints: ProviderEndpoints::production(),
             http_addr: leptos.site_addr,
             leptos,
         })
     }
 
-    /// Configuration for tests: an ephemeral port on localhost.
+    /// Configuration for tests: an ephemeral port on localhost, a fresh
+    /// master key, and provider APIs at an address nothing listens on (point
+    /// `provider_endpoints` at a mock server to reach one).
     pub fn for_tests(database_url: &str) -> Self {
         let http_addr = SocketAddr::from(([127, 0, 0, 1], 0));
         let leptos = LeptosOptions::builder()
@@ -87,6 +101,8 @@ impl Config {
             .build();
         Self {
             database_url: database_url.to_owned(),
+            master_key: MasterKey::generate(),
+            provider_endpoints: ProviderEndpoints::all_at("http://127.0.0.1:9"),
             http_addr,
             leptos,
         }
