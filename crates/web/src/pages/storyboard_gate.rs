@@ -330,7 +330,7 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
                 aria-label="Keputusan Storyboard"
                 class="flex w-full flex-wrap items-center gap-[24px] px-[20px] py-[16px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-decision-bar border border-[color:var(--warning)]"
             >
-                <div class="flex min-w-[240px] flex-1 flex-col items-start gap-[4px]">
+                <div class="flex min-w-[200px] flex-1 flex-col items-start gap-[4px]">
                     <Badge tone=BadgeTone::Warning label="Menunggu review Storyboard" />
                     <p class="text-[16px] leading-[1.35] text-[color:var(--text-primary)]">
                         "Periksa tampilan setiap Scene sebelum visual final dibuat"
