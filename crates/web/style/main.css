@@ -93,3 +93,26 @@
     transparent
   );
 }
+
+/* xbtjG Modal header: a faint red glow from the top centre. */
+@utility bg-gradient-modal-header {
+  background-image: radial-gradient(
+    160% 200% at 50% 0%,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent
+  );
+}
+
+/* S1-14 "Now" card: a red glow from the top-left corner. */
+@utility bg-gradient-live-card {
+  background-image: radial-gradient(
+    120% 200% at 0% 0%,
+    color-mix(in srgb, var(--accent) 15%, transparent),
+    transparent
+  );
+}
+
+/* E3wqS9 Progress fill. */
+@utility bg-gradient-progress {
+  background-image: linear-gradient(90deg, var(--accent-deep), var(--accent-hover));
+}

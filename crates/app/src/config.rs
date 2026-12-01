@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use anyhow::Context;
 use leptos::config::{LeptosOptions, get_configuration};
@@ -64,6 +65,9 @@ pub struct Config {
     pub master_key: MasterKey,
     /// Where provider APIs are reached; the real ones outside tests.
     pub provider_endpoints: ProviderEndpoints,
+    /// Where generated files (Working Files, Final Videos) are kept:
+    /// `DATA_DIR`, default `data` in the working directory.
+    pub data_dir: PathBuf,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -80,10 +84,14 @@ impl Config {
         if leptos.output_name.is_empty() {
             leptos.output_name = OUTPUT_NAME.into();
         }
+        let data_dir = std::env::var_os("DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("data"));
         Ok(Self {
             database_url,
             master_key,
             provider_endpoints: ProviderEndpoints::production(),
+            data_dir,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -91,7 +99,8 @@ impl Config {
 
     /// Configuration for tests: an ephemeral port on localhost, a fresh
     /// master key, and provider APIs at an address nothing listens on (point
-    /// `provider_endpoints` at a mock server to reach one).
+    /// `provider_endpoints` at a mock server to reach one), and a fresh data
+    /// directory under the system temp dir.
     pub fn for_tests(database_url: &str) -> Self {
         let http_addr = SocketAddr::from(([127, 0, 0, 1], 0));
         let leptos = LeptosOptions::builder()
@@ -103,6 +112,8 @@ impl Config {
             database_url: database_url.to_owned(),
             master_key: MasterKey::generate(),
             provider_endpoints: ProviderEndpoints::all_at("http://127.0.0.1:9"),
+            data_dir: std::env::temp_dir()
+                .join(format!("ai-video-generator-{}", uuid::Uuid::new_v4())),
             http_addr,
             leptos,
         }

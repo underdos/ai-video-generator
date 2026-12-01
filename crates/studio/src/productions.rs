@@ -173,6 +173,14 @@ pub struct Production {
     pub updated_at: OffsetDateTime,
 }
 
+/// One entry of a Production's activity log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activity {
+    pub at: OffsetDateTime,
+    pub step: Step,
+    pub message: String,
+}
+
 impl Studio {
     /// Starts a Production of the Operator's own Idea in the Niche
     /// `request.niche`. It runs in the background; follow it with
@@ -345,6 +353,28 @@ impl Studio {
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         }))
+    }
+
+    /// The activity log of the Production `id`, newest first.
+    pub async fn production_activity(&self, id: ProductionId) -> Result<Vec<Activity>, Error> {
+        let rows = sqlx::query(
+            "SELECT step, message, at FROM production_events \
+             WHERE production_id = $1 ORDER BY id DESC",
+        )
+        .bind(id.0)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let step: String = row.try_get("step")?;
+                Ok(Activity {
+                    at: row.try_get("at")?,
+                    step: Step::from_slug(&step)
+                        .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+                    message: row.try_get("message")?,
+                })
+            })
+            .collect()
     }
 
     /// Every charge recorded against the Production `id`, oldest first.

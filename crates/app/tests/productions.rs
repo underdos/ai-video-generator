@@ -1,0 +1,234 @@
+//! The `work` role runs Productions through Studio, and the Production
+//! screens (S1-10 `lkV41`, S1-14 `O1sOtF`) reach Studio. Pipeline
+//! behaviour itself is tested at the Studio seam.
+
+mod common;
+
+use std::time::Duration;
+
+use app::{Config, Role};
+use common::{request, request_json, signed_in_cookie, start_serve};
+use db::testing::TestDb;
+use serde_json::json;
+use studio::{NicheSettings, ProductionStatus, StartProduction, Studio};
+
+async fn studio(url: &str) -> Studio {
+    Studio::new(db::connect(url).await.expect("connect"))
+}
+
+async fn short_niche(studio: &Studio) -> studio::NicheId {
+    let mut settings = NicheSettings {
+        name: "Horor Urban Legend".into(),
+        content_direction: "Kisah horor dan urban legend Indonesia.".into(),
+        ..NicheSettings::default()
+    };
+    settings.format.duration_seconds = 15;
+    studio
+        .create_niche(settings)
+        .await
+        .expect("Niche is created")
+}
+
+#[tokio::test]
+async fn the_work_role_runs_a_dry_run_to_its_final_video() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let data_dir = config.data_dir.clone();
+    let app = app::start(config, Role::Work).await.expect("app starts");
+    let studio = studio(&test_db.url).await;
+    let niche = short_niche(&studio).await;
+
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Bus hantu jurusan Bekasi".into(),
+            format: None,
+            video_budget: None,
+            dry_run: true,
+        })
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    let production = loop {
+        let production = studio.production(id).await.unwrap().unwrap();
+        let finished = matches!(
+            production.status,
+            ProductionStatus::Done | ProductionStatus::Failed
+        );
+        if finished || tokio::time::Instant::now() > deadline {
+            break production;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    app.shutdown().await;
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    let video = data_dir.join(format!("productions/{}/final.mp4", id.get()));
+    let probe = compositor::Compositor::default().probe(&video).await;
+    let _ = std::fs::remove_dir_all(&data_dir);
+    assert_eq!(probe.unwrap().height, 1920);
+}
+
+#[tokio::test]
+async fn the_new_production_modal_offers_every_niche_and_a_dry_run() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    short_niche(&studio(&test_db.url).await).await;
+
+    let reply = request(&app, "GET", "/produksi/baru", Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    assert!(html.contains(r#"data-pencil-id="xbtjG""#), "{html}");
+    assert!(html.contains("Produksi Baru"));
+    assert!(html.contains("Horor Urban Legend"));
+    assert!(html.contains("Format (default dari Niche)"));
+    assert!(html.contains(r#"data-pencil-id="wq3uo""#));
+    assert!(html.contains("Dry Run"));
+    assert!(html.contains("Mulai Produksi"));
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_production_list_links_to_the_new_production_modal() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+
+    let reply = request(&app, "GET", "/", Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    assert!(
+        reply.body.contains(r#"href="/produksi/baru""#),
+        "{}",
+        reply.body
+    );
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn starting_from_the_modal_reaches_studio() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let niche = short_niche(&studio).await;
+
+    let reply = request_json(
+        &app,
+        "/api/production/start",
+        &session,
+        &json!({ "form": {
+            "niche_id": niche.get(),
+            "idea": "Bus hantu jurusan Bekasi",
+            "override_format": true,
+            "aspect_ratio": "16:9",
+            "duration_seconds": 30,
+            "video_budget": "1.50",
+            "dry_run": true,
+        }}),
+    )
+    .await;
+
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let outcome: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    let id = outcome["Started"]["id"].as_i64().expect("Started");
+    let production = studio.production(id.into()).await.unwrap().unwrap();
+    assert_eq!(production.idea, "Bus hantu jurusan Bekasi");
+    assert!(production.dry_run);
+    assert_eq!(production.format.duration_seconds, 30);
+    assert_eq!(production.format.aspect_ratio.to_string(), "16:9");
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn starting_without_an_idea_marks_the_idea_field() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let niche = short_niche(&studio(&test_db.url).await).await;
+
+    let reply = request_json(
+        &app,
+        "/api/production/start",
+        &session,
+        &json!({ "form": {
+            "niche_id": niche.get(),
+            "idea": " ",
+            "override_format": false,
+            "aspect_ratio": "9:16",
+            "duration_seconds": 15,
+            "video_budget": "3.00",
+            "dry_run": false,
+        }}),
+    )
+    .await;
+
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let outcome: serde_json::Value = serde_json::from_str(&reply.body).unwrap();
+    assert_eq!(outcome, json!({ "Invalid": ["Idea"] }));
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
+    let test_db = TestDb::create().await;
+    // `serve` only: no worker, so the Production stays queued.
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let niche = short_niche(&studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: true,
+        })
+        .await
+        .unwrap();
+
+    let path = format!("/produksi/{}", id.get());
+    let reply = request(&app, "GET", &path, Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    assert!(html.contains(r#"data-pencil-id="O1sOtF""#), "{html}");
+    assert!(html.contains("Rumah kosong di Menteng"));
+    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 8);
+    for title in [
+        "Idea",
+        "Story",
+        "Suara",
+        "Storyboard",
+        "Visual Scene",
+        "Background Music",
+        "Penggabungan",
+        "Publish Kit",
+    ] {
+        assert!(html.contains(title), "missing step {title}");
+    }
+    assert!(html.contains("Antre · Dry Run"));
+    assert!(html.contains("Horor Urban Legend"));
+    assert!(html.contains("9:16 · 15 dtk"));
+    assert!(html.contains("$0.00 / $3.00"));
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unknown_production_shows_not_found() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+
+    let reply = request(&app, "GET", "/produksi/424242", Some(&session), &[]).await;
+
+    assert!(
+        reply.body.contains("Produksi tidak ditemukan"),
+        "{}",
+        reply.body
+    );
+    app.shutdown().await;
+}

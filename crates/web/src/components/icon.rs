@@ -13,24 +13,30 @@ pub enum IconName {
     ChevronRight,
     CircleAlert,
     CircleCheck,
+    CircleDashed,
     CircleDot,
     Clapperboard,
     GripVertical,
+    Hand,
     Image,
     Info,
     KeyRound,
     Layers,
     Lightbulb,
+    Loader,
     Lock,
     Megaphone,
     Monitor,
     OctagonAlert,
     Pause,
+    Pencil,
+    Play,
     Plus,
     Settings,
     ShieldCheck,
     Smartphone,
     Sparkles,
+    Timer,
     TrendingUp,
     Wallet,
     X,
@@ -206,6 +212,47 @@ pub fn Icon(
         IconName::TrendingUp => view! {
             <path d="M16 7h6v6" />
             <path d="m22 7-8.5 8.5-5-5L2 17" />
+        }
+        .into_any(),
+        IconName::CircleDashed => view! {
+            <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+            <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+            <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+            <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+            <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+            <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+            <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+            <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" />
+        }
+        .into_any(),
+        IconName::Hand => view! {
+            <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+            <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+            <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+        }
+        .into_any(),
+        IconName::Loader => view! {
+            <path d="M12 2v4" />
+            <path d="m16.2 7.8 2.9-2.9" />
+            <path d="M18 12h4" />
+            <path d="m16.2 16.2 2.9 2.9" />
+            <path d="M12 18v4" />
+            <path d="m4.9 19.1 2.9-2.9" />
+            <path d="M2 12h4" />
+            <path d="m4.9 4.9 2.9 2.9" />
+        }
+        .into_any(),
+        IconName::Pencil => view! {
+            <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+            <path d="m15 5 4 4" />
+        }
+        .into_any(),
+        IconName::Play => view! { <polygon points="6 3 20 12 6 21 6 3" /> }.into_any(),
+        IconName::Timer => view! {
+            <line x1="10" x2="14" y1="2" y2="2" />
+            <line x1="12" x2="15" y1="14" y2="11" />
+            <circle cx="12" cy="14" r="8" />
         }
         .into_any(),
         IconName::X => view! {

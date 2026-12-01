@@ -2,18 +2,22 @@
 
 mod api_key_list;
 mod login;
+mod new_production;
 mod niche_editor;
 mod niche_list;
 mod not_found;
+mod production_detail;
 mod productions;
 mod settings_api_keys;
 mod setup_api_keys;
 mod setup_password;
 
 pub use login::Login;
+pub use new_production::NewProduction;
 pub use niche_editor::{EditNiche, NewNiche};
 pub use niche_list::NicheList;
 pub use not_found::NotFound;
+pub use production_detail::ProductionDetail;
 pub use productions::Productions;
 pub use settings_api_keys::SettingsApiKeys;
 pub use setup_api_keys::SetupApiKeys;

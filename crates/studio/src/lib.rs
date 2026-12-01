@@ -35,7 +35,7 @@ pub use operator_access::{
 };
 pub use pipeline::{Gate, Step};
 pub use productions::{
-    Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
+    Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
     StartProductionError, StepProgress, StepState,
 };
 pub use providers::keys::Provider;

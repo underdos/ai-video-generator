@@ -14,6 +14,9 @@ services:
       DATABASE_URL: postgres://postgres:postgres@db:5432/ai_video_generator
       # Encrypts provider API keys (ADR-0005). Never commit it.
       MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY to 64 hex characters, from openssl rand -hex 32}
+    volumes:
+      # Working Files, Final Videos, and Publish Kits (DATA_DIR).
+      - appdata:/app/data
     ports:
       - "3000:3000"
     depends_on:
@@ -38,4 +41,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  appdata:
   pgdata:

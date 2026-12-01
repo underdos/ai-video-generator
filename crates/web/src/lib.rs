@@ -8,6 +8,7 @@ pub mod niches;
 pub mod operator_access;
 pub mod pages;
 pub mod password_strength;
+pub mod productions;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
@@ -16,8 +17,8 @@ use leptos_router::path;
 
 use components::Sidebar;
 use pages::{
-    EditNiche, Login, NewNiche, NicheList, NotFound, Productions, SettingsApiKeys, SetupApiKeys,
-    SetupPassword,
+    EditNiche, Login, NewNiche, NewProduction, NicheList, NotFound, ProductionDetail, Productions,
+    SettingsApiKeys, SetupApiKeys, SetupPassword,
 };
 
 /// The HTML document the server renders around [`App`].
@@ -62,6 +63,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("setup/api-keys") view=SetupApiKeys />
                 <ParentRoute path=path!("") view=|| view! { <StudioShell><Outlet /></StudioShell> }>
                     <Route path=path!("") view=Productions />
+                    <Route path=path!("produksi/baru") view=NewProduction />
+                    <Route path=path!("produksi/:id") view=ProductionDetail />
                     <Route path=path!("niche") view=NicheList />
                     <Route path=path!("niche/baru") view=NewNiche />
                     <Route path=path!("niche/:id") view=EditNiche />

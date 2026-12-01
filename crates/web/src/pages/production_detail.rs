@@ -1,0 +1,302 @@
+use leptos::prelude::*;
+use leptos_meta::Title;
+use leptos_router::components::A;
+use leptos_router::hooks::use_params_map;
+
+use crate::components::{
+    Alert, AlertTone, Badge, BadgeTone, PipelineStep, PipelineStepState, TopBar,
+};
+use crate::productions::{
+    PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
+};
+
+/// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
+/// pipeline steps and their status, the activity log, and spending. Live
+/// updates arrive with the dashboard ticket; for now the page shows the
+/// state when it was loaded.
+#[component]
+pub fn ProductionDetail() -> impl IntoView {
+    let params = use_params_map();
+    // A path segment that is not a number names no Production.
+    let id = move || params.with(|p| p.get("id").and_then(|id| id.parse::<i64>().ok()));
+    let production = Resource::new(id, |id| async move {
+        match id {
+            Some(id) => load_production(id).await,
+            None => Ok(None),
+        }
+    });
+    view! {
+        <Title text="Produksi · AI Video Studio" />
+        <Suspense fallback=|| view! { <TopBar crumbs=vec!["Produksi"] title="Produksi" /> }>
+            {move || Suspend::new(async move {
+                match production.await {
+                    Ok(Some(production)) => view! { <Detail production /> }.into_any(),
+                    Ok(None) => view! { <NotFound /> }.into_any(),
+                    Err(_) => {
+                        view! {
+                            <TopBar crumbs=vec!["Produksi"] title="Produksi" />
+                            <main class="flex-1 p-[var(--space-6)]">
+                                <Alert
+                                    tone=AlertTone::Danger
+                                    title="Produksi belum bisa dimuat"
+                                    description="Terjadi kesalahan di server. Coba muat ulang halaman."
+                                />
+                            </main>
+                        }
+                            .into_any()
+                    }
+                }
+            })}
+        </Suspense>
+    }
+}
+
+#[component]
+fn NotFound() -> impl IntoView {
+    view! {
+        <TopBar crumbs=vec!["Produksi", "404"] title="Produksi tidak ditemukan" />
+        <main class="flex flex-1 flex-col items-start gap-[var(--space-4)] p-[var(--space-6)] text-[color:var(--text-secondary)]">
+            <p>"Produksi ini tidak ada."</p>
+            <A
+                href=PRODUCTIONS_PATH
+                attr:class="text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+            >
+                "Kembali ke daftar Produksi"
+            </A>
+        </main>
+    }
+}
+
+fn step_state(state: &str) -> PipelineStepState {
+    match state {
+        "done" => PipelineStepState::Done,
+        "running" => PipelineStepState::Active,
+        "waiting" => PipelineStepState::Gate,
+        "failed" => PipelineStepState::Failed,
+        _ => PipelineStepState::Pending,
+    }
+}
+
+fn step_meta(step: &StepView) -> String {
+    match step.state.as_str() {
+        "done" => match (&step.detail, &step.finished_at) {
+            (Some(detail), Some(at)) => format!("{detail} · {at}"),
+            (Some(detail), None) => detail.clone(),
+            (None, Some(at)) => format!("Selesai · {at}"),
+            (None, None) => "Selesai".into(),
+        },
+        "running" => step.detail.clone().unwrap_or_else(|| "Berjalan".into()),
+        "waiting" => "Menunggu review Anda".into(),
+        "failed" => step.detail.clone().unwrap_or_else(|| "Gagal".into()),
+        _ => "Belum dimulai".into(),
+    }
+}
+
+fn status_tone(status: &str) -> BadgeTone {
+    match status {
+        "running" => BadgeTone::Info,
+        "waiting" => BadgeTone::Warning,
+        "done" => BadgeTone::Success,
+        "failed" => BadgeTone::Danger,
+        _ => BadgeTone::Neutral,
+    }
+}
+
+#[component]
+fn Detail(production: ProductionView) -> impl IntoView {
+    let crumb: String = production.idea.chars().take(40).collect();
+    let done = production
+        .steps
+        .iter()
+        .filter(|step| step.state == "done")
+        .count();
+    let percent = done * 100 / production.steps.len().max(1);
+    let current = production
+        .steps
+        .iter()
+        .find(|step| step.slug == production.current_step)
+        .cloned();
+    let now_title = match production.status.as_str() {
+        "done" => "Final Video siap".to_owned(),
+        "failed" => format!(
+            "Gagal · {}",
+            current
+                .as_ref()
+                .map_or("Langkah", |step| step_title(&step.slug, "pending"))
+        ),
+        _ => current.as_ref().map_or_else(
+            || "Menunggu".to_owned(),
+            |step| step_title(&step.slug, &step.state).to_owned(),
+        ),
+    };
+    let now_label = current.as_ref().map(step_meta).unwrap_or_default();
+    let steps = production
+        .steps
+        .iter()
+        .map(|step| {
+            view! {
+                <PipelineStep
+                    state=step_state(&step.state)
+                    title=step_title(&step.slug, &step.state)
+                    meta=step_meta(step)
+                />
+            }
+        })
+        .collect_view();
+    let activity = production
+        .activity
+        .iter()
+        .map(|entry| {
+            view! {
+                <li class="flex w-full items-center gap-[var(--space-3)] py-[10px] border-t border-[color:var(--border)]">
+                    <span class="font-[family-name:var(--font-mono)] text-[length:var(--text-2xs)] text-[color:var(--text-muted)]">
+                        {entry.time.clone()}
+                    </span>
+                    <span class="flex-1 text-[length:var(--text-sm)] text-[color:var(--text-secondary)]">
+                        {entry.message.clone()}
+                    </span>
+                </li>
+            }
+        })
+        .collect_view();
+    let spending = production
+        .spending
+        .iter()
+        .map(|(label, amount)| {
+            view! {
+                <div class="flex w-full justify-between text-[length:var(--text-xs)]">
+                    <span class="text-[color:var(--text-muted)]">{label.clone()}</span>
+                    <span class="font-[family-name:var(--font-mono)] text-[color:var(--text-secondary)]">
+                        {amount.clone()}
+                    </span>
+                </div>
+            }
+        })
+        .collect_view();
+    let row = |key: &'static str, value: String| {
+        view! {
+            <div class="flex w-full justify-between gap-[var(--space-3)] text-[length:var(--text-xs)]">
+                <span class="text-[color:var(--text-muted)]">{key}</span>
+                <span class="text-right text-[color:var(--text-secondary)]">{value}</span>
+            </div>
+        }
+    };
+
+    view! {
+        <div data-pencil-id="O1sOtF" class="flex min-h-0 flex-1 flex-col">
+            <TopBar crumbs=vec!["Produksi".to_owned(), crumb] title=production.idea.clone() />
+            <main
+                data-pencil-id="A5Tih1"
+                class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
+            >
+                {production
+                    .error
+                    .clone()
+                    .map(|error| {
+                        view! {
+                            <Alert tone=AlertTone::Danger title="Produksi gagal" description=error />
+                        }
+                    })}
+                <div data-pencil-id="L8UHHW" class="flex w-full items-start gap-[var(--space-5)]">
+                    <section
+                        data-pencil-id="cztle"
+                        aria-labelledby="pipeline-title"
+                        class="flex w-[300px] shrink-0 flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+                    >
+                        <h2
+                            id="pipeline-title"
+                            class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+                        >
+                            "Pipeline"
+                        </h2>
+                        <ol class="flex flex-col">{steps}</ol>
+                    </section>
+                    <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
+                        <section
+                            data-pencil-id="YQfxQ"
+                            class="flex flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-live-card border border-[color:var(--accent-border)]"
+                        >
+                            <h2 class="text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]">
+                                {now_title}
+                            </h2>
+                            <div data-pencil-id="E3wqS9" class="flex flex-col gap-[6px]">
+                                <div class="flex w-full justify-between text-[length:var(--text-xs)] text-[color:var(--text-secondary)]">
+                                    <span>{now_label}</span>
+                                    <span class="font-[family-name:var(--font-mono)]">
+                                        {format!("{percent}%")}
+                                    </span>
+                                </div>
+                                <div
+                                    role="progressbar"
+                                    aria-label="Kemajuan Produksi"
+                                    aria-valuemin="0"
+                                    aria-valuemax="100"
+                                    aria-valuenow=percent
+                                    class="h-[4px] w-full rounded-[var(--radius-pill)] bg-[var(--surface-3)]"
+                                >
+                                    <div
+                                        class="h-full rounded-[var(--radius-pill)] bg-gradient-progress shadow-[0_0_8px_var(--accent-glow)]"
+                                        style=format!("width: {percent}%")
+                                    ></div>
+                                </div>
+                            </div>
+                        </section>
+                        <section
+                            data-pencil-id="R1ThGC"
+                            aria-labelledby="activity-title"
+                            class="flex flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+                        >
+                            <h2
+                                id="activity-title"
+                                class="pb-[var(--space-2)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+                            >
+                                "Aktivitas"
+                            </h2>
+                            <ul class="flex flex-col">{activity}</ul>
+                        </section>
+                    </div>
+                    <div data-pencil-id="fWKTE" class="flex w-[280px] shrink-0 flex-col gap-[var(--space-4)]">
+                        <section
+                            data-pencil-id="MNX6O"
+                            aria-label="Produksi"
+                            class="flex flex-col items-start gap-[var(--space-3)] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+                        >
+                            <Badge
+                                tone=status_tone(&production.status)
+                                label=status_label(&production.status, production.dry_run)
+                            />
+                            {row("Niche", production.niche_name.clone())}
+                            {row("Format", production.format_label.clone())}
+                            {row("Dimulai", format!("{} · manual", production.started_at))}
+                            {row("Review Gate", "Ide · Story · Storyboard".to_owned())}
+                        </section>
+                        <section
+                            data-pencil-id="ODv0C"
+                            aria-labelledby="budget-title"
+                            class="flex flex-col gap-[10px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+                        >
+                            <div class="flex w-full items-end justify-between">
+                                <h2
+                                    id="budget-title"
+                                    class="text-[length:var(--text-xs)] font-normal text-[color:var(--text-muted)]"
+                                >
+                                    "Video Budget"
+                                </h2>
+                                <span class="font-[family-name:var(--font-mono)] text-[length:var(--text-body)] text-[color:var(--text-primary)]">
+                                    {format!("{} / {}", production.spent, production.video_budget)}
+                                </span>
+                            </div>
+                            <div class="h-[6px] w-full rounded-[var(--radius-pill)] bg-[var(--surface-3)]">
+                                <div
+                                    class="h-full rounded-[var(--radius-pill)] bg-[var(--accent)]"
+                                    style=format!("width: {}%", production.budget_percent)
+                                ></div>
+                            </div>
+                            {spending}
+                        </section>
+                    </div>
+                </div>
+            </main>
+        </div>
+    }
+}

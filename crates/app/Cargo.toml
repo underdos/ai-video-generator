@@ -19,17 +19,21 @@ db.workspace = true
 leptos = { workspace = true, features = ["ssr"] }
 leptos_axum.workspace = true
 providers.workspace = true
+queue.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 studio.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 web = { workspace = true, features = ["ssr"] }
 
 [dev-dependencies]
 clap.workspace = true
+compositor.workspace = true
 db = { workspace = true, features = ["testing"] }
 providers.workspace = true
 reqwest.workspace = true

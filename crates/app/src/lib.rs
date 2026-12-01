@@ -14,8 +14,9 @@ mod worker;
 
 use std::net::SocketAddr;
 
+use providers::Providers;
 use providers::keys::HttpKeyValidator;
-use studio::Studio;
+use studio::{AssetStore, Studio};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
@@ -68,15 +69,20 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     let (shutdown, shutdown_rx) = watch::channel(false);
     let mut tasks = JoinSet::new();
     let mut http_addr = None;
+    let studio = Studio::new(pool.clone())
+        .with_master_key(config.master_key.clone())
+        .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()))
+        .with_assets(AssetStore::new(&config.data_dir));
+    // Real adapters plug in per capability here, built with
+    // `studio.key_store()` and `config.provider_endpoints`.
+    let real_providers = Providers::unavailable();
+    let studio = studio.with_providers(real_providers);
 
     if role.serves() {
         let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
         http_addr = Some(listener.local_addr()?);
         tracing::info!(addr = %listener.local_addr()?, "serve role listening");
-        let studio = Studio::new(pool.clone())
-            .with_master_key(config.master_key.clone())
-            .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()));
-        let router = http::router(pool.clone(), studio, config.leptos.clone());
+        let router = http::router(pool.clone(), studio.clone(), config.leptos.clone());
         let mut stop = shutdown_rx.clone();
         tasks.spawn(async move {
             axum::serve(listener, router)
@@ -89,7 +95,11 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     }
 
     if role.works() {
-        tasks.spawn(worker::run(pool.clone(), shutdown_rx.clone()));
+        tasks.spawn(worker::run(
+            pool.clone(),
+            studio.clone(),
+            shutdown_rx.clone(),
+        ));
     }
 
     Ok(Running {

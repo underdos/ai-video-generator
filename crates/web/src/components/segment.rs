@@ -10,9 +10,14 @@ pub fn Segment(
     #[prop(into)] active: Signal<bool>,
     on_select: Callback<()>,
     #[prop(optional)] icon: Option<IconName>,
+    /// Shown but not selectable (e.g. a feature of a later slice).
+    #[prop(optional)]
+    disabled: bool,
 ) -> impl IntoView {
     let class = move || {
-        if active.get() {
+        if disabled {
+            "inline-flex items-center gap-[6px] px-[14px] py-[7px] rounded-[var(--radius-pill)] border border-transparent text-[length:var(--text-sm)] font-medium text-[color:var(--text-muted)] cursor-not-allowed"
+        } else if active.get() {
             "inline-flex items-center gap-[6px] px-[14px] py-[7px] rounded-[var(--radius-pill)] border border-[color:var(--accent-border)] bg-gradient-segment-active text-[length:var(--text-sm)] font-medium text-[color:var(--text-primary)] cursor-pointer"
         } else {
             "inline-flex items-center gap-[6px] px-[14px] py-[7px] rounded-[var(--radius-pill)] border border-transparent text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)] cursor-pointer"
@@ -30,6 +35,7 @@ pub fn Segment(
             data-pencil-id="nw8P1"
             type="button"
             aria-pressed=move || active.get().to_string()
+            disabled=disabled
             class=class
             on:click=move |_| on_select.run(())
         >

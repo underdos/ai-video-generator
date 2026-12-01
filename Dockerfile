@@ -33,7 +33,8 @@ RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --system --create-home --home-dir /app app
+ && useradd --system --create-home --home-dir /app app \
+ && install -d -o app -g app /app/data
 WORKDIR /app
 COPY --from=build /out/ai-video-generator /usr/local/bin/ai-video-generator
 COPY --from=build /out/site /app/site
@@ -43,6 +44,7 @@ ENV LEPTOS_OUTPUT_NAME=ai-video-generator \
     LEPTOS_SITE_PKG_DIR=pkg \
     LEPTOS_SITE_ADDR=0.0.0.0:3000 \
     LEPTOS_ENV=PROD \
+    DATA_DIR=/app/data \
     RUST_LOG=info
 
 USER app
