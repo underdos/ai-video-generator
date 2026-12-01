@@ -1,0 +1,102 @@
+//! Step 7, assembly: the Compositor renders the Final Video from the
+//! Scenes' visuals, the voiced Lines at their places, and the music, at
+//! 1080p30 in the Production's Format.
+
+use std::time::Duration;
+
+use compositor::{PlacedAudio, SceneVisual, Timeline, Visual};
+use sqlx::Row;
+
+use super::{FINAL_VIDEO, StepContext, StepError, StepOutcome, clock_time};
+use crate::{AssetKind, Error};
+
+/// Frame rate of every Final Video.
+const FPS: u32 = 30;
+
+pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    let timeline = timeline(ctx).await?;
+    let length = timeline.duration();
+    if !ctx.has_asset(FINAL_VIDEO).await? {
+        let output = ctx.asset_path(FINAL_VIDEO);
+        ctx.studio.assets.prepare(&output).await?;
+        ctx.studio.compositor.render(&timeline, &output).await?;
+        let mut tx = ctx.begin().await?;
+        ctx.record_asset(&mut tx, FINAL_VIDEO, AssetKind::Final)
+            .await?;
+        tx.commit().await?;
+    }
+    let detail = clock_time(i64::try_from(length.as_millis()).unwrap_or(i64::MAX));
+    ctx.log(format!("Final Video digabung · {detail}")).await?;
+    Ok(StepOutcome::Advance { detail })
+}
+
+async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
+    let production = ctx.production.id.get();
+    let missing = |what: &str| StepError::Studio(Error::Internal(format!("{what} is missing")));
+
+    let scenes = sqlx::query(
+        "SELECT id, still_asset, duration_ms FROM scenes \
+         WHERE production_id = $1 ORDER BY position",
+    )
+    .bind(production)
+    .fetch_all(ctx.pool())
+    .await?;
+    let lines = sqlx::query(
+        "SELECT l.scene_id, l.voice_asset, l.start_ms FROM lines l \
+         JOIN scenes s ON s.id = l.scene_id WHERE s.production_id = $1 \
+         ORDER BY s.position, l.position",
+    )
+    .bind(production)
+    .fetch_all(ctx.pool())
+    .await?;
+    let music: Option<String> =
+        sqlx::query_scalar("SELECT music_asset FROM stories WHERE production_id = $1")
+            .bind(production)
+            .fetch_optional(ctx.pool())
+            .await?
+            .flatten();
+
+    let mut visuals = Vec::with_capacity(scenes.len());
+    let mut voices = Vec::with_capacity(lines.len());
+    let mut scene_start = Duration::ZERO;
+    for scene in &scenes {
+        let id: i64 = scene.try_get("id")?;
+        let still: String = scene
+            .try_get::<Option<String>, _>("still_asset")?
+            .ok_or_else(|| missing("a Scene's still"))?;
+        let duration_ms: i32 = scene
+            .try_get::<Option<i32>, _>("duration_ms")?
+            .ok_or_else(|| missing("a Scene's duration"))?;
+        let duration = Duration::from_millis(u64::try_from(duration_ms).unwrap_or(0));
+        for line in lines
+            .iter()
+            .filter(|line| line.get::<i64, _>("scene_id") == id)
+        {
+            let voice: String = line
+                .try_get::<Option<String>, _>("voice_asset")?
+                .ok_or_else(|| missing("a Line's voice"))?;
+            let start_ms: i32 = line.try_get::<Option<i32>, _>("start_ms")?.unwrap_or(0);
+            voices.push(PlacedAudio {
+                path: ctx.asset_path(&voice),
+                start: scene_start + Duration::from_millis(u64::try_from(start_ms).unwrap_or(0)),
+            });
+        }
+        visuals.push(SceneVisual {
+            visual: Visual::AnimatedStill {
+                image: ctx.asset_path(&still),
+            },
+            duration,
+        });
+        scene_start += duration;
+    }
+
+    let (width, height) = ctx.production.format.aspect_ratio.frame_size();
+    Ok(Timeline {
+        width,
+        height,
+        fps: FPS,
+        scenes: visuals,
+        voices,
+        music: music.map(|key| ctx.asset_path(&key)),
+    })
+}

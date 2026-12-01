@@ -11,8 +11,11 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
+compositor = { path = "crates/compositor" }
 db = { path = "crates/db" }
+ledger = { path = "crates/ledger" }
 providers = { path = "crates/providers" }
+queue = { path = "crates/queue" }
 studio = { path = "crates/studio" }
 web = { path = "crates/web", default-features = false }
 
@@ -32,7 +35,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "time"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "time", "json"] }
 thiserror = "2"
 time = { version = "0.3", features = ["std"] }
 tokio = { version = "1", features = ["full"] }

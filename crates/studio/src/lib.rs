@@ -6,17 +6,24 @@
 //! Production) lives here as the `pipeline` module.
 
 mod api_keys;
+mod assets;
 mod clock;
 mod niches;
 mod operator_access;
+mod pipeline;
+mod productions;
 mod secrets;
+mod worker;
 
 use std::sync::Arc;
 
 use db::PgPool;
 
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
+pub use assets::{AssetKind, AssetStore};
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use compositor::Compositor;
+pub use ledger::{Charge, Entry as SpendingEntry};
 pub use niches::{
     AspectRatio, Format, Language, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, Niche, NicheId,
     NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
@@ -26,7 +33,13 @@ pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,
 };
+pub use pipeline::{Gate, Step};
+pub use productions::{
+    Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
+    StartProductionError, StepProgress, StepState,
+};
 pub use providers::keys::Provider;
+pub use providers::{Capability, Cost, Providers};
 pub use secrets::{MasterKey, MasterKeyError};
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
@@ -51,18 +64,50 @@ pub struct Studio {
     master_key: Option<Arc<MasterKey>>,
     /// Tests a provider API key before it is saved.
     key_validator: Arc<dyn KeyValidator>,
+    /// The providers real Productions use.
+    providers: Providers,
+    /// The stand-ins Dry Runs use.
+    dry_run_providers: Providers,
+    /// Where Productions keep their files.
+    assets: AssetStore,
+    compositor: Compositor,
 }
 
 impl Studio {
     /// A Studio on `pool` using the system clock and the real providers to
     /// check API keys. Give it a master key with [`Studio::with_master_key`].
+    /// Productions use [`Providers::unavailable`] until real providers are
+    /// set with [`Studio::with_providers`]; Dry Runs always use stand-ins.
+    /// Files go under `data/` until [`Studio::with_assets`] says otherwise.
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             clock: Arc::new(SystemClock),
             master_key: None,
             key_validator: Arc::new(HttpKeyValidator::new(ProviderEndpoints::production())),
+            providers: Providers::unavailable(),
+            dry_run_providers: Providers::stand_ins(),
+            assets: AssetStore::new("data"),
+            compositor: Compositor::default(),
         }
+    }
+
+    /// Sets the providers real (not Dry Run) Productions use.
+    pub fn with_providers(mut self, providers: Providers) -> Self {
+        self.providers = providers;
+        self
+    }
+
+    /// Sets where Productions keep their files.
+    pub fn with_assets(mut self, assets: AssetStore) -> Self {
+        self.assets = assets;
+        self
+    }
+
+    /// Replaces the Compositor, e.g. to use other `ffmpeg` binaries.
+    pub fn with_compositor(mut self, compositor: Compositor) -> Self {
+        self.compositor = compositor;
+        self
     }
 
     /// Sets the master key that encrypts provider API keys.

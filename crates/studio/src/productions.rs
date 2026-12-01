@@ -1,0 +1,356 @@
+//! Productions: starting one from an Idea (US 22, 28, 32, 98) and reading
+//! its progress. The pipeline that moves it forward is `crate::pipeline`.
+
+use std::path::PathBuf;
+
+use ledger::Ledger;
+use queue::Queue;
+use sqlx::Row;
+use time::OffsetDateTime;
+
+use crate::niches::{MAX_DURATION_SECONDS, MIN_DURATION_SECONDS};
+use crate::pipeline::{self, Step};
+use crate::{AspectRatio, Cost, Error, Format, NicheId, SpendingEntry, Studio, Usd};
+
+/// Identifies a Production.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProductionId(i64);
+
+impl ProductionId {
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl From<i64> for ProductionId {
+    fn from(id: i64) -> Self {
+        Self(id)
+    }
+}
+
+/// The Operator's request to start a Production from their own Idea.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartProduction {
+    pub niche: NicheId,
+    /// The Idea, in the Operator's words.
+    pub idea: String,
+    /// Overrides the Niche's default Format for this Production only.
+    pub format: Option<Format>,
+    /// Overrides the Niche's Video Budget for this Production only.
+    pub video_budget: Option<Usd>,
+    /// Use stand-in providers and spend nothing.
+    pub dry_run: bool,
+}
+
+/// Something wrong with a [`StartProduction`] request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProductionProblem {
+    IdeaMissing,
+    DurationOutOfRange { min_seconds: u32, max_seconds: u32 },
+    VideoBudgetNotPositive,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartProductionError {
+    #[error("the Niche does not exist")]
+    NicheNotFound,
+    #[error("the Production request is invalid: {0:?}")]
+    Invalid(Vec<ProductionProblem>),
+    #[error(transparent)]
+    Studio(#[from] Error),
+}
+
+impl From<sqlx::Error> for StartProductionError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Studio(error.into())
+    }
+}
+
+/// Where a Production stands as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProductionStatus {
+    /// Started, waiting for a worker.
+    Queued,
+    Running,
+    /// Paused at a Review Gate or for a decision.
+    Waiting,
+    Done,
+    Failed,
+}
+
+impl ProductionStatus {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            ProductionStatus::Queued => "queued",
+            ProductionStatus::Running => "running",
+            ProductionStatus::Waiting => "waiting",
+            ProductionStatus::Done => "done",
+            ProductionStatus::Failed => "failed",
+        }
+    }
+
+    pub(crate) fn from_code(code: &str) -> Option<Self> {
+        [
+            ProductionStatus::Queued,
+            ProductionStatus::Running,
+            ProductionStatus::Waiting,
+            ProductionStatus::Done,
+            ProductionStatus::Failed,
+        ]
+        .into_iter()
+        .find(|status| status.code() == code)
+    }
+}
+
+/// Where one pipeline step stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepState {
+    Pending,
+    Running,
+    /// Waiting at its Review Gate.
+    Waiting,
+    Done,
+    Failed,
+}
+
+impl StepState {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            StepState::Pending => "pending",
+            StepState::Running => "running",
+            StepState::Waiting => "waiting",
+            StepState::Done => "done",
+            StepState::Failed => "failed",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        [
+            StepState::Pending,
+            StepState::Running,
+            StepState::Waiting,
+            StepState::Done,
+            StepState::Failed,
+        ]
+        .into_iter()
+        .find(|state| state.code() == code)
+    }
+}
+
+/// One pipeline step of a Production.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepProgress {
+    pub step: Step,
+    pub state: StepState,
+    /// A short note, e.g. `14 Line · 0:58`, or the error of a failed step.
+    pub detail: Option<String>,
+    pub started_at: Option<OffsetDateTime>,
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+/// A Production as the Operator sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Production {
+    pub id: ProductionId,
+    pub niche: NicheId,
+    pub niche_name: String,
+    pub idea: String,
+    pub format: Format,
+    pub video_budget: Usd,
+    pub dry_run: bool,
+    pub status: ProductionStatus,
+    /// The step the Production is at (the last one once done).
+    pub step: Step,
+    /// Every pipeline step, in order.
+    pub steps: Vec<StepProgress>,
+    /// Why the Production failed.
+    pub error: Option<String>,
+    /// What it has spent so far, from the ledger.
+    pub spent: Cost,
+    /// The Final Video file, once assembled.
+    pub final_video: Option<PathBuf>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+impl Studio {
+    /// Starts a Production of the Operator's own Idea in the Niche
+    /// `request.niche`. It runs in the background; follow it with
+    /// [`Studio::production`].
+    pub async fn start_production(
+        &self,
+        request: StartProduction,
+    ) -> Result<ProductionId, StartProductionError> {
+        let idea = request.idea.trim().to_owned();
+        let mut problems = Vec::new();
+        if idea.is_empty() {
+            problems.push(ProductionProblem::IdeaMissing);
+        }
+        if let Some(format) = request.format
+            && !(MIN_DURATION_SECONDS..=MAX_DURATION_SECONDS).contains(&format.duration_seconds)
+        {
+            problems.push(ProductionProblem::DurationOutOfRange {
+                min_seconds: MIN_DURATION_SECONDS,
+                max_seconds: MAX_DURATION_SECONDS,
+            });
+        }
+        if request
+            .video_budget
+            .is_some_and(|budget| budget.cents() <= 0)
+        {
+            problems.push(ProductionProblem::VideoBudgetNotPositive);
+        }
+        if !problems.is_empty() {
+            return Err(StartProductionError::Invalid(problems));
+        }
+        let niche = self
+            .niche(request.niche)
+            .await?
+            .ok_or(StartProductionError::NicheNotFound)?;
+        let format = request.format.unwrap_or(niche.settings.format);
+        let video_budget = request.video_budget.unwrap_or(niche.settings.video_budget);
+        let now = self.clock.now();
+
+        let mut tx = self.pool.begin().await?;
+        let idea_id: i64 = sqlx::query_scalar(
+            "INSERT INTO ideas (niche_id, text, origin, created_at) \
+             VALUES ($1, $2, 'manual', $3) RETURNING id",
+        )
+        .bind(niche.id.get())
+        .bind(&idea)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?;
+        let first = Step::ALL[0];
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
+             duration_seconds, video_budget_cents, status, step, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8) RETURNING id",
+        )
+        .bind(niche.id.get())
+        .bind(idea_id)
+        .bind(request.dry_run)
+        .bind(format.aspect_ratio.to_string())
+        .bind(i32::try_from(format.duration_seconds).unwrap_or(i32::MAX))
+        .bind(video_budget.cents())
+        .bind(first.slug())
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?;
+        for step in Step::ALL {
+            sqlx::query(
+                "INSERT INTO production_steps (production_id, step, state) \
+                 VALUES ($1, $2, 'pending')",
+            )
+            .bind(id)
+            .bind(step.slug())
+            .execute(&mut *tx)
+            .await?;
+        }
+        let message = if request.dry_run {
+            "Produksi dimulai · Dry Run"
+        } else {
+            "Produksi dimulai"
+        };
+        pipeline::log_event(&mut tx, ProductionId(id), first, message, now).await?;
+        Queue::enqueue(
+            &mut tx,
+            &pipeline::advance_job(ProductionId(id), first, now),
+        )
+        .await?;
+        tx.commit().await?;
+        tracing::info!(
+            production = id,
+            dry_run = request.dry_run,
+            "Production started"
+        );
+        Ok(ProductionId(id))
+    }
+
+    /// The Production `id`, if it exists.
+    pub async fn production(&self, id: ProductionId) -> Result<Option<Production>, Error> {
+        let row = sqlx::query(
+            "SELECT p.id, p.niche_id, n.name AS niche_name, i.text AS idea, p.dry_run, \
+             p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, p.step, \
+             p.error, p.created_at, p.updated_at \
+             FROM productions p JOIN niches n ON n.id = p.niche_id \
+             JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+        )
+        .bind(id.0)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+
+        let mut steps = Vec::with_capacity(Step::ALL.len());
+        for step_row in sqlx::query(
+            "SELECT step, state, detail, started_at, finished_at FROM production_steps \
+             WHERE production_id = $1",
+        )
+        .bind(id.0)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            let step: String = step_row.try_get("step")?;
+            let state: String = step_row.try_get("state")?;
+            steps.push(StepProgress {
+                step: Step::from_slug(&step)
+                    .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+                state: StepState::from_code(&state)
+                    .ok_or_else(|| Error::Internal(format!("unknown step state {state:?}")))?,
+                detail: step_row.try_get("detail")?,
+                started_at: step_row.try_get("started_at")?,
+                finished_at: step_row.try_get("finished_at")?,
+            });
+        }
+        steps.sort_by_key(|progress| Step::ALL.iter().position(|step| *step == progress.step));
+
+        let final_video: Option<String> = sqlx::query_scalar(
+            "SELECT key FROM production_assets WHERE production_id = $1 AND key = $2",
+        )
+        .bind(id.0)
+        .bind(pipeline::FINAL_VIDEO)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let aspect_ratio: String = row.try_get("aspect_ratio")?;
+        let duration_seconds: i32 = row.try_get("duration_seconds")?;
+        let status: String = row.try_get("status")?;
+        let step: String = row.try_get("step")?;
+        Ok(Some(Production {
+            id,
+            niche: NicheId::from(row.try_get::<i64, _>("niche_id")?),
+            niche_name: row.try_get("niche_name")?,
+            idea: row.try_get("idea")?,
+            format: Format {
+                aspect_ratio: aspect_ratio
+                    .parse::<AspectRatio>()
+                    .map_err(|_| Error::Internal(format!("bad aspect ratio {aspect_ratio:?}")))?,
+                duration_seconds: u32::try_from(duration_seconds)
+                    .map_err(|_| Error::Internal(format!("bad duration {duration_seconds}")))?,
+            },
+            video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
+            dry_run: row.try_get("dry_run")?,
+            status: ProductionStatus::from_code(&status)
+                .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?,
+            step: Step::from_slug(&step)
+                .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+            steps,
+            error: row.try_get("error")?,
+            spent: Ledger::new(self.pool.clone())
+                .production_total(id.0)
+                .await?,
+            final_video: final_video.map(|key| self.assets.path(id, &key)),
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        }))
+    }
+
+    /// Every charge recorded against the Production `id`, oldest first.
+    pub async fn production_spending(&self, id: ProductionId) -> Result<Vec<SpendingEntry>, Error> {
+        Ok(Ledger::new(self.pool.clone())
+            .production_entries(id.0)
+            .await?)
+    }
+}

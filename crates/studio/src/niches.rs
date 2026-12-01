@@ -60,6 +60,16 @@ impl std::str::FromStr for AspectRatio {
     }
 }
 
+impl AspectRatio {
+    /// Width and height of a Final Video in this aspect ratio (1080p).
+    pub fn frame_size(self) -> (u32, u32) {
+        match self {
+            AspectRatio::Vertical => (1080, 1920),
+            AspectRatio::Horizontal => (1920, 1080),
+        }
+    }
+}
+
 impl Language {
     /// ISO 639-1 code: `id` or `en`.
     pub fn code(self) -> &'static str {

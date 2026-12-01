@@ -1,0 +1,597 @@
+//! The Production pipeline: a persisted state machine per Production.
+//!
+//! A Production sits at one [`Step`] at a time. Each step runs as one
+//! `production.advance` job on the queue; when the step finishes, the same
+//! transaction marks it done, moves the Production to the next step, and
+//! enqueues the next job. A step may instead pause the Production at a
+//! Review Gate ([`StepOutcome::Wait`]).
+//!
+//! Every step is idempotent: before paying for anything it checks whether
+//! the result is already recorded (a Story row, a Line's voice, a Scene's
+//! still, an asset), and it records each result together with its cost in
+//! one transaction. A step that is run again after a crash or a retry
+//! therefore skips finished work and never pays for it twice.
+//!
+//! One module per step; each exposes `run(&StepContext) -> StepOutcome`.
+
+mod assembly;
+mod gates;
+mod idea;
+mod music;
+mod publish_kit;
+mod story;
+mod storyboard;
+mod visuals;
+mod voices;
+
+use std::path::PathBuf;
+
+use providers::{Billed, Capability, Cost, Provider, ProviderError, Providers};
+use queue::{Job, NewJob, Queue};
+use sqlx::{PgConnection, Postgres, Row, Transaction};
+use time::OffsetDateTime;
+
+use crate::{
+    AssetKind, Error, Format, Niche, ProductionId, ProductionStatus, StepState, Studio, Usd,
+};
+
+pub use gates::Gate;
+
+/// The job kind that runs a Production's current step.
+pub(crate) const ADVANCE: &str = "production.advance";
+
+/// Asset key of the Final Video.
+pub(crate) const FINAL_VIDEO: &str = "final.mp4";
+
+/// The pipeline steps, in order, as the Production detail page lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Step {
+    /// Idea selection, ending at the Idea Gate.
+    Idea,
+    /// Story writing, ending at the Story Gate.
+    Story,
+    /// Voicing every Line and fitting Scene durations to the audio.
+    Voices,
+    /// Character References and one still per Scene, ending at the
+    /// Storyboard Gate.
+    Storyboard,
+    /// Cost estimate, Downgrade, and the visual of every Scene.
+    Visuals,
+    /// Background Music (and later Sound Effects).
+    Music,
+    /// Assembling the Final Video.
+    Assembly,
+    /// Writing the Publish Kit.
+    PublishKit,
+}
+
+impl Step {
+    pub const ALL: [Step; 8] = [
+        Step::Idea,
+        Step::Story,
+        Step::Voices,
+        Step::Storyboard,
+        Step::Visuals,
+        Step::Music,
+        Step::Assembly,
+        Step::PublishKit,
+    ];
+
+    /// Stable identifier, used in the database and job payloads.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Step::Idea => "idea",
+            Step::Story => "story",
+            Step::Voices => "voices",
+            Step::Storyboard => "storyboard",
+            Step::Visuals => "visuals",
+            Step::Music => "music",
+            Step::Assembly => "assembly",
+            Step::PublishKit => "publish_kit",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|step| step.slug() == slug)
+    }
+
+    /// The step after this one; `None` after the last.
+    pub fn next(self) -> Option<Step> {
+        let index = Self::ALL.iter().position(|step| *step == self)?;
+        Self::ALL.get(index + 1).copied()
+    }
+}
+
+/// How a step ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StepOutcome {
+    /// Done; move on. `detail` is the note shown on the step.
+    Advance { detail: String },
+    /// Pause at `gate` until the Operator answers it.
+    #[allow(dead_code)] // Gate tickets make gates wait.
+    Wait { gate: Gate, detail: String },
+}
+
+/// Why a step did not finish.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum StepError {
+    #[error("{0}")]
+    Provider(#[from] ProviderError),
+    #[error("{0}")]
+    Compositor(#[from] compositor::CompositorError),
+    #[error("{0}")]
+    Studio(#[from] Error),
+}
+
+impl StepError {
+    /// Whether trying the step again later may succeed.
+    fn retryable(&self) -> bool {
+        match self {
+            StepError::Provider(error) => error.retryable,
+            StepError::Studio(Error::Database(_)) => true,
+            StepError::Studio(Error::Internal(_)) | StepError::Compositor(_) => false,
+        }
+    }
+}
+
+impl From<sqlx::Error> for StepError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Studio(error.into())
+    }
+}
+
+impl From<std::io::Error> for StepError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Studio(Error::Internal(format!("file error: {error}")))
+    }
+}
+
+/// What a Production is made from: its Niche, Idea, and the Format and
+/// Video Budget in force.
+#[derive(Debug, Clone)]
+pub(crate) struct ProductionRecord {
+    pub id: ProductionId,
+    pub niche: Niche,
+    pub idea: String,
+    pub format: Format,
+    #[allow(dead_code)] // Read by the Video Budget estimate (Slice 4).
+    pub video_budget: Usd,
+    pub dry_run: bool,
+    status: ProductionStatus,
+    step: Step,
+}
+
+/// What a running step can use: the Production, its providers (stand-ins
+/// for a Dry Run), the asset store, the ledger, and the activity log.
+pub(crate) struct StepContext<'a> {
+    pub studio: &'a Studio,
+    pub production: ProductionRecord,
+    pub step: Step,
+}
+
+impl StepContext<'_> {
+    /// The providers this Production uses.
+    pub fn providers(&self) -> &Providers {
+        if self.production.dry_run {
+            &self.studio.dry_run_providers
+        } else {
+            &self.studio.providers
+        }
+    }
+
+    pub fn now(&self) -> OffsetDateTime {
+        self.studio.clock.now()
+    }
+
+    pub async fn begin(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+        self.studio.pool.begin().await
+    }
+
+    pub fn pool(&self) -> &db::PgPool {
+        &self.studio.pool
+    }
+
+    /// The path of the asset `key`.
+    pub fn asset_path(&self, key: &str) -> PathBuf {
+        self.studio.assets.path(self.production.id, key)
+    }
+
+    /// Whether the asset `key` is recorded.
+    pub async fn has_asset(&self, key: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM production_assets WHERE production_id = $1 AND key = $2)",
+        )
+        .bind(self.production.id.get())
+        .bind(key)
+        .fetch_one(&self.studio.pool)
+        .await
+    }
+
+    /// Writes `bytes` as the asset `key` and records it within `tx`.
+    pub async fn store_asset(
+        &self,
+        tx: &mut PgConnection,
+        key: &str,
+        kind: AssetKind,
+        bytes: &[u8],
+    ) -> Result<PathBuf, StepError> {
+        let path = self
+            .studio
+            .assets
+            .write(self.production.id, key, bytes)
+            .await?;
+        self.record_asset(tx, key, kind).await?;
+        Ok(path)
+    }
+
+    /// Records the asset `key`, a file already at [`Self::asset_path`],
+    /// within `tx`.
+    pub async fn record_asset(
+        &self,
+        tx: &mut PgConnection,
+        key: &str,
+        kind: AssetKind,
+    ) -> Result<(), StepError> {
+        let bytes = tokio::fs::metadata(self.asset_path(key)).await?.len();
+        sqlx::query(
+            "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
+             DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
+             created_at = EXCLUDED.created_at",
+        )
+        .bind(self.production.id.get())
+        .bind(key)
+        .bind(kind.code())
+        .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+        .bind(self.now())
+        .execute(tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Records what a provider call cost within `tx`, the transaction that
+    /// also records what was bought.
+    pub async fn charge<T>(
+        &self,
+        tx: &mut PgConnection,
+        capability: Capability,
+        billed: &Billed<T>,
+        note: impl Into<String>,
+    ) -> Result<(), sqlx::Error> {
+        self.charge_cost(tx, capability, billed.provider, billed.cost, note)
+            .await
+    }
+
+    async fn charge_cost(
+        &self,
+        tx: &mut PgConnection,
+        capability: Capability,
+        provider: Provider,
+        cost: Cost,
+        note: impl Into<String>,
+    ) -> Result<(), sqlx::Error> {
+        let charge = ledger::Charge {
+            production_id: Some(self.production.id.get()),
+            niche_id: Some(self.production.niche.id.get()),
+            provider,
+            capability,
+            step: self.step.slug().to_owned(),
+            cost,
+            note: note.into(),
+        };
+        ledger::record(tx, &charge, self.now()).await
+    }
+
+    /// Adds `message` to the Production's activity log.
+    pub async fn log(&self, message: impl AsRef<str>) -> Result<(), sqlx::Error> {
+        let mut conn = self.studio.pool.acquire().await?;
+        log_event(
+            &mut conn,
+            self.production.id,
+            self.step,
+            message.as_ref(),
+            self.now(),
+        )
+        .await
+    }
+}
+
+/// Adds `message` to the activity log of `production`.
+pub(crate) async fn log_event(
+    conn: &mut PgConnection,
+    production: ProductionId,
+    step: Step,
+    message: &str,
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO production_events (production_id, step, message, at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(production.get())
+    .bind(step.slug())
+    .bind(message)
+    .bind(at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The job that runs `step` of `production`.
+pub(crate) fn advance_job(production: ProductionId, step: Step, now: OffsetDateTime) -> NewJob {
+    NewJob::new(
+        ADVANCE,
+        serde_json::json!({ "production": production.get(), "step": step.slug() }),
+        now,
+    )
+}
+
+/// `m:ss`, e.g. `0:58`.
+pub(crate) fn clock_time(ms: i64) -> String {
+    let seconds = (ms + 500) / 1000;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+async fn run_step(step: Step, ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    match step {
+        Step::Idea => idea::run(ctx).await,
+        Step::Story => story::run(ctx).await,
+        Step::Voices => voices::run(ctx).await,
+        Step::Storyboard => storyboard::run(ctx).await,
+        Step::Visuals => visuals::run(ctx).await,
+        Step::Music => music::run(ctx).await,
+        Step::Assembly => assembly::run(ctx).await,
+        Step::PublishKit => publish_kit::run(ctx).await,
+    }
+}
+
+impl Studio {
+    /// Runs the step a `production.advance` job names, then moves the
+    /// Production on, pauses it, retries later, or fails it.
+    pub(crate) async fn advance(&self, job: &Job) -> Result<(), Error> {
+        let production = job.payload["production"].as_i64().map(ProductionId::from);
+        let step = job.payload["step"].as_str().and_then(Step::from_slug);
+        let (Some(production), Some(step)) = (production, step) else {
+            return self
+                .fail_job(job, "invalid production.advance payload")
+                .await;
+        };
+        let Some(record) = self.production_record(production).await? else {
+            return self.complete_job(job).await;
+        };
+        let active = matches!(
+            record.status,
+            ProductionStatus::Queued | ProductionStatus::Running
+        );
+        if !active || record.step != step {
+            // A stale job: the Production moved on, paused, or ended.
+            return self.complete_job(job).await;
+        }
+
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE productions SET status = 'running', updated_at = $2 WHERE id = $1")
+            .bind(production.get())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        set_step_state(&mut tx, production, step, StepState::Running, None, now).await?;
+        tx.commit().await?;
+
+        let ctx = StepContext {
+            studio: self,
+            production: record,
+            step,
+        };
+        match run_step(step, &ctx).await {
+            Ok(outcome) => self.finish_step(job, production, step, outcome).await,
+            Err(error) => self.step_failed(job, production, step, error).await,
+        }
+    }
+
+    async fn finish_step(
+        &self,
+        job: &Job,
+        production: ProductionId,
+        step: Step,
+        outcome: StepOutcome,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        match outcome {
+            StepOutcome::Advance { detail } => {
+                set_step_state(
+                    &mut tx,
+                    production,
+                    step,
+                    StepState::Done,
+                    Some(&detail),
+                    now,
+                )
+                .await?;
+                match step.next() {
+                    Some(next) => {
+                        sqlx::query(
+                            "UPDATE productions SET step = $2, updated_at = $3 WHERE id = $1",
+                        )
+                        .bind(production.get())
+                        .bind(next.slug())
+                        .bind(now)
+                        .execute(&mut *tx)
+                        .await?;
+                        Queue::enqueue(&mut tx, &advance_job(production, next, now)).await?;
+                    }
+                    None => {
+                        sqlx::query(
+                            "UPDATE productions SET status = 'done', updated_at = $2, \
+                             finished_at = $2 WHERE id = $1",
+                        )
+                        .bind(production.get())
+                        .bind(now)
+                        .execute(&mut *tx)
+                        .await?;
+                        log_event(&mut tx, production, step, "Final Video siap", now).await?;
+                    }
+                }
+            }
+            StepOutcome::Wait { gate, detail } => {
+                set_step_state(
+                    &mut tx,
+                    production,
+                    step,
+                    StepState::Waiting,
+                    Some(&detail),
+                    now,
+                )
+                .await?;
+                sqlx::query(
+                    "UPDATE productions SET status = 'waiting', updated_at = $2 WHERE id = $1",
+                )
+                .bind(production.get())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                let message = format!("Menunggu review di {}", gate.label());
+                log_event(&mut tx, production, step, &message, now).await?;
+            }
+        }
+        if Queue::complete(&mut tx, job, now).await? {
+            tx.commit().await?;
+        } else {
+            tracing::warn!(
+                job = job.id.get(),
+                "job was reclaimed; its result is dropped"
+            );
+        }
+        Ok(())
+    }
+
+    async fn step_failed(
+        &self,
+        job: &Job,
+        production: ProductionId,
+        step: Step,
+        error: StepError,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let message = error.to_string();
+        if error.retryable() && job.can_retry() {
+            let run_at = now
+                + time::Duration::try_from(queue::backoff(job.attempt))
+                    .unwrap_or(time::Duration::MINUTE);
+            tracing::warn!(production = production.get(), step = step.slug(), %message, "step failed; retrying");
+            let mut conn = self.pool.acquire().await?;
+            let note = format!("{} gagal, dicoba lagi: {message}", step.slug());
+            log_event(&mut conn, production, step, &note, now).await?;
+            Queue::new(self.pool.clone())
+                .retry(job, &message, run_at, now)
+                .await?;
+            return Ok(());
+        }
+        tracing::error!(production = production.get(), step = step.slug(), %message, "step failed");
+        let mut tx = self.pool.begin().await?;
+        set_step_state(
+            &mut tx,
+            production,
+            step,
+            StepState::Failed,
+            Some(&message),
+            now,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE productions SET status = 'failed', error = $2, updated_at = $3 WHERE id = $1",
+        )
+        .bind(production.get())
+        .bind(&message)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        log_event(&mut tx, production, step, &format!("Gagal: {message}"), now).await?;
+        if Queue::fail(&mut tx, job, &message, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    async fn complete_job(&self, job: &Job) -> Result<(), Error> {
+        let mut tx = self.pool.begin().await?;
+        if Queue::complete(&mut tx, job, self.clock.now()).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn fail_job(&self, job: &Job, error: &str) -> Result<(), Error> {
+        tracing::error!(job = job.id.get(), kind = %job.kind, %error, "job failed");
+        let mut tx = self.pool.begin().await?;
+        if Queue::fail(&mut tx, job, error, self.clock.now()).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    async fn production_record(&self, id: ProductionId) -> Result<Option<ProductionRecord>, Error> {
+        let row = sqlx::query(
+            "SELECT p.niche_id, i.text AS idea, p.dry_run, p.aspect_ratio, p.duration_seconds, \
+             p.video_budget_cents, p.status, p.step \
+             FROM productions p JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+        )
+        .bind(id.get())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let niche_id: i64 = row.try_get("niche_id")?;
+        let Some(niche) = self.niche(niche_id.into()).await? else {
+            return Ok(None);
+        };
+        let aspect_ratio: String = row.try_get("aspect_ratio")?;
+        let duration_seconds: i32 = row.try_get("duration_seconds")?;
+        let status: String = row.try_get("status")?;
+        let step: String = row.try_get("step")?;
+        Ok(Some(ProductionRecord {
+            id,
+            niche,
+            idea: row.try_get("idea")?,
+            format: Format {
+                aspect_ratio: aspect_ratio
+                    .parse()
+                    .map_err(|_| Error::Internal(format!("bad aspect ratio {aspect_ratio:?}")))?,
+                duration_seconds: u32::try_from(duration_seconds).unwrap_or_default(),
+            },
+            video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
+            dry_run: row.try_get("dry_run")?,
+            status: ProductionStatus::from_code(&status)
+                .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?,
+            step: Step::from_slug(&step)
+                .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+        }))
+    }
+}
+
+async fn set_step_state(
+    tx: &mut PgConnection,
+    production: ProductionId,
+    step: Step,
+    state: StepState,
+    detail: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let finished = matches!(state, StepState::Done | StepState::Failed);
+    sqlx::query(
+        "UPDATE production_steps SET state = $3, detail = COALESCE($4, detail), \
+         started_at = COALESCE(started_at, $5), \
+         finished_at = CASE WHEN $6 THEN $5 ELSE NULL END \
+         WHERE production_id = $1 AND step = $2",
+    )
+    .bind(production.get())
+    .bind(step.slug())
+    .bind(state.code())
+    .bind(detail)
+    .bind(now)
+    .bind(finished)
+    .execute(tx)
+    .await?;
+    Ok(())
+}

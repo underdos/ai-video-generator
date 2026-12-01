@@ -483,6 +483,11 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "compositor"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
 
 [[package]]
 name = "config"
@@ -1495,6 +1500,12 @@ dependencies = [
 [[package]]
 name = "ledger"
 version = "0.1.0"
+dependencies = [
+ "db",
+ "providers",
+ "sqlx",
+ "time",
+]
 
 [[package]]
 name = "leptos"
@@ -2202,6 +2213,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "wiremock",
 ]
@@ -2209,6 +2221,13 @@ dependencies = [
 [[package]]
 name = "queue"
 version = "0.1.0"
+dependencies = [
+ "db",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tracing",
+]
 
 [[package]]
 name = "quinn"
@@ -3166,8 +3185,12 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "compositor",
  "db",
+ "ledger",
  "providers",
+ "queue",
+ "serde_json",
  "sha2",
  "sqlx",
  "thiserror 2.0.21",
@@ -3175,6 +3198,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

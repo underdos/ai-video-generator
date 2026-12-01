@@ -1,0 +1,391 @@
+//! Stand-in providers: free, instant, and scriptable. Dry Runs use them, and
+//! so do Studio tests (spec, Testing Decisions › Seam 1).
+//!
+//! Each stand-in carries a [`Script`]: by default every call succeeds and
+//! costs nothing; a test can make the next calls fail (retryably or
+//! fatally) or make each call report a cost. Clones share their script, so
+//! a test keeps one clone and hands another to Studio.
+//!
+//! Output is placeholder but real: Stories sized to the Word Budget, WAV
+//! voices with word timings at a steady pace, PNG stills, and a WAV music
+//! bed, so the Compositor can assemble a playable Final Video from them.
+
+mod encode;
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use crate::image::{ImageGenerator, ImageRequest};
+use crate::music::{MusicRequest, MusicSource};
+use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
+use crate::writer::{
+    LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief, StoryDraft, Writer,
+};
+use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError};
+
+/// How a stand-in answers its next calls. Clones share one script.
+#[derive(Debug, Clone, Default)]
+pub struct Script(Arc<Mutex<ScriptState>>);
+
+#[derive(Debug, Default)]
+struct ScriptState {
+    failures: VecDeque<ProviderError>,
+    cost: Cost,
+    calls: u32,
+}
+
+impl Script {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The next `times` calls fail with `error`; later calls succeed again.
+    pub fn fail_next(&self, times: u32, error: ProviderError) {
+        let mut state = self.lock();
+        for _ in 0..times {
+            state.failures.push_back(error.clone());
+        }
+    }
+
+    /// Every successful call from now on reports `cost`.
+    pub fn charge(&self, cost: Cost) {
+        self.lock().cost = cost;
+    }
+
+    /// How many calls were made so far, failed ones included.
+    pub fn calls(&self) -> u32 {
+        self.lock().calls
+    }
+
+    /// Counts a call and says how it goes: the cost to report, or the error.
+    fn call(&self) -> Result<Cost, ProviderError> {
+        let mut state = self.lock();
+        state.calls += 1;
+        match state.failures.pop_front() {
+            Some(error) => Err(error),
+            None => Ok(state.cost),
+        }
+    }
+
+    fn bill<T>(
+        &self,
+        provider: Provider,
+        value: impl FnOnce() -> T,
+    ) -> Result<Billed<T>, ProviderError> {
+        let cost = self.call()?;
+        Ok(Billed {
+            value: value(),
+            provider,
+            cost,
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ScriptState> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// Stands in for Claude: writes a placeholder Story that fills the Word
+/// Budget, and a Publish Kit from it.
+#[derive(Debug, Clone, Default)]
+pub struct StandInWriter {
+    script: Script,
+}
+
+impl StandInWriter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+}
+
+impl Writer for StandInWriter {
+    fn write_story<'a>(
+        &'a self,
+        brief: &'a StoryBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        let result = self
+            .script
+            .bill(Provider::Anthropic, || placeholder_story(brief));
+        Box::pin(std::future::ready(result))
+    }
+
+    fn write_publish_kit<'a>(
+        &'a self,
+        brief: &'a PublishKitBrief,
+    ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        let result = self.script.bill(Provider::Anthropic, || PublishKitDraft {
+            title: brief.story_title.clone(),
+            description: brief.transcript.chars().take(280).collect(),
+            hashtags: vec!["shorts".into(), "dryrun".into()],
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
+/// Seconds of video per stand-in Scene.
+const SECONDS_PER_SCENE: u32 = 8;
+
+fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
+    let scene_count = (brief.duration_seconds / SECONDS_PER_SCENE).clamp(2, 12);
+    let lines_per_scene = if brief.duration_seconds >= 30 { 2 } else { 1 };
+    let line_count = scene_count * lines_per_scene;
+    let vocabulary: &[&str] = match brief.language.as_str() {
+        "en" => &[
+            "the", "night", "was", "quiet", "until", "a", "voice", "called", "from", "the", "dark",
+            "road",
+        ],
+        _ => &[
+            "malam",
+            "itu",
+            "sunyi",
+            "sampai",
+            "terdengar",
+            "suara",
+            "memanggil",
+            "dari",
+            "ujung",
+            "jalan",
+            "yang",
+            "gelap",
+        ],
+    };
+    let mut next_word = vocabulary.iter().cycle();
+    let budget = brief.word_budget.max(line_count);
+    let scenes = (0..scene_count)
+        .map(|scene| SceneDraft {
+            visual_description: format!("Scene {}: {}", scene + 1, brief.idea),
+            lines: (0..lines_per_scene)
+                .map(|line| {
+                    let index = scene * lines_per_scene + line;
+                    // Spread the budget evenly; earlier Lines take the remainder.
+                    let words = budget / line_count + u32::from(index < budget % line_count);
+                    let text = (0..words)
+                        .filter_map(|_| next_word.next())
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    LineDraft {
+                        character: None,
+                        text,
+                    }
+                })
+                .collect(),
+        })
+        .collect();
+    StoryDraft {
+        title: brief.idea.chars().take(80).collect(),
+        mood: "misterius".into(),
+        scenes,
+    }
+}
+
+/// Stands in for ElevenLabs speech: a quiet tone per word at a steady pace
+/// of [`StandInSpeech::MS_PER_WORD`], with matching word timings.
+#[derive(Debug, Clone, Default)]
+pub struct StandInSpeech {
+    script: Script,
+}
+
+impl StandInSpeech {
+    /// 2.5 words per second, the Indonesian narration speed.
+    pub const MS_PER_WORD: u32 = 400;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+}
+
+const SAMPLE_RATE: u32 = 22_050;
+
+impl Speech for StandInSpeech {
+    fn speak<'a>(
+        &'a self,
+        request: &'a SpeechRequest,
+    ) -> BoxFuture<'a, Result<Billed<Voiced>, ProviderError>> {
+        let result = self.script.bill(Provider::ElevenLabs, || {
+            let words: Vec<&str> = request.text.split_whitespace().collect();
+            let timings: Vec<WordTiming> = words
+                .iter()
+                .zip(0u32..)
+                .map(|(word, i)| WordTiming {
+                    word: (*word).to_owned(),
+                    start_ms: i * Self::MS_PER_WORD,
+                    end_ms: i * Self::MS_PER_WORD + Self::MS_PER_WORD - 40,
+                })
+                .collect();
+            let duration_ms = u32::try_from(words.len().max(1))
+                .unwrap_or(u32::MAX)
+                .saturating_mul(Self::MS_PER_WORD);
+            let word_samples = (SAMPLE_RATE * (Self::MS_PER_WORD - 40) / 1000) as usize;
+            let gap_samples = (SAMPLE_RATE * 40 / 1000) as usize;
+            let mut samples = Vec::new();
+            for _ in 0..words.len().max(1) {
+                samples.extend(encode::tone(330.0, 0.08, word_samples, SAMPLE_RATE));
+                samples.extend(std::iter::repeat_n(0, gap_samples));
+            }
+            Voiced {
+                audio: Media {
+                    bytes: encode::wav(&samples, SAMPLE_RATE),
+                    extension: "wav",
+                },
+                duration_ms,
+                words: timings,
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
+/// Stands in for fal.ai images: a dark red gradient PNG at a quarter of the
+/// requested size, tinted by the prompt so Scenes differ.
+#[derive(Debug, Clone, Default)]
+pub struct StandInImages {
+    script: Script,
+}
+
+impl StandInImages {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+}
+
+impl ImageGenerator for StandInImages {
+    fn generate<'a>(
+        &'a self,
+        request: &'a ImageRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        let result = self.script.bill(Provider::Fal, || {
+            let width = (request.width / 4).max(16);
+            let height = (request.height / 4).max(16);
+            let tint = request.prompt.bytes().fold(0u32, |hash, byte| {
+                hash.wrapping_mul(31).wrapping_add(u32::from(byte))
+            });
+            let green = (tint % 40) as u8;
+            let blue = ((tint / 40) % 40) as u8;
+            Media {
+                bytes: encode::png(width, height, |_, y| {
+                    let shade = 1.0 - y as f32 / height as f32;
+                    [
+                        (40.0 + 140.0 * shade) as u8,
+                        (f32::from(green) * shade) as u8,
+                        (f32::from(blue) * shade) as u8,
+                    ]
+                }),
+                extension: "png",
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
+/// Stands in for Background Music: a soft two-tone drone as long as asked.
+#[derive(Debug, Clone, Default)]
+pub struct StandInMusic {
+    script: Script,
+}
+
+impl StandInMusic {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+}
+
+impl MusicSource for StandInMusic {
+    fn music<'a>(
+        &'a self,
+        request: &'a MusicRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        let result = self.script.bill(Provider::ElevenLabs, || {
+            let samples =
+                (u64::from(SAMPLE_RATE) * u64::from(request.duration_ms.max(1000)) / 1000) as usize;
+            let low = encode::tone(110.0, 0.05, samples, SAMPLE_RATE);
+            let high = encode::tone(164.8, 0.04, samples, SAMPLE_RATE);
+            let mixed: Vec<i16> = low
+                .iter()
+                .zip(&high)
+                .map(|(a, b)| a.saturating_add(*b))
+                .collect();
+            Media {
+                bytes: encode::wav(&mixed, SAMPLE_RATE),
+                extension: "wav",
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
+/// A capability whose real adapter is not plugged in: every call fails
+/// fatally, so a Production says so instead of silently using stand-ins.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Unavailable;
+
+fn unavailable<T>(capability: &str) -> BoxFuture<'static, Result<Billed<T>, ProviderError>>
+where
+    T: Send + 'static,
+{
+    let error = ProviderError::fatal(format!(
+        "no real {capability} provider is available yet; use a Dry Run"
+    ));
+    Box::pin(std::future::ready(Err(error)))
+}
+
+impl Writer for Unavailable {
+    fn write_story<'a>(
+        &'a self,
+        _brief: &'a StoryBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn write_publish_kit<'a>(
+        &'a self,
+        _brief: &'a PublishKitBrief,
+    ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+}
+
+impl Speech for Unavailable {
+    fn speak<'a>(
+        &'a self,
+        _request: &'a SpeechRequest,
+    ) -> BoxFuture<'a, Result<Billed<Voiced>, ProviderError>> {
+        unavailable("speech")
+    }
+}
+
+impl ImageGenerator for Unavailable {
+    fn generate<'a>(
+        &'a self,
+        _request: &'a ImageRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        unavailable("image")
+    }
+}
+
+impl MusicSource for Unavailable {
+    fn music<'a>(
+        &'a self,
+        _request: &'a MusicRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        unavailable("music")
+    }
+}

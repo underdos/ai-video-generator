@@ -196,3 +196,31 @@ fn mask(key: &str) -> String {
     let last_four: String = chars[chars.len() - 4..].iter().collect();
     format!("{MASK}{last_four}")
 }
+
+/// Hands the stored API keys to real provider adapters.
+struct StoredKeys(Studio);
+
+impl providers::KeyStore for StoredKeys {
+    fn api_key(
+        &self,
+        provider: Provider,
+    ) -> providers::BoxFuture<'_, Result<Option<String>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0
+                .api_key(provider)
+                .await
+                .map(|key| key.map(|key| key.0))
+                .map_err(|error| {
+                    providers::ProviderError::retryable(format!("API key unavailable: {error}"))
+                })
+        })
+    }
+}
+
+impl Studio {
+    /// The Operator's stored API keys, for real provider adapters: build
+    /// the adapters with this, then give them to [`Studio::with_providers`].
+    pub fn key_store(&self) -> std::sync::Arc<dyn providers::KeyStore> {
+        std::sync::Arc::new(StoredKeys(self.clone()))
+    }
+}
