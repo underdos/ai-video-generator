@@ -142,7 +142,8 @@ mod convert {
             name: name.to_owned(),
             size: size(file.bytes),
         };
-        let seconds = delivered.duration.as_secs_f64().round() as u64;
+        // Whole seconds, as the Video Player counts them.
+        let seconds = delivered.duration.as_secs();
         let mut summary = vec![
             format!("{}:{:02}", seconds / 60, seconds % 60),
             delivered.aspect_ratio.to_string(),
