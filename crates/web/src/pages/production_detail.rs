@@ -6,6 +6,7 @@ use leptos_router::hooks::use_params_map;
 use crate::components::{
     Alert, AlertTone, Badge, BadgeTone, PipelineStep, PipelineStepState, TopBar,
 };
+use crate::final_video::final_video_path;
 use crate::idea_gate::idea_gate_path;
 use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
@@ -203,6 +204,17 @@ fn Detail(production: ProductionView) -> impl IntoView {
                 </A>
             }
         });
+    // A finished Production is delivered on its own screen (S1-17).
+    let final_video_link = (production.status == "done").then(|| {
+        view! {
+            <A
+                href=final_video_path(production.id)
+                attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+            >
+                "Buka Final Video & Publish Kit"
+            </A>
+        }
+    });
     let steps = production
         .steps
         .iter()
@@ -316,6 +328,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                             {idea_gate}
                             {story_gate}
                             {storyboard_link}
+                            {final_video_link}
                         </section>
                         <section
                             data-pencil-id="R1ThGC"

@@ -4,6 +4,7 @@
 
 pub mod api_keys;
 pub mod components;
+pub mod final_video;
 pub mod idea_gate;
 pub mod niche_style;
 pub mod niches;
@@ -21,9 +22,9 @@ use leptos_router::path;
 
 use components::Sidebar;
 use pages::{
-    EditNiche, EditNicheStyle, IdeaGate, Login, NewNiche, NewProduction, NicheList, NotFound,
-    ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword, StoryGate,
-    StoryboardGate,
+    EditNiche, EditNicheStyle, FinalVideo, IdeaGate, Login, NewNiche, NewProduction, NicheList,
+    NotFound, ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword,
+    StoryGate, StoryboardGate,
 };
 
 /// The HTML document the server renders around [`App`].
@@ -70,6 +71,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("") view=Productions />
                     <Route path=path!("produksi/baru") view=NewProduction />
                     <Route path=path!("produksi/:id") view=ProductionDetail />
+                    <Route path=path!("produksi/:id/final") view=FinalVideo />
                     <Route path=path!("produksi/:id/ide") view=IdeaGate />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
                     <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />

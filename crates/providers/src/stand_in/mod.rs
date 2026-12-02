@@ -124,9 +124,18 @@ impl Script {
 pub struct StandInWriter {
     script: Script,
     claims: Arc<Mutex<Vec<FactualClaim>>>,
+    publish_kit_briefs: Arc<Mutex<Vec<PublishKitBrief>>>,
 }
 
 impl StandInWriter {
+    /// Every Publish Kit brief it was given, in order.
+    pub fn publish_kit_briefs(&self) -> Vec<PublishKitBrief> {
+        self.publish_kit_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -193,6 +202,10 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        self.publish_kit_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(brief.clone());
         let result = self.script.bill(Provider::Anthropic, || PublishKitDraft {
             title: brief.story_title.clone(),
             description: brief.transcript.chars().take(280).collect(),

@@ -2,19 +2,20 @@ use leptos::prelude::*;
 
 use super::icon::{Icon, IconName};
 
-/// pen.dev `NDD41` · Chip: a small tag with a leading icon.
+/// pen.dev `NDD41` · Chip: a small tag, with or without a leading icon.
 ///
 /// With `on_icon_click`, the icon becomes a button (e.g. an `X` that removes
 /// the chip), named by `icon_label`.
 #[component]
 pub fn Chip(
     #[prop(into)] label: String,
-    icon: IconName,
+    #[prop(optional)] icon: Option<IconName>,
     #[prop(optional)] on_icon_click: Option<Callback<()>>,
     #[prop(optional, into)] icon_label: String,
 ) -> impl IntoView {
-    let icon = match on_icon_click {
-        Some(on_click) => view! {
+    let icon = match (icon, on_icon_click) {
+        (None, _) => ().into_any(),
+        (Some(icon), Some(on_click)) => view! {
             <button
                 type="button"
                 aria-label=icon_label
@@ -25,7 +26,7 @@ pub fn Chip(
             </button>
         }
         .into_any(),
-        None => view! { <Icon name=icon size=12 class="text-[color:var(--text-secondary)]" /> }
+        (Some(icon), None) => view! { <Icon name=icon size=12 class="text-[color:var(--text-secondary)]" /> }
             .into_any(),
     };
     view! {

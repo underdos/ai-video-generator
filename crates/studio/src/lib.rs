@@ -8,6 +8,7 @@
 mod api_keys;
 mod assets;
 mod clock;
+mod final_video;
 mod idea_gate;
 mod music_library;
 mod narrator_voices;
@@ -30,6 +31,10 @@ pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, Sav
 pub use assets::{AssetKind, AssetStore};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
+pub use final_video::{
+    CostBreakdown, DEFAULT_WORKING_FILES_RETENTION, DeliveredFile, FinalVideo, PublishKit,
+    StepCost, ThumbnailError, ThumbnailOption,
+};
 pub use idea_gate::{
     IdeaEdit, IdeaGate, IdeaGateError, IdeaGateState, IdeaId, ResearchStage, ResearchStageKind,
     ResearchedIdea, StageState,
@@ -50,7 +55,7 @@ pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,
 };
-pub use pipeline::{Gate, Step};
+pub use pipeline::{AI_LABEL_REMINDER, Gate, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
     StartProductionError, StartResearch, StepProgress, StepState,
@@ -100,6 +105,8 @@ pub struct Studio {
     compositor: Compositor,
     /// Lists the ElevenLabs voices a Narrator can use.
     voice_catalog: Arc<dyn VoiceCatalog>,
+    /// How long Working Files are kept after the Final Video is made.
+    working_files_retention: time::Duration,
 }
 
 impl Studio {
@@ -121,6 +128,7 @@ impl Studio {
             voice_catalog: Arc::new(HttpVoiceCatalog::new(
                 &ProviderEndpoints::production().elevenlabs,
             )),
+            working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
         }
     }
 

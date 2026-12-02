@@ -45,7 +45,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["DataTransfer", "HtmlAudioElement", "HtmlMediaElement"] }
+web-sys = { version = "0.3", features = ["Clipboard", "DataTransfer", "HtmlAudioElement", "HtmlMediaElement", "Navigator"] }
 wiremock = "0.6"
 
 [workspace.lints.rust]

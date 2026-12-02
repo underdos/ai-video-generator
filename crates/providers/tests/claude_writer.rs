@@ -266,14 +266,21 @@ async fn the_story_check_lists_content_rule_violations_and_factual_claims() {
 }
 
 #[tokio::test]
-async fn the_publish_kit_hashtags_come_without_the_hash_sign() {
+async fn the_publish_kit_is_written_by_a_cheaper_model_in_the_niche_language() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
+        .and(body_partial_json(serde_json::json!({
+            "model": "claude-sonnet-5-5",
+            "output_config": { "format": { "type": "json_schema" } },
+        })))
+        .and(body_string_contains("Bahasa Indonesia"))
+        .and(body_string_contains("Malam itu, jembatan Ancol sepi."))
         .respond_with(recorded(
             200,
             include_str!("recorded/anthropic/publish_kit_ok.json"),
         ))
+        .expect(1)
         .mount(&server)
         .await;
     let brief = PublishKitBrief {
@@ -286,7 +293,38 @@ async fn the_publish_kit_hashtags_come_without_the_hash_sign() {
     let billed = writer(&server).write_publish_kit(&brief).await.unwrap();
 
     assert_eq!(billed.value.title, "Penumpang Misterius Jembatan Ancol");
+    assert_eq!(
+        billed.value.description,
+        "Sopir ojol dapat order yang sama setiap malam. Siapa penumpangnya?"
+    );
+    // Hashtags come without the hash sign or spaces.
     assert_eq!(billed.value.hashtags, vec!["horor", "urbanlegend", "ojol"]);
+    // 400 input tokens at $2/M and 120 output tokens at $10/M.
+    assert_eq!(billed.provider, Provider::Anthropic);
+    assert_eq!(billed.cost, Cost::from_micros(800 + 1_200));
+}
+
+#[tokio::test]
+async fn an_english_niche_gets_its_publish_kit_in_english() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("in English"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/publish_kit_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let brief = PublishKitBrief {
+        idea: "The Ancol Bridge ghost".into(),
+        story_title: "The Ancol Bridge ghost".into(),
+        language: "en".into(),
+        transcript: "That night, the bridge was empty.".into(),
+    };
+
+    writer(&server).write_publish_kit(&brief).await.unwrap();
 }
 
 async fn failure(status: u16, body: &str) -> ProviderError {

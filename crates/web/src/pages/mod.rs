@@ -1,6 +1,7 @@
 //! Screens from the pen.dev Screen Index (`YgVws`). One file per screen.
 
 mod api_key_list;
+mod final_video;
 mod idea_gate;
 mod login;
 mod new_production;
@@ -16,6 +17,7 @@ mod setup_password;
 mod story_gate;
 mod storyboard_gate;
 
+pub use final_video::FinalVideo;
 pub use idea_gate::IdeaGate;
 pub use login::Login;
 pub use new_production::NewProduction;

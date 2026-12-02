@@ -94,6 +94,30 @@ impl Ledger {
         Ok(Cost::from_micros(micros))
     }
 
+    /// What the Production `production_id` was charged per pipeline step
+    /// (the step's slug), for each step that recorded a charge, in the
+    /// order the steps were first charged.
+    pub async fn production_totals_by_step(
+        &self,
+        production_id: i64,
+    ) -> Result<Vec<(String, Cost)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT step, sum(cost_micros)::BIGINT AS micros FROM spending \
+             WHERE production_id = $1 GROUP BY step ORDER BY min(id)",
+        )
+        .bind(production_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("step")?,
+                    Cost::from_micros(row.try_get("micros")?),
+                ))
+            })
+            .collect()
+    }
+
     /// The total charged in `[from, until)`, across all Niches.
     pub async fn total_between(
         &self,

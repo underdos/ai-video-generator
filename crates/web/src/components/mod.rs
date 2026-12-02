@@ -28,6 +28,7 @@ mod textarea;
 mod toast;
 mod toggle_row;
 mod top_bar;
+mod video_player;
 mod wizard_steps;
 
 pub use alert::{Alert, AlertTone};
@@ -57,4 +58,5 @@ pub use textarea::Textarea;
 pub use toast::{Toast, ToastHost};
 pub use toggle_row::{Toggle, ToggleRow};
 pub use top_bar::TopBar;
+pub use video_player::VideoPlayer;
 pub use wizard_steps::WizardSteps;
