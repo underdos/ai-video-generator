@@ -1,5 +1,6 @@
-//! Productions: starting one from an Idea (US 22, 28, 32, 98) and reading
-//! its progress. The pipeline that moves it forward is `crate::pipeline`.
+//! Productions: starting one from the Operator's own Idea or from trend
+//! research (US 22, 23, 28, 32, 98) and reading its progress. The pipeline
+//! that moves it forward is `crate::pipeline`.
 
 use std::path::PathBuf;
 
@@ -42,7 +43,20 @@ pub struct StartProduction {
     pub dry_run: bool,
 }
 
-/// Something wrong with a [`StartProduction`] request.
+/// The Operator's request to start a Production whose Idea comes from trend
+/// research: it researches first and waits at the Idea Gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartResearch {
+    pub niche: NicheId,
+    /// Overrides the Niche's default Format for this Production only.
+    pub format: Option<Format>,
+    /// Overrides the Niche's Video Budget for this Production only.
+    pub video_budget: Option<Usd>,
+    /// Use stand-in providers and spend nothing.
+    pub dry_run: bool,
+}
+
+/// Something wrong with a [`StartProduction`] or [`StartResearch`] request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProductionProblem {
     IdeaMissing,
@@ -158,6 +172,7 @@ pub struct Production {
     pub id: ProductionId,
     pub niche: NicheId,
     pub niche_name: String,
+    /// The Idea; empty while trend research has not had one chosen.
     pub idea: String,
     pub format: Format,
     pub video_budget: Usd,
@@ -198,7 +213,47 @@ impl Studio {
         if idea.is_empty() {
             problems.push(ProductionProblem::IdeaMissing);
         }
-        if let Some(format) = request.format
+        self.start(
+            request.niche,
+            Some(idea),
+            request.format,
+            request.video_budget,
+            request.dry_run,
+            problems,
+        )
+        .await
+    }
+
+    /// Starts a Production in the Niche `request.niche` that researches
+    /// trends first and waits at the Idea Gate with the Ideas it found
+    /// (see [`Studio::idea_gate`]).
+    pub async fn start_research(
+        &self,
+        request: StartResearch,
+    ) -> Result<ProductionId, StartProductionError> {
+        self.start(
+            request.niche,
+            None,
+            request.format,
+            request.video_budget,
+            request.dry_run,
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// Starts a Production of `idea`, or one that researches its Idea when
+    /// there is none, after checking the request.
+    async fn start(
+        &self,
+        niche: NicheId,
+        idea: Option<String>,
+        format: Option<Format>,
+        video_budget: Option<Usd>,
+        dry_run: bool,
+        mut problems: Vec<ProductionProblem>,
+    ) -> Result<ProductionId, StartProductionError> {
+        if let Some(format) = format
             && !(MIN_DURATION_SECONDS..=MAX_DURATION_SECONDS).contains(&format.duration_seconds)
         {
             problems.push(ProductionProblem::DurationOutOfRange {
@@ -206,33 +261,35 @@ impl Studio {
                 max_seconds: MAX_DURATION_SECONDS,
             });
         }
-        if request
-            .video_budget
-            .is_some_and(|budget| budget.cents() <= 0)
-        {
+        if video_budget.is_some_and(|budget| budget.cents() <= 0) {
             problems.push(ProductionProblem::VideoBudgetNotPositive);
         }
         if !problems.is_empty() {
             return Err(StartProductionError::Invalid(problems));
         }
         let niche = self
-            .niche(request.niche)
+            .niche(niche)
             .await?
             .ok_or(StartProductionError::NicheNotFound)?;
-        let format = request.format.unwrap_or(niche.settings.format);
-        let video_budget = request.video_budget.unwrap_or(niche.settings.video_budget);
+        let format = format.unwrap_or(niche.settings.format);
+        let video_budget = video_budget.unwrap_or(niche.settings.video_budget);
         let now = self.clock.now();
 
         let mut tx = self.pool.begin().await?;
-        let idea_id: i64 = sqlx::query_scalar(
-            "INSERT INTO ideas (niche_id, text, origin, created_at) \
-             VALUES ($1, $2, 'manual', $3) RETURNING id",
-        )
-        .bind(niche.id.get())
-        .bind(&idea)
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
+        let idea_id: Option<i64> = match &idea {
+            Some(idea) => Some(
+                sqlx::query_scalar(
+                    "INSERT INTO ideas (niche_id, text, origin, created_at) \
+                     VALUES ($1, $2, 'manual', $3) RETURNING id",
+                )
+                .bind(niche.id.get())
+                .bind(idea)
+                .bind(now)
+                .fetch_one(&mut *tx)
+                .await?,
+            ),
+            None => None,
+        };
         let first = Step::ALL[0];
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
@@ -241,7 +298,7 @@ impl Studio {
         )
         .bind(niche.id.get())
         .bind(idea_id)
-        .bind(request.dry_run)
+        .bind(dry_run)
         .bind(format.aspect_ratio.to_string())
         .bind(i32::try_from(format.duration_seconds).unwrap_or(i32::MAX))
         .bind(video_budget.cents())
@@ -259,10 +316,14 @@ impl Studio {
             .execute(&mut *tx)
             .await?;
         }
-        let message = if request.dry_run {
-            "Produksi dimulai · Dry Run"
-        } else {
-            "Produksi dimulai"
+        if idea.is_none() {
+            pipeline::begin_research(&mut tx, ProductionId(id), None, now).await?;
+        }
+        let message = match (idea.is_none(), dry_run) {
+            (false, false) => "Produksi dimulai",
+            (false, true) => "Produksi dimulai · Dry Run",
+            (true, false) => "Produksi dimulai · riset tren",
+            (true, true) => "Produksi dimulai · riset tren · Dry Run",
         };
         pipeline::log_event(&mut tx, ProductionId(id), first, message, now).await?;
         Queue::enqueue(
@@ -273,7 +334,8 @@ impl Studio {
         tx.commit().await?;
         tracing::info!(
             production = id,
-            dry_run = request.dry_run,
+            dry_run,
+            research = idea.is_none(),
             "Production started"
         );
         Ok(ProductionId(id))
@@ -282,11 +344,11 @@ impl Studio {
     /// The Production `id`, if it exists.
     pub async fn production(&self, id: ProductionId) -> Result<Option<Production>, Error> {
         let row = sqlx::query(
-            "SELECT p.id, p.niche_id, n.name AS niche_name, i.text AS idea, p.dry_run, \
-             p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, p.step, \
-             p.error, p.created_at, p.updated_at \
+            "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
+             p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
+             p.step, p.error, p.created_at, p.updated_at \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
-             JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+             LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
         .bind(id.0)
         .fetch_optional(&self.pool)

@@ -8,6 +8,7 @@
 mod api_keys;
 mod assets;
 mod clock;
+mod idea_gate;
 mod music_library;
 mod narrator_voices;
 mod niche_style;
@@ -37,7 +38,8 @@ pub use niche_style::{
     SaveNicheStyleError, VisualStyle,
 };
 pub use niches::{
-    AspectRatio, Format, Language, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, Niche, NicheId,
+    AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
+    MIN_DURATION_SECONDS, Niche, NicheId,
     NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
     Usd, default_story_template,
 };
@@ -45,12 +47,17 @@ pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,
 };
+pub use idea_gate::{
+    IdeaEdit, IdeaGate, IdeaGateError, IdeaGateState, IdeaId, ResearchStage, ResearchStageKind,
+    ResearchedIdea, StageState,
+};
 pub use pipeline::{Gate, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
-    StartProductionError, StepProgress, StepState,
+    StartProductionError, StartResearch, StepProgress, StepState,
 };
 pub use providers::keys::Provider;
+pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use secrets::{MasterKey, MasterKeyError};

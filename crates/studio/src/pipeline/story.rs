@@ -207,8 +207,8 @@ async fn check(ctx: &StepContext<'_>) -> Result<(), StepError> {
         language: settings.language.code().to_owned(),
         story,
         avoid: settings.avoid_list.clone(),
-        // Manual Ideas carry no Trend Evidence; research adds it.
-        evidence: Vec::new(),
+        // A researched Idea's Trend Evidence; none for a manual Idea.
+        evidence: ctx.production.evidence.clone(),
     };
     let billed = ctx.providers().writer.check_story(&brief).await?;
     let found = &billed.value;

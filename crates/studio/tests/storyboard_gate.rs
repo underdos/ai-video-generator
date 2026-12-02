@@ -33,6 +33,7 @@ async fn setup() -> Setup {
         speech: Arc::new(StandInSpeech::new()),
         images: Arc::new(images.clone()),
         music: Arc::new(StandInMusic::new()),
+        trends: Vec::new(),
     })
     .await;
     let niche = short_niche(&harness.studio).await;

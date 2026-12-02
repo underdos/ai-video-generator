@@ -5,6 +5,7 @@
 //! prompt and parses the answer back into these plain types; the pipeline
 //! never sees prompt wording.
 
+use crate::research::{IdeaBrief, IdeaDraft};
 use crate::{Billed, BoxFuture, ProviderError};
 
 /// Writes Stories and Publish Kits.
@@ -38,6 +39,14 @@ pub trait Writer: Send + Sync + 'static {
         &'a self,
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>>;
+
+    /// Turns trend research into `brief.count` Ideas, each scored for trend
+    /// strength, Niche fit, and Novelty against the Niche's past videos,
+    /// with its Trend Evidence.
+    fn propose_ideas<'a>(
+        &'a self,
+        brief: &'a IdeaBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>>;
 }
 
 /// Everything the writer needs to write a Story.

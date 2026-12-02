@@ -1,5 +1,6 @@
 //! Claude as the writer: the real [`Writer`] adapter, on the Anthropic
-//! Messages API (`POST /v1/messages`).
+//! Messages API (`POST /v1/messages`), and Claude with web search as a trend
+//! source ([`ClaudeWebSearch`]).
 //!
 //! Each call asks for JSON that matches a schema (structured outputs), so
 //! the answer parses straight into the writer's plain types. The Story is
@@ -18,11 +19,16 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::keys::{ProviderEndpoints, reason, redact};
+use crate::research::{Evidence, IdeaBrief, IdeaDraft, SignalKind};
 use crate::writer::{
     FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
     StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
+
+mod web_search;
+
+pub use web_search::ClaudeWebSearch;
 
 /// The API version this adapter speaks.
 const API_VERSION: &str = "2026-10-21";
@@ -104,6 +110,8 @@ pub struct ClaudeModels {
     pub check: ModelPrice,
     /// Writes Publish Kits.
     pub publish_kit: ModelPrice,
+    /// Turns trend research into scored Ideas.
+    pub ideas: ModelPrice,
 }
 
 impl Default for ClaudeModels {
@@ -112,6 +120,7 @@ impl Default for ClaudeModels {
             story: ModelPrice::opus(),
             check: ModelPrice::sonnet(),
             publish_kit: ModelPrice::sonnet(),
+            ideas: ModelPrice::opus(),
         }
     }
 }
@@ -168,11 +177,6 @@ impl ClaudeWriter {
 
     /// Sends `ask` and returns the answer's JSON and what it cost.
     async fn ask(&self, ask: Ask<'_>) -> Result<Billed<Value>, ProviderError> {
-        let key = self
-            .keys
-            .api_key(Provider::Anthropic)
-            .await?
-            .ok_or_else(|| ProviderError::fatal("no Anthropic API key is saved"))?;
         let body = json!({
             "model": ask.price.model,
             "max_tokens": MAX_TOKENS,
@@ -184,52 +188,9 @@ impl ClaudeWriter {
             },
             "fallbacks": "default",
         });
-        let response = self
-            .client
-            .post(format!("{}/v1/messages", self.base_url))
-            .header("x-api-key", &key)
-            .header("anthropic-version", API_VERSION)
-            .header("anthropic-beta", FALLBACK_BETA)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| request_failed(&error))?;
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if !status.is_success() {
-            let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
-            return Err(if retryable(status) {
-                ProviderError::retryable(message)
-            } else {
-                ProviderError::fatal(message)
-            });
-        }
-
-        let model = answer.get("model").and_then(Value::as_str);
-        let price = model
-            .and_then(ModelPrice::known)
-            .unwrap_or_else(|| ask.price.clone());
-        let cost = answer
-            .get("usage")
-            .map_or(Cost::ZERO, |usage| price.cost(usage));
-        match answer.get("stop_reason").and_then(Value::as_str) {
-            Some("refusal") => {
-                let why = answer
-                    .pointer("/stop_details/explanation")
-                    .and_then(Value::as_str)
-                    .unwrap_or("no reason given");
-                return Err(ProviderError::fatal(format!(
-                    "Claude declined to write this: {why}"
-                )));
-            }
-            Some("max_tokens") => {
-                return Err(ProviderError::retryable(
-                    "Claude's answer was cut off at the token limit",
-                ));
-            }
-            _ => {}
-        }
+        let answer = post_messages(&self.client, &self.base_url, self.keys.as_ref(), &body).await?;
+        let cost = token_cost(&answer, ask.price);
+        check_stop_reason(&answer)?;
         let json_text = answer
             .get("content")
             .and_then(Value::as_array)
@@ -246,6 +207,70 @@ impl ClaudeWriter {
             provider: Provider::Anthropic,
             cost,
         })
+    }
+}
+
+/// Sends one Messages API request with the Operator's key and returns the
+/// response body; an error status becomes a retryable or fatal error.
+async fn post_messages(
+    client: &reqwest::Client,
+    base_url: &str,
+    keys: &dyn KeyStore,
+    body: &Value,
+) -> Result<Value, ProviderError> {
+    let key = keys
+        .api_key(Provider::Anthropic)
+        .await?
+        .ok_or_else(|| ProviderError::fatal("no Anthropic API key is saved"))?;
+    let response = client
+        .post(format!("{base_url}/v1/messages"))
+        .header("x-api-key", &key)
+        .header("anthropic-version", API_VERSION)
+        .header("anthropic-beta", FALLBACK_BETA)
+        .json(body)
+        .send()
+        .await
+        .map_err(|error| request_failed(&error))?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if !status.is_success() {
+        let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
+        return Err(if retryable(status) {
+            ProviderError::retryable(message)
+        } else {
+            ProviderError::fatal(message)
+        });
+    }
+    Ok(answer)
+}
+
+/// What the tokens of `answer` cost: priced as the model that answered when
+/// its price is known (a fallback), else at `price`.
+fn token_cost(answer: &Value, price: &ModelPrice) -> Cost {
+    let model = answer.get("model").and_then(Value::as_str);
+    let price = model.and_then(ModelPrice::known).unwrap_or_else(|| price.clone());
+    answer
+        .get("usage")
+        .map_or(Cost::ZERO, |usage| price.cost(usage))
+}
+
+/// A declined or cut-off answer is an error.
+fn check_stop_reason(answer: &Value) -> Result<(), ProviderError> {
+    match answer.get("stop_reason").and_then(Value::as_str) {
+        Some("refusal") => {
+            let why = answer
+                .pointer("/stop_details/explanation")
+                .and_then(Value::as_str)
+                .unwrap_or("no reason given");
+            Err(ProviderError::fatal(format!(
+                "Claude declined to write this: {why}"
+            )))
+        }
+        Some("max_tokens") => Err(ProviderError::retryable(
+            "Claude's answer was cut off at the token limit",
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -586,6 +611,165 @@ fn parse_publish_kit(value: &Value) -> Result<PublishKitDraft, ProviderError> {
     })
 }
 
+fn ideas_schema() -> Value {
+    let score = json!({ "type": "integer" });
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ideas"],
+        "properties": {
+            "ideas": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "title", "angle", "source_label", "trend", "niche_fit", "novelty",
+                        "evidence", "reasoning",
+                    ],
+                    "properties": {
+                        "title": { "type": "string" },
+                        "angle": { "type": "string" },
+                        "source_label": { "type": "string" },
+                        "trend": score,
+                        "niche_fit": score,
+                        "novelty": score,
+                        "evidence": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["kind", "text", "url"],
+                                "properties": {
+                                    "kind": { "type": "string", "enum": ["web", "video", "discussion"] },
+                                    "text": { "type": "string" },
+                                    "url": { "type": ["string", "null"] },
+                                },
+                            },
+                        },
+                        "reasoning": { "type": "string" },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn ideas_prompt(brief: &IdeaBrief) -> String {
+    let signals: String = brief
+        .signals
+        .iter()
+        .map(|signal| {
+            format!(
+                "- [{kind}] {title} — {note}{url}\n",
+                kind = signal.kind.slug(),
+                title = signal.title,
+                note = signal.note,
+                url = signal.url.as_deref().map(|url| format!(" ({url})")).unwrap_or_default(),
+            )
+        })
+        .collect();
+    let list = |items: &[String], empty: &str| -> String {
+        if items.is_empty() {
+            format!("{empty}\n")
+        } else {
+            items.iter().map(|item| format!("- {item}\n")).collect()
+        }
+    };
+    let mut prompt = format!(
+        "Propose {count} video Ideas for a faceless short-video channel, from this trend \
+         research.\n\nContent direction of the channel: {direction}\n\
+         Language of every title, angle, label, and reasoning: {language}\n\n\
+         Trend signals found today:\n{signals}\n\
+         Videos the channel already made (judge Novelty against these):\n{past}\n\
+         Ideas the Operator already rejected (propose different ones):\n{rejected}\n\
+         Content Rules:\n{rules}\n\
+         For each Idea give a one-line title, an angle of one or two sentences, a short \
+         label of where it trends (e.g. \"Trending · TikTok & YouTube\"), and three scores \
+         from 0 to 100: trend (how strongly it trends now, by the signals), niche_fit (how \
+         well it fits the content direction), novelty (100 = nothing like the channel's past \
+         videos, 0 = a repeat). Back each Idea with up to three of the signals above as \
+         Trend Evidence (kind, a short text naming the source and the number that shows \
+         the trend, and its URL or null), and say in one or two sentences why it trends.",
+        count = brief.count,
+        direction = brief.content_direction,
+        language = language_name(&brief.language),
+        past = list(&brief.past_videos, "(none yet)"),
+        rejected = list(&brief.rejected, "(none)"),
+        rules = content_rules(&brief.avoid),
+    );
+    if let Some(guidance) = brief.guidance.as_deref().filter(|g| !g.trim().is_empty()) {
+        prompt.push_str(&format!("\n\nThe Operator's guidance for this research: {}", guidance.trim()));
+    }
+    prompt
+}
+
+fn parse_ideas(value: &Value) -> Result<Vec<IdeaDraft>, ProviderError> {
+    let malformed = || ProviderError::retryable("Claude's Ideas do not match the schema");
+    let text = |value: &Value, field: &str| {
+        value
+            .get(field)
+            .and_then(Value::as_str)
+            .map(|text| text.trim().to_owned())
+            .ok_or_else(malformed)
+    };
+    let score = |value: &Value, field: &str| {
+        value
+            .get(field)
+            .and_then(Value::as_i64)
+            .map(|score| u8::try_from(score.clamp(0, 100)).unwrap_or(0))
+            .ok_or_else(malformed)
+    };
+    value
+        .get("ideas")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|idea| {
+            Ok(IdeaDraft {
+                title: text(idea, "title")?,
+                angle: text(idea, "angle")?,
+                source_label: text(idea, "source_label")?,
+                trend: score(idea, "trend")?,
+                niche_fit: score(idea, "niche_fit")?,
+                novelty: score(idea, "novelty")?,
+                evidence: idea
+                    .get("evidence")
+                    .and_then(Value::as_array)
+                    .ok_or_else(malformed)?
+                    .iter()
+                    .map(|item| {
+                        let url = item
+                            .get("url")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|url| !url.is_empty())
+                            .map(str::to_owned);
+                        let kind = item
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .and_then(SignalKind::from_slug)
+                            .or_else(|| url.as_deref().map(SignalKind::of_url))
+                            .unwrap_or(SignalKind::Web);
+                        Ok(Evidence {
+                            kind,
+                            text: text(item, "text")?,
+                            url,
+                        })
+                    })
+                    .collect::<Result<_, ProviderError>>()?,
+                reasoning: text(idea, "reasoning")?,
+            })
+        })
+        .collect::<Result<Vec<IdeaDraft>, ProviderError>>()
+        .map(|ideas| {
+            ideas
+                .into_iter()
+                .filter(|idea| !idea.title.is_empty())
+                .collect()
+        })
+}
+
 impl Writer for ClaudeWriter {
     fn write_story<'a>(
         &'a self,
@@ -693,6 +877,31 @@ impl Writer for ClaudeWriter {
                 .await?;
             Ok(Billed {
                 value: parse_publish_kit(&billed.value)?,
+                provider: billed.provider,
+                cost: billed.cost,
+            })
+        })
+    }
+
+    fn propose_ideas<'a>(
+        &'a self,
+        brief: &'a IdeaBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
+        Box::pin(async move {
+            let billed = self
+                .ask(Ask {
+                    price: &self.models.ideas,
+                    effort: "medium",
+                    system: "You are the research editor of a faceless short-video channel. You \
+                             turn trend research into video Ideas and score them honestly: a \
+                             weak trend or a repeat of a past video gets a low score."
+                        .to_owned(),
+                    prompt: ideas_prompt(brief),
+                    schema: ideas_schema(),
+                })
+                .await?;
+            Ok(Billed {
+                value: parse_ideas(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
             })

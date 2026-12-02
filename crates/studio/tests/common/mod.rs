@@ -91,12 +91,19 @@ pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
 }
 
 /// Runs the Production `id` as far as it goes, approving every Review Gate
-/// it waits at.
+/// it waits at (choosing the top Idea at the Idea Gate).
 pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
     loop {
         studio.work_until_idle().await.expect("work runs");
         let production = studio.production(id).await.unwrap().expect("exists");
         match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Idea) => {
+                let gate = studio.idea_gate(id).await.unwrap().expect("researched");
+                studio
+                    .choose_idea(id, gate.ideas[0].id)
+                    .await
+                    .expect("chosen");
+            }
             (ProductionStatus::Waiting, Step::Story) => {
                 studio.approve_story(id).await.expect("approved");
             }

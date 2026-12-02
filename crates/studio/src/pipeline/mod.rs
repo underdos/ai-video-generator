@@ -37,6 +37,9 @@ use crate::{
 
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
+pub(crate) use idea::{
+    STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score,
+};
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
 
 /// The job kind that runs a Production's current step.
@@ -156,7 +159,14 @@ impl From<std::io::Error> for StepError {
 pub(crate) struct ProductionRecord {
     pub id: ProductionId,
     pub niche: Niche,
+    /// The Idea with its angle, as the writer gets it; empty until one is
+    /// chosen at the Idea Gate.
     pub idea: String,
+    /// Whether the Production has its Idea (the Operator's own, or one
+    /// chosen from research).
+    pub has_idea: bool,
+    /// The chosen Idea's Trend Evidence, one source per entry.
+    pub evidence: Vec<String>,
     pub format: Format,
     #[allow(dead_code)] // Read by the Video Budget estimate (Slice 4).
     pub video_budget: Usd,
@@ -609,9 +619,9 @@ impl Studio {
         id: ProductionId,
     ) -> Result<Option<ProductionRecord>, Error> {
         let row = sqlx::query(
-            "SELECT p.niche_id, i.text AS idea, p.dry_run, p.aspect_ratio, p.duration_seconds, \
-             p.video_budget_cents, p.status, p.step \
-             FROM productions p JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+            "SELECT p.niche_id, i.text AS idea, i.angle, i.evidence, p.dry_run, p.aspect_ratio, \
+             p.duration_seconds, p.video_budget_cents, p.status, p.step \
+             FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
         .bind(id.get())
         .fetch_optional(&self.pool)
@@ -627,10 +637,32 @@ impl Studio {
         let duration_seconds: i32 = row.try_get("duration_seconds")?;
         let status: String = row.try_get("status")?;
         let step: String = row.try_get("step")?;
+        let idea: Option<String> = row.try_get("idea")?;
+        let angle: Option<String> = row.try_get("angle")?;
+        let evidence: Option<serde_json::Value> = row.try_get("evidence")?;
         Ok(Some(ProductionRecord {
             id,
             niche,
-            idea: row.try_get("idea")?,
+            has_idea: idea.is_some(),
+            idea: match (idea, angle) {
+                (Some(idea), Some(angle)) if !angle.trim().is_empty() => {
+                    format!("{idea} — {angle}")
+                }
+                (idea, _) => idea.unwrap_or_default(),
+            },
+            evidence: evidence
+                .as_ref()
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let text = item.get("text")?.as_str()?;
+                    Some(match item.get("url").and_then(serde_json::Value::as_str) {
+                        Some(url) => format!("{text} ({url})"),
+                        None => text.to_owned(),
+                    })
+                })
+                .collect(),
             format: Format {
                 aspect_ratio: aspect_ratio
                     .parse()

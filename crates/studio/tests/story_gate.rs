@@ -45,6 +45,7 @@ impl Scripted {
             speech: Arc::new(self.speech.clone()),
             images: Arc::new(self.images.clone()),
             music: Arc::new(self.music.clone()),
+            trends: Vec::new(),
         }
     }
 }

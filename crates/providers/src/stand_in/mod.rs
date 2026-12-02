@@ -18,6 +18,10 @@ use std::sync::{Arc, Mutex};
 
 use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
+use crate::research::{
+    Evidence, IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource,
+    TrendSourceKind, Trends,
+};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::writer::{
     FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
@@ -190,6 +194,215 @@ impl Writer for StandInWriter {
             title: brief.story_title.clone(),
             description: brief.transcript.chars().take(280).collect(),
             hashtags: vec!["shorts".into(), "dryrun".into()],
+        });
+        Box::pin(std::future::ready(result))
+    }
+
+    fn propose_ideas<'a>(
+        &'a self,
+        brief: &'a IdeaBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
+        let result = self
+            .script
+            .bill(Provider::Anthropic, || placeholder_ideas(brief));
+        Box::pin(std::future::ready(result))
+    }
+}
+
+/// `brief.count` Ideas, one per trend signal in turn (a second angle once
+/// the signals run out), numbered on from the Ideas rejected before so a new
+/// research run never repeats them. Trend strength falls with each Idea;
+/// Novelty is how few of its words the Niche's past videos share.
+fn placeholder_ideas(brief: &IdeaBrief) -> Vec<IdeaDraft> {
+    let fallback = TrendSignal {
+        kind: SignalKind::Web,
+        title: brief.content_direction.trim().to_owned(),
+        url: None,
+        note: "Tidak ada sinyal tren".into(),
+    };
+    let signals: Vec<&TrendSignal> = if brief.signals.is_empty() {
+        vec![&fallback]
+    } else {
+        brief.signals.iter().collect()
+    };
+    let guidance = brief
+        .guidance
+        .as_deref()
+        .map(str::trim)
+        .filter(|guidance| !guidance.is_empty())
+        .map(|guidance| format!(" · {guidance}"))
+        .unwrap_or_default();
+    (0..brief.count as usize)
+        .map(|i| {
+            let n = i + brief.rejected.len();
+            let signal = signals[n % signals.len()];
+            let angle = n / signals.len();
+            let title = if angle == 0 {
+                format!("{}{guidance}", signal.title)
+            } else {
+                format!("{} (sudut {}){guidance}", signal.title, angle + 1)
+            };
+            let novelty = 100 - similarity(&title, &brief.past_videos);
+            let evidence: Vec<Evidence> = (0..signals.len().min(3))
+                .map(|k| signals[(n + k) % signals.len()])
+                .map(|signal| Evidence {
+                    kind: signal.kind,
+                    text: format!("{} · {}", signal.title, signal.note),
+                    url: signal.url.clone(),
+                })
+                .collect();
+            let step = u8::try_from(i).unwrap_or(u8::MAX);
+            IdeaDraft {
+                angle: format!("Dari sudut pandang saksi pertama. {}", signal.note),
+                source_label: match signal.kind {
+                    SignalKind::Web => "Trending · Berita",
+                    SignalKind::Video => "Trending · YouTube",
+                    SignalKind::Discussion => "Trending · Forum",
+                }
+                .into(),
+                trend: 95u8.saturating_sub(step.saturating_mul(4)).max(30),
+                niche_fit: 70 + (step.saturating_mul(7) % 25),
+                novelty,
+                reasoning: format!("{} sumber membahasnya minggu ini.", evidence.len()),
+                evidence,
+                title,
+            }
+        })
+        .collect()
+}
+
+/// How much of `title` the most similar of `others` repeats, 0–100: the
+/// share of the shorter one's words (three letters or more) both share.
+fn similarity(title: &str, others: &[String]) -> u8 {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() >= 3 && !word.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let mine = words(title);
+    others
+        .iter()
+        .map(|other| {
+            let theirs = words(other);
+            let shorter = mine.len().min(theirs.len());
+            if shorter == 0 {
+                return 0;
+            }
+            let shared = mine.iter().filter(|word| theirs.contains(word)).count();
+            u8::try_from(shared.min(shorter) * 100 / shorter).unwrap_or(100)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Stands in for a trend source: a few placeholder signals about the
+/// Niche's content direction, or the ones a test sets. Clones share their
+/// script, signals, and record of briefs.
+#[derive(Debug, Clone)]
+pub struct StandInTrends {
+    kind: TrendSourceKind,
+    script: Script,
+    signals: Arc<Mutex<Option<Vec<TrendSignal>>>>,
+    briefs: Arc<Mutex<Vec<TrendBrief>>>,
+}
+
+impl StandInTrends {
+    pub fn new(kind: TrendSourceKind) -> Self {
+        Self {
+            kind,
+            script: Script::default(),
+            signals: Arc::default(),
+            briefs: Arc::default(),
+        }
+    }
+
+    /// Stands in for Claude with web search: four pages and threads.
+    pub fn web_search() -> Self {
+        Self::new(TrendSourceKind::WebSearch)
+    }
+
+    /// Stands in for the YouTube Data API: three videos.
+    pub fn youtube() -> Self {
+        Self::new(TrendSourceKind::YouTube)
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+
+    /// From now on, every run finds `signals`.
+    pub fn set_signals(&self, signals: Vec<TrendSignal>) {
+        *self
+            .signals
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(signals);
+    }
+
+    /// Every brief so far, oldest first, failed calls included.
+    pub fn briefs(&self) -> Vec<TrendBrief> {
+        self.briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn placeholder_signals(&self, brief: &TrendBrief) -> Vec<TrendSignal> {
+        let topic: String = brief.content_direction.trim().chars().take(48).collect();
+        let topic = topic.trim_end_matches('.');
+        match self.kind {
+            TrendSourceKind::WebSearch => (1..=4)
+                .map(|n| TrendSignal {
+                    kind: if n % 2 == 0 {
+                        SignalKind::Discussion
+                    } else {
+                        SignalKind::Web
+                    },
+                    title: format!("{topic}: kisah viral nomor {n}"),
+                    url: Some(format!("https://example.com/tren/{n}")),
+                    note: format!("Dibahas {} kali minggu ini", n * 120),
+                })
+                .collect(),
+            TrendSourceKind::YouTube => (1..=3)
+                .map(|n| TrendSignal {
+                    kind: SignalKind::Video,
+                    title: format!("{topic}: video populer nomor {n}"),
+                    url: Some(format!("https://www.youtube.com/watch?v=standin{n}")),
+                    note: format!("{} rb views", n * 150),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl TrendSource for StandInTrends {
+    fn kind(&self) -> TrendSourceKind {
+        self.kind
+    }
+
+    fn gather<'a>(
+        &'a self,
+        brief: &'a TrendBrief,
+    ) -> BoxFuture<'a, Result<Billed<Trends>, ProviderError>> {
+        self.briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(brief.clone());
+        let set = self
+            .signals
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let provider = match self.kind {
+            TrendSourceKind::WebSearch => Provider::Anthropic,
+            TrendSourceKind::YouTube => Provider::YouTube,
+        };
+        let result = self.script.bill(provider, || {
+            let signals = set.unwrap_or_else(|| self.placeholder_signals(brief));
+            Trends {
+                sources_read: u32::try_from(signals.len()).unwrap_or(u32::MAX),
+                signals,
+            }
         });
         Box::pin(std::future::ready(result))
     }
@@ -569,6 +782,13 @@ impl Writer for Unavailable {
         &'a self,
         _brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn propose_ideas<'a>(
+        &'a self,
+        _brief: &'a IdeaBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
         unavailable("writer")
     }
 }

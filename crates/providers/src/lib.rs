@@ -1,8 +1,8 @@
 //! Provider traits, real adapters, and stand-ins.
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
-//! [`image`], [`music`]; research, video, sound effects, Quality Check, and
-//! the notifier join later the same way). Each trait has a real HTTP adapter
+//! [`image`], [`music`], [`research`]; video, sound effects, Quality Check,
+//! and the notifier join later the same way). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -15,6 +15,7 @@ pub mod claude;
 pub mod image;
 pub mod keys;
 pub mod music;
+pub mod research;
 pub mod speech;
 pub mod stand_in;
 pub mod voices;
@@ -41,14 +42,17 @@ pub enum Capability {
     Image,
     /// Background Music.
     Music,
+    /// Trend research: web search and trend signals.
+    Research,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 4] = [
+    pub const ALL: [Capability; 5] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
         Capability::Music,
+        Capability::Research,
     ];
 
     /// Stable identifier, used in the database.
@@ -58,6 +62,7 @@ impl Capability {
             Capability::Speech => "speech",
             Capability::Image => "image",
             Capability::Music => "music",
+            Capability::Research => "research",
         }
     }
 
@@ -115,6 +120,8 @@ pub struct Providers {
     pub speech: Arc<dyn speech::Speech>,
     pub images: Arc<dyn image::ImageGenerator>,
     pub music: Arc<dyn music::MusicSource>,
+    /// Where trend research looks, in order.
+    pub trends: Vec<Arc<dyn research::TrendSource>>,
 }
 
 impl Providers {
@@ -125,11 +132,16 @@ impl Providers {
             speech: Arc::new(stand_in::StandInSpeech::new()),
             images: Arc::new(stand_in::StandInImages::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
+            trends: vec![
+                Arc::new(stand_in::StandInTrends::web_search()),
+                Arc::new(stand_in::StandInTrends::youtube()),
+            ],
         }
     }
 
-    /// Every capability refuses with a fatal error. The starting point for
-    /// the real set until each capability's adapter is plugged in.
+    /// Every capability refuses with a fatal error, and research has no
+    /// trend source. The starting point for the real set until each
+    /// capability's adapter is plugged in.
     pub fn unavailable() -> Self {
         let unavailable = Arc::new(stand_in::Unavailable);
         Self {
@@ -137,6 +149,7 @@ impl Providers {
             speech: unavailable.clone(),
             images: unavailable.clone(),
             music: unavailable,
+            trends: Vec::new(),
         }
     }
 }

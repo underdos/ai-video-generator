@@ -104,6 +104,8 @@ pub enum NicheFieldError {
     /// The beat at this index (from 0) has no name.
     StoryBeatName(usize),
     VideoBudget,
+    /// Above 100 (set on the *Review Gate* tab).
+    NoveltyThreshold,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +293,7 @@ mod convert {
             NicheProblem::StoryTemplateEmpty => NicheFieldError::StoryTemplateEmpty,
             NicheProblem::StoryBeatNameMissing { index } => NicheFieldError::StoryBeatName(*index),
             NicheProblem::VideoBudgetNotPositive => NicheFieldError::VideoBudget,
+            NicheProblem::NoveltyThresholdOutOfRange => NicheFieldError::NoveltyThreshold,
         }
     }
 }

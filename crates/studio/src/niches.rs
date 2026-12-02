@@ -242,7 +242,14 @@ pub struct Niche {
     pub settings: NicheSettings,
     /// The *Gaya & Suara* tab.
     pub style: NicheStyle,
+    /// Researched Ideas with a lower Novelty score (0–100) are discarded.
+    pub novelty_threshold: u8,
 }
+
+/// The Novelty threshold of a new Niche.
+pub const DEFAULT_NOVELTY_THRESHOLD: u8 = 40;
+/// The highest Novelty threshold (and score).
+pub const MAX_NOVELTY: u8 = 100;
 
 /// Shortest target duration of a Format.
 pub const MIN_DURATION_SECONDS: u32 = 15;
@@ -265,6 +272,8 @@ pub enum NicheProblem {
         index: usize,
     },
     VideoBudgetNotPositive,
+    /// A Novelty threshold above [`MAX_NOVELTY`].
+    NoveltyThresholdOutOfRange,
 }
 
 /// Why a Niche was not saved.
@@ -337,7 +346,7 @@ impl From<sqlx::Error> for SaveNicheError {
 }
 
 const NICHE_COLUMNS: &str = "id, name, content_direction, language, aspect_ratio, \
-     duration_seconds, avoid_list, video_budget_cents";
+     duration_seconds, avoid_list, video_budget_cents, novelty_threshold";
 
 fn niche_columns() -> String {
     format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}")
@@ -405,6 +414,32 @@ impl Studio {
             .await?;
         insert_beats(&mut tx, id.0, &settings.story_template).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Sets the Novelty threshold (0–100) of the Niche `id`: researched
+    /// Ideas scoring lower on Novelty are discarded.
+    pub async fn set_novelty_threshold(
+        &self,
+        id: NicheId,
+        threshold: u8,
+    ) -> Result<(), SaveNicheError> {
+        if threshold > MAX_NOVELTY {
+            return Err(SaveNicheError::Invalid(vec![
+                NicheProblem::NoveltyThresholdOutOfRange,
+            ]));
+        }
+        let updated = sqlx::query(
+            "UPDATE niches SET novelty_threshold = $2, updated_at = $3 WHERE id = $1",
+        )
+        .bind(id.0)
+        .bind(i16::from(threshold))
+        .bind(self.clock.now())
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(SaveNicheError::NotFound);
+        }
         Ok(())
     }
 
@@ -517,6 +552,8 @@ fn niche_from_row(row: &PgRow, story_template: Vec<StoryBeat>) -> Result<Niche, 
             video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
         },
         style: style_from_row(row)?,
+        novelty_threshold: u8::try_from(row.try_get::<i16, _>("novelty_threshold")?)
+            .unwrap_or(DEFAULT_NOVELTY_THRESHOLD),
     })
 }
 
