@@ -7,9 +7,19 @@
 //! one `ffmpeg` call that encodes H.264/AAC at the Timeline's size and frame
 //! rate.
 //!
-//! Extension points for later work: Animated Still motion and Motion Clips
-//! are variants/fields of [`Visual`]; Captions, Sound Effects, and ducking
-//! are new [`Timeline`] fields handled in `filter_graph`.
+//! Animated Stills get camera motion ([`Motion`], in `motion`), Captions are
+//! burned in from the word timestamps ([`Captions`], in `captions`), and the
+//! music is ducked under the voices with a sidechain compressor.
+//!
+//! Extension points for later work: Motion Clips are a new [`Visual`]
+//! variant; Sound Effects a new [`Timeline`] field handled in
+//! `filter_graph`.
+
+mod captions;
+mod motion;
+
+pub use captions::{CaptionLine, CaptionStyle, CaptionWord, Captions};
+pub use motion::Motion;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -39,8 +49,11 @@ pub struct Timeline {
     pub scenes: Vec<SceneVisual>,
     /// Voiced Lines, each starting at its place on the timeline.
     pub voices: Vec<PlacedAudio>,
-    /// Background Music, looped to the video's length and kept under the voices.
+    /// Background Music, looped to the video's length and lowered whenever
+    /// a voice speaks.
     pub music: Option<PathBuf>,
+    /// Word-by-word Captions to burn in; `None` for none.
+    pub captions: Option<Captions>,
 }
 
 impl Timeline {
@@ -59,9 +72,9 @@ pub struct SceneVisual {
 /// What a Scene shows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Visual {
-    /// An Animated Still made from one image, scaled and cropped to fill
-    /// the frame. (Camera motion is not applied yet.)
-    AnimatedStill { image: PathBuf },
+    /// An Animated Still: one image, scaled and cropped to fill the frame,
+    /// with `motion` spread over the Scene's duration.
+    AnimatedStill { image: PathBuf, motion: Motion },
 }
 
 /// An audio file starting `start` after the beginning of the video.
@@ -103,8 +116,12 @@ pub enum CompositorError {
     Io(#[from] std::io::Error),
 }
 
-/// Music level under the voices (linear gain).
-const MUSIC_VOLUME: f32 = 0.2;
+/// Music level while nobody speaks (linear gain).
+const MUSIC_VOLUME: f32 = 0.3;
+/// The sidechain compressor that lowers the music while a voice speaks:
+/// it reacts within 10 ms of speech (about -40 dB and up) and lets the
+/// music back up over 300 ms after it.
+const DUCKING: &str = "sidechaincompress=threshold=0.01:ratio=20:attack=10:release=300:makeup=1";
 const AUDIO_RATE: u32 = 48_000;
 
 impl Compositor {
@@ -122,7 +139,23 @@ impl Compositor {
             return Err(CompositorError::EmptyTimeline);
         }
         let partial = output.with_extension("partial.mp4");
-        let result = run(&self.ffmpeg, arguments(timeline, &partial)).await;
+        let captions = match &timeline.captions {
+            Some(captions) => {
+                let script = output.with_extension("captions.ass");
+                let text = captions::script(captions, timeline.width, timeline.height);
+                tokio::fs::write(&script, text).await?;
+                Some(script)
+            }
+            None => None,
+        };
+        let result = run(
+            &self.ffmpeg,
+            arguments(timeline, captions.as_deref(), &partial),
+        )
+        .await;
+        if let Some(script) = &captions {
+            let _ = tokio::fs::remove_file(script).await;
+        }
         if result.is_err() {
             let _ = tokio::fs::remove_file(&partial).await;
         }
@@ -226,8 +259,19 @@ fn seconds(duration: Duration) -> String {
     format!("{:.3}", duration.as_secs_f64())
 }
 
-/// The `ffmpeg` arguments that render `timeline` to `output`.
-fn arguments(timeline: &Timeline, output: &Path) -> Vec<OsString> {
+/// The number of frames `duration` lasts at `fps` (at least one).
+fn frames(duration: Duration, fps: u32) -> u32 {
+    let frames = (duration.as_secs_f64() * f64::from(fps)).round();
+    if frames >= f64::from(u32::MAX) {
+        u32::MAX
+    } else {
+        (frames as u32).max(1)
+    }
+}
+
+/// The `ffmpeg` arguments that render `timeline` to `output`, burning in
+/// the Captions script at `captions`.
+fn arguments(timeline: &Timeline, captions: Option<&Path>, output: &Path) -> Vec<OsString> {
     let fps = timeline.fps.to_string();
     let total = seconds(timeline.duration());
     let mut args = Args::default();
@@ -237,9 +281,9 @@ fn arguments(timeline: &Timeline, output: &Path) -> Vec<OsString> {
     // silent base track, voices, music.
     for scene in &timeline.scenes {
         match &scene.visual {
-            Visual::AnimatedStill { image } => {
-                args.push(["-loop", "1", "-framerate", &fps]);
-                args.push(["-t", &seconds(scene.duration), "-i"]);
+            Visual::AnimatedStill { image, .. } => {
+                // One frame; `zoompan` makes the Scene's frames from it.
+                args.push(["-i"]);
                 args.path(image);
             }
         }
@@ -255,7 +299,7 @@ fn arguments(timeline: &Timeline, output: &Path) -> Vec<OsString> {
         args.path(music);
     }
 
-    args.push(["-filter_complex", &filter_graph(timeline)]);
+    args.push(["-filter_complex", &filter_graph(timeline, captions)]);
     args.push(["-map", "[v]", "-map", "[a]"]);
     args.push(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]);
     args.push(["-pix_fmt", "yuv420p", "-r", &fps]);
@@ -312,21 +356,36 @@ impl Args {
     }
 }
 
-/// The `-filter_complex` graph: every Scene scaled to fill the frame and
-/// concatenated into `[v]`; voices delayed to their start and mixed with the
-/// lowered music over a silent base track into `[a]`.
-fn filter_graph(timeline: &Timeline) -> String {
+/// The `-filter_complex` graph: every Scene's visual with its motion,
+/// concatenated and captioned into `[v]`; voices delayed to their start and
+/// mixed over a silent base track, with the music ducked under them, into
+/// `[a]`.
+fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
     let (width, height, fps) = (timeline.width, timeline.height, timeline.fps);
     let scenes = timeline.scenes.len();
     let mut graph = Vec::new();
-    for index in 0..scenes {
-        graph.push(format!(
-            "[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,\
-             crop={width}:{height},setsar=1,fps={fps},format=yuv420p[v{index}]"
-        ));
+    for (index, scene) in timeline.scenes.iter().enumerate() {
+        match &scene.visual {
+            Visual::AnimatedStill { motion, .. } => graph.push(motion::scene_filter(
+                index,
+                index,
+                *motion,
+                frames(scene.duration, fps),
+                (width, height, fps),
+            )),
+        }
     }
     let labels: String = (0..scenes).map(|index| format!("[v{index}]")).collect();
-    graph.push(format!("{labels}concat=n={scenes}:v=1:a=0[v]"));
+    match captions {
+        Some(script) => {
+            let script =
+                filter_escape(&filter_escape(&script.to_string_lossy(), "\\':"), "\\'[],;");
+            graph.push(format!(
+                "{labels}concat=n={scenes}:v=1:a=0[scenes];[scenes]ass=filename={script}[v]"
+            ));
+        }
+        None => graph.push(format!("{labels}concat=n={scenes}:v=1:a=0[v]")),
+    }
 
     let base = scenes;
     let mut mix = vec![format!("[{base}:a]")];
@@ -339,24 +398,49 @@ fn filter_graph(timeline: &Timeline) -> String {
         ));
         mix.push(format!("[a{offset}]"));
     }
-    if timeline.music.is_some() {
+    let voices = mix.len();
+    let music = timeline.music.as_ref().map(|_| {
         let input = base + 1 + timeline.voices.len();
-        graph.push(format!(
+        format!(
             "[{input}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,\
-             volume={MUSIC_VOLUME}[music]"
-        ));
-        mix.push("[music]".into());
-    }
-    if mix.len() == 1 {
-        graph.push(format!("[{base}:a]anull[a]"));
-    } else {
-        graph.push(format!(
-            "{}amix=inputs={}:duration=first:normalize=0[a]",
-            mix.concat(),
-            mix.len()
-        ));
+             volume={MUSIC_VOLUME}"
+        )
+    });
+    match (music, voices) {
+        (None, 1) => graph.push(format!("[{base}:a]anull[a]")),
+        (None, _) => graph.push(format!(
+            "{}amix=inputs={voices}:duration=first:normalize=0[a]",
+            mix.concat()
+        )),
+        (Some(music), 1) => graph.push(format!(
+            "{music}[music];[{base}:a][music]amix=inputs=2:duration=first:normalize=0[a]"
+        )),
+        (Some(music), _) => {
+            // The voices, mixed, are both heard and the key that ducks the
+            // music.
+            graph.push(format!(
+                "{}amix=inputs={voices}:duration=first:normalize=0,asplit=2[voices][key]",
+                mix.concat()
+            ));
+            graph.push(format!("{music}[music]"));
+            graph.push(format!("[music][key]{DUCKING}[ducked]"));
+            graph.push("[voices][ducked]amix=inputs=2:duration=first:normalize=0[a]".into());
+        }
     }
     graph.join(";")
+}
+
+/// `value` with a backslash before each of `special`, as `ffmpeg` filter
+/// options and graphs expect (applied once per level).
+fn filter_escape(value: &str, special: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        if special.contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn parse_probe(output: &[u8]) -> Result<Probe, CompositorError> {

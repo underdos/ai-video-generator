@@ -133,7 +133,7 @@ impl Studio {
 }
 
 /// The stored `[{"word", "start_ms", "end_ms"}]`.
-fn word_timings(words: &serde_json::Value) -> Vec<WordTiming> {
+pub(crate) fn word_timings(words: &serde_json::Value) -> Vec<WordTiming> {
     let number = |word: &serde_json::Value, field: &str| {
         word.get(field)
             .and_then(serde_json::Value::as_u64)

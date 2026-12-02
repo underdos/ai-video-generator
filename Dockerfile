@@ -26,12 +26,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp -r target/site /out/site
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
-# ffmpeg is a runtime dependency of the worker (ADR-0001); curl serves the
+# ffmpeg is a runtime dependency of the worker (ADR-0001), with DejaVu Sans for
+# burned-in Captions; curl serves the
 # container health check. `upgrade` pulls in Debian security fixes released
 # after the base image was built (Trivy fails the build on fixable HIGH/CRITICAL).
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
- && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
+ && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /app app \
  && install -d -o app -g app /app/data

@@ -1,14 +1,19 @@
 //! Step 7, assembly: the Compositor renders the Final Video from the
-//! Scenes' visuals, the voiced Lines at their places, and the music, at
-//! 1080p30 in the Production's Format.
+//! Scenes' visuals (Animated Stills, each with its own camera motion), the
+//! voiced Lines at their places, the music ducked under them, and the
+//! word-by-word Captions when the Niche has them on, at 1080p30 in the
+//! Production's Format.
 
 use std::time::Duration;
 
-use compositor::{PlacedAudio, SceneVisual, Timeline, Visual};
+use compositor::{
+    CaptionLine, CaptionWord, Captions, Motion, PlacedAudio, SceneVisual, Timeline, Visual,
+};
 use sqlx::Row;
 
 use super::{FINAL_VIDEO, StepContext, StepError, StepOutcome, clock_time};
-use crate::{AssetKind, Error};
+use crate::voicing::word_timings;
+use crate::{AssetKind, CaptionStyle, Error};
 
 /// Frame rate of every Final Video.
 const FPS: u32 = 30;
@@ -42,7 +47,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
     .fetch_all(ctx.pool())
     .await?;
     let lines = sqlx::query(
-        "SELECT l.scene_id, l.voice_asset, l.start_ms FROM lines l \
+        "SELECT l.scene_id, l.voice_asset, l.start_ms, l.words FROM lines l \
          JOIN scenes s ON s.id = l.scene_id WHERE s.production_id = $1 \
          ORDER BY s.position, l.position",
     )
@@ -58,8 +63,9 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
 
     let mut visuals = Vec::with_capacity(scenes.len());
     let mut voices = Vec::with_capacity(lines.len());
+    let mut captions = Vec::with_capacity(lines.len());
     let mut scene_start = Duration::ZERO;
-    for scene in &scenes {
+    for (index, scene) in scenes.iter().enumerate() {
         let id: i64 = scene.try_get("id")?;
         let still: String = scene
             .try_get::<Option<String>, _>("still_asset")?
@@ -76,14 +82,28 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
                 .try_get::<Option<String>, _>("voice_asset")?
                 .ok_or_else(|| missing("a Line's voice"))?;
             let start_ms: i32 = line.try_get::<Option<i32>, _>("start_ms")?.unwrap_or(0);
+            let start = scene_start + Duration::from_millis(u64::try_from(start_ms).unwrap_or(0));
             voices.push(PlacedAudio {
                 path: ctx.asset_path(&voice),
-                start: scene_start + Duration::from_millis(u64::try_from(start_ms).unwrap_or(0)),
+                start,
+            });
+            let words: Option<serde_json::Value> = line.try_get("words")?;
+            let words = words.as_ref().map(word_timings).unwrap_or_default();
+            captions.push(CaptionLine {
+                words: words
+                    .into_iter()
+                    .map(|word| CaptionWord {
+                        text: word.word,
+                        start: start + Duration::from_millis(u64::from(word.start_ms)),
+                        end: start + Duration::from_millis(u64::from(word.end_ms)),
+                    })
+                    .collect(),
             });
         }
         visuals.push(SceneVisual {
             visual: Visual::AnimatedStill {
                 image: ctx.asset_path(&still),
+                motion: Motion::for_scene(index),
             },
             duration,
         });
@@ -91,6 +111,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
     }
 
     let (width, height) = ctx.production.format.aspect_ratio.frame_size();
+    let style = &ctx.production.niche.style;
     Ok(Timeline {
         width,
         height,
@@ -98,5 +119,17 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         scenes: visuals,
         voices,
         music: music.map(|key| ctx.asset_path(&key)),
+        captions: style.captions.then(|| Captions {
+            style: caption_style(style.caption_style),
+            lines: captions,
+        }),
     })
+}
+
+fn caption_style(style: CaptionStyle) -> compositor::CaptionStyle {
+    match style {
+        CaptionStyle::BoldPop => compositor::CaptionStyle::BoldPop,
+        CaptionStyle::Minimal => compositor::CaptionStyle::Minimal,
+        CaptionStyle::Karaoke => compositor::CaptionStyle::Karaoke,
+    }
 }

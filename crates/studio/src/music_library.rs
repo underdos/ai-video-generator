@@ -56,7 +56,100 @@ impl Studio {
     }
 }
 
-fn scan(folder: &Path) -> Result<MusicLibrary, MusicLibraryProblem> {
+/// A track picked from the library for a Story's mood.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PickedTrack {
+    pub path: PathBuf,
+    /// The mood tag it was picked under; `None` when no tag matched the
+    /// Story's mood and any track was taken.
+    pub mood: Option<String>,
+}
+
+/// Picks a track from the library at `folder` for the Story's `mood`
+/// (US 77): from the mood tag that matches it best, else from every
+/// track. `seed` chooses among the candidates, so different Productions
+/// get different tracks while one Production always gets the same one.
+pub(crate) async fn pick_track(
+    folder: &Path,
+    mood: &str,
+    seed: u64,
+) -> Result<PickedTrack, MusicLibraryProblem> {
+    let folder = folder.to_owned();
+    let mood = mood.to_owned();
+    tokio::task::spawn_blocking(move || pick(&folder, &mood, seed))
+        .await
+        .unwrap_or(Err(MusicLibraryProblem::Unreadable))
+}
+
+fn pick(folder: &Path, mood: &str, seed: u64) -> Result<PickedTrack, MusicLibraryProblem> {
+    check_folder(folder)?;
+    let mut tagged: Vec<(String, Vec<PathBuf>)> = Vec::new();
+    let mut untagged = Vec::new();
+    for entry in visible_entries(folder).ok_or(MusicLibraryProblem::Unreadable)? {
+        if entry.is_dir() {
+            let tracks = tracks(&entry);
+            if !tracks.is_empty() {
+                tagged.push((name(&entry), tracks));
+            }
+        } else if is_track(&entry) {
+            untagged.push(entry);
+        }
+    }
+    tagged.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let wanted = words(mood);
+    let best = tagged
+        .iter()
+        .map(|(tag, tracks)| (mood_match(tag, mood, &wanted), tag, tracks))
+        .filter(|(score, _, _)| *score > 0)
+        .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(a.1)));
+    let (mood, mut candidates) = match best {
+        Some((_, tag, tracks)) => (Some(tag.clone()), tracks.clone()),
+        None => {
+            let mut all = untagged;
+            all.extend(tagged.into_iter().flat_map(|(_, tracks)| tracks));
+            (None, all)
+        }
+    };
+    if candidates.is_empty() {
+        return Err(MusicLibraryProblem::NoTracks);
+    }
+    candidates.sort();
+    let index = usize::try_from(seed % candidates.len() as u64).unwrap_or_default();
+    Ok(PickedTrack {
+        path: candidates.swap_remove(index),
+        mood,
+    })
+}
+
+/// How well the mood tag `tag` fits the Story's `mood`: the whole mood
+/// beats shared words; 0 is no match.
+fn mood_match(tag: &str, mood: &str, wanted: &[String]) -> usize {
+    if tag.trim().to_lowercase() == mood.trim().to_lowercase() {
+        return usize::MAX;
+    }
+    words(tag)
+        .iter()
+        .filter(|word| wanted.contains(word))
+        .count()
+}
+
+/// The lower-case words of `text`.
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn check_folder(folder: &Path) -> Result<(), MusicLibraryProblem> {
     if !folder.is_absolute() {
         return Err(MusicLibraryProblem::NotAbsolute);
     }
@@ -70,18 +163,18 @@ fn scan(folder: &Path) -> Result<MusicLibrary, MusicLibraryProblem> {
     if !metadata.is_dir() {
         return Err(MusicLibraryProblem::NotADirectory);
     }
+    Ok(())
+}
 
+fn scan(folder: &Path) -> Result<MusicLibrary, MusicLibraryProblem> {
+    check_folder(folder)?;
     let mut track_count = 0;
     let mut moods = Vec::new();
     for entry in visible_entries(folder).ok_or(MusicLibraryProblem::Unreadable)? {
         if entry.is_dir() {
-            let tracks = count_tracks(&entry);
+            let tracks = tracks(&entry).len();
             if tracks > 0 {
-                let mood = entry
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
+                let mood = name(&entry);
                 moods.push(MoodTracks { mood, tracks });
                 track_count += tracks;
             }
@@ -98,18 +191,16 @@ fn scan(folder: &Path) -> Result<MusicLibrary, MusicLibraryProblem> {
 
 /// Tracks under `folder`, at any depth. Unreadable sub-folders count as
 /// empty.
-fn count_tracks(folder: &Path) -> usize {
-    visible_entries(folder)
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| {
-            if entry.is_dir() {
-                count_tracks(entry)
-            } else {
-                usize::from(is_track(entry))
-            }
-        })
-        .sum()
+fn tracks(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in visible_entries(folder).unwrap_or_default() {
+        if entry.is_dir() {
+            found.extend(tracks(&entry));
+        } else if is_track(&entry) {
+            found.push(entry);
+        }
+    }
+    found
 }
 
 /// The entries of `folder` whose names do not start with a dot.
