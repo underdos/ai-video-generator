@@ -318,6 +318,14 @@ impl Studio {
         }
         if idea.is_none() {
             pipeline::begin_research(&mut tx, ProductionId(id), None, now).await?;
+            sqlx::query(
+                "UPDATE production_steps SET detail = 'Riset tren · antre' \
+                 WHERE production_id = $1 AND step = $2",
+            )
+            .bind(id)
+            .bind(first.slug())
+            .execute(&mut *tx)
+            .await?;
         }
         let message = match (idea.is_none(), dry_run) {
             (false, false) => "Produksi dimulai",

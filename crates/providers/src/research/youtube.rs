@@ -250,7 +250,10 @@ fn search_results(body: &Value) -> Vec<Video> {
     items(body)
         .filter_map(|item| {
             Some(Video {
-                id: item.pointer("/id/videoId").and_then(Value::as_str)?.to_owned(),
+                id: item
+                    .pointer("/id/videoId")
+                    .and_then(Value::as_str)?
+                    .to_owned(),
                 title: snippet_text(item, "title"),
                 channel: snippet_text(item, "channelTitle"),
                 views: None,

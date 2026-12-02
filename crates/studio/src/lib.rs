@@ -30,6 +30,10 @@ pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, Sav
 pub use assets::{AssetKind, AssetStore};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
+pub use idea_gate::{
+    IdeaEdit, IdeaGate, IdeaGateError, IdeaGateState, IdeaId, ResearchStage, ResearchStageKind,
+    ResearchedIdea, StageState,
+};
 pub use ledger::{Charge, Entry as SpendingEntry};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
 pub use narrator_voices::NarratorVoicesError;
@@ -39,17 +43,12 @@ pub use niche_style::{
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
-    MIN_DURATION_SECONDS, Niche, NicheId,
-    NicheProblem, NicheSettings, ParseUsdError, SaveNicheError, StoryBeat, UnsupportedAspectRatio,
-    Usd, default_story_template,
+    MIN_DURATION_SECONDS, Niche, NicheId, NicheProblem, NicheSettings, ParseUsdError,
+    SaveNicheError, StoryBeat, UnsupportedAspectRatio, Usd, default_story_template,
 };
 pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,
-};
-pub use idea_gate::{
-    IdeaEdit, IdeaGate, IdeaGateError, IdeaGateState, IdeaId, ResearchStage, ResearchStageKind,
-    ResearchedIdea, StageState,
 };
 pub use pipeline::{Gate, Step};
 pub use productions::{

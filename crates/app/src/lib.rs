@@ -16,9 +16,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use providers::Providers;
-use providers::claude::ClaudeWriter;
+use providers::claude::{ClaudeWebSearch, ClaudeWriter};
 use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
+use providers::research::youtube::YouTubeTrends;
 use providers::speech::ElevenLabsSpeech;
 use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
@@ -94,6 +95,16 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints,
             studio.key_store(),
         )),
+        trends: vec![
+            Arc::new(ClaudeWebSearch::new(
+                &config.provider_endpoints,
+                studio.key_store(),
+            )),
+            Arc::new(YouTubeTrends::new(
+                &config.provider_endpoints,
+                studio.key_store(),
+            )),
+        ],
         ..Providers::unavailable()
     };
     let studio = studio.with_providers(real_providers);

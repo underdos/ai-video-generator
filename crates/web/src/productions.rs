@@ -45,6 +45,9 @@ pub struct NicheChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewProductionForm {
     pub niche_id: i64,
+    /// Research trends for the Idea instead of taking `idea`.
+    #[serde(default)]
+    pub research: bool,
     pub idea: String,
     /// Whether the Format and budget below override the Niche's defaults.
     pub override_format: bool,
@@ -141,6 +144,7 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
     match (slug, state) {
         ("idea", "done") => "Idea dipilih",
         ("idea", "waiting") => "Idea Gate",
+        ("idea", "running") => "Riset tren",
         ("idea", _) => "Idea",
         ("story", "done") => "Story disetujui",
         ("story", "running") => "Menulis Story",
@@ -205,7 +209,7 @@ pub async fn new_production_choices() -> Result<Vec<NicheChoice>, ServerFnError>
 pub async fn start_production(
     form: NewProductionForm,
 ) -> Result<StartProductionOutcome, ServerFnError> {
-    use studio::{Format, StartProduction, StartProductionError, Usd};
+    use studio::{Format, StartProduction, StartProductionError, StartResearch, Usd};
 
     let (format, video_budget) = if form.override_format {
         let Ok(aspect_ratio) = form.aspect_ratio.parse() else {
@@ -223,14 +227,28 @@ pub async fn start_production(
     } else {
         (None, None)
     };
-    let request = StartProduction {
-        niche: form.niche_id.into(),
-        idea: form.idea,
-        format,
-        video_budget,
-        dry_run: form.dry_run,
+    let studio = studio()?;
+    let started = if form.research {
+        studio
+            .start_research(StartResearch {
+                niche: form.niche_id.into(),
+                format,
+                video_budget,
+                dry_run: form.dry_run,
+            })
+            .await
+    } else {
+        studio
+            .start_production(StartProduction {
+                niche: form.niche_id.into(),
+                idea: form.idea,
+                format,
+                video_budget,
+                dry_run: form.dry_run,
+            })
+            .await
     };
-    match studio()?.start_production(request).await {
+    match started {
         Ok(id) => Ok(StartProductionOutcome::Started { id: id.get() }),
         Err(StartProductionError::NicheNotFound) => Ok(StartProductionOutcome::Invalid(vec![
             ProductionFieldError::Niche,
@@ -268,6 +286,39 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         lines: voicing.lines,
     });
     Ok(Some(view))
+}
+
+/// The Pipeline Strip (`k3tSzb`) of `production`: each step up to the Final
+/// Video, labelled, with its state (`done`, `waiting`, ...). The Publish
+/// Kit is not shown.
+#[cfg(feature = "ssr")]
+pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
+    use studio::StepState;
+
+    production
+        .steps
+        .iter()
+        .filter_map(|step| {
+            let label = match step.step.slug() {
+                "idea" => "Idea",
+                "story" => "Story",
+                "voices" => "Suara",
+                "storyboard" => "Storyboard",
+                "visuals" => "Visual",
+                "music" => "Musik",
+                "assembly" => "Final Video",
+                _ => return None,
+            };
+            let state = match step.state {
+                StepState::Pending => "pending",
+                StepState::Running => "running",
+                StepState::Waiting => "waiting",
+                StepState::Done => "done",
+                StepState::Failed => "failed",
+            };
+            Some((label.to_owned(), state.to_owned()))
+        })
+        .collect()
 }
 
 #[cfg(feature = "ssr")]
@@ -331,6 +382,7 @@ mod convert {
             Capability::Speech => "Suara",
             Capability::Image => "Still",
             Capability::Music => "Musik",
+            Capability::Research => "Riset",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
@@ -358,7 +410,11 @@ mod convert {
         let budget_percent = (production.spent.cents_rounded() * 100 / budget_cents).clamp(0, 100);
         ProductionView {
             id: production.id.get(),
-            idea: production.idea,
+            idea: if production.idea.is_empty() {
+                "Idea dari riset tren".to_owned()
+            } else {
+                production.idea
+            },
             niche_name: production.niche_name,
             format_label: format!(
                 "{} · {}",

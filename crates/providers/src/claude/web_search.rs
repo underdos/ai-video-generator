@@ -15,8 +15,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::{
-    ModelPrice, TIMEOUT, check_stop_reason, content_rules, language_name, post_messages,
-    token_cost,
+    ModelPrice, TIMEOUT, check_stop_reason, content_rules, language_name, post_messages, token_cost,
 };
 use crate::keys::ProviderEndpoints;
 use crate::research::{SignalKind, TrendBrief, TrendSignal, TrendSource, TrendSourceKind, Trends};
@@ -189,7 +188,10 @@ fn read_trends(content: &[Value]) -> Result<Trends, ProviderError> {
             Some(Value::Array(items)) => {
                 for item in items {
                     let url = item.get("url").and_then(Value::as_str).unwrap_or_default();
-                    let title = item.get("title").and_then(Value::as_str).unwrap_or_default();
+                    let title = item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     if !url.is_empty() && !pages.iter().any(|(seen, _)| seen == url) {
                         pages.push((url.to_owned(), title.to_owned()));
                     }
@@ -239,7 +241,10 @@ fn read_trends(content: &[Value]) -> Result<Trends, ProviderError> {
             let Some(url) = citation.get("url").and_then(Value::as_str) else {
                 continue;
             };
-            if signals.iter().any(|signal| signal.url.as_deref() == Some(url)) {
+            if signals
+                .iter()
+                .any(|signal| signal.url.as_deref() == Some(url))
+            {
                 continue;
             }
             let title = citation
@@ -259,7 +264,12 @@ fn read_trends(content: &[Value]) -> Result<Trends, ProviderError> {
                 kind: SignalKind::of_url(url),
                 title: title.trim().to_owned(),
                 url: Some(url.to_owned()),
-                note: note.chars().take(NOTE_CHARS).collect::<String>().trim().to_owned(),
+                note: note
+                    .chars()
+                    .take(NOTE_CHARS)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned(),
             });
         }
     }

@@ -4,6 +4,7 @@
 
 pub mod api_keys;
 pub mod components;
+pub mod idea_gate;
 pub mod niche_style;
 pub mod niches;
 pub mod operator_access;
@@ -20,7 +21,7 @@ use leptos_router::path;
 
 use components::Sidebar;
 use pages::{
-    EditNiche, EditNicheStyle, Login, NewNiche, NewProduction, NicheList, NotFound,
+    EditNiche, EditNicheStyle, IdeaGate, Login, NewNiche, NewProduction, NicheList, NotFound,
     ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword, StoryGate,
     StoryboardGate,
 };
@@ -69,6 +70,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("") view=Productions />
                     <Route path=path!("produksi/baru") view=NewProduction />
                     <Route path=path!("produksi/:id") view=ProductionDetail />
+                    <Route path=path!("produksi/:id/ide") view=IdeaGate />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
                     <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />
                     <Route path=path!("niche") view=NicheList />

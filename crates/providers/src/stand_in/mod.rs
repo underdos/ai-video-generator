@@ -9,6 +9,9 @@
 //! Output is placeholder but real: Stories sized to the Word Budget, WAV
 //! voices with word timings at a steady pace, PNG stills, and a WAV music
 //! bed, so the Compositor can assemble a playable Final Video from them.
+//! Trend sources report a few placeholder signals (or the ones a test sets),
+//! and the writer proposes Ideas from them, scoring Novelty by how many
+//! words they share with the Niche's past videos.
 
 mod encode;
 

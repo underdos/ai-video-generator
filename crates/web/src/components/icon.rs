@@ -50,6 +50,10 @@ pub enum IconName {
     WandSparkles,
     X,
     Zap,
+    Globe,
+    ListChecks,
+    MessageCircle,
+    Radar,
     Youtube,
 }
 
@@ -328,6 +332,32 @@ pub fn Icon(
         .into_any(),
         IconName::Zap => view! {
             <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+        }
+        .into_any(),
+        IconName::Globe => view! {
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+            <path d="M2 12h20" />
+        }
+        .into_any(),
+        IconName::ListChecks => view! {
+            <path d="M13 5h8" />
+            <path d="M13 12h8" />
+            <path d="M13 19h8" />
+            <path d="m3 17 2 2 4-4" />
+            <path d="m3 7 2 2 4-4" />
+        }
+        .into_any(),
+        IconName::MessageCircle => view! { <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /> }.into_any(),
+        IconName::Radar => view! {
+            <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34" />
+            <path d="M4 6h.01" />
+            <path d="M2.29 9.62A10 10 0 1 0 21.31 8.35" />
+            <path d="M16.24 7.76A6 6 0 1 0 8.23 16.67" />
+            <path d="M12 18h.01" />
+            <path d="M17.99 11.66A6 6 0 0 1 15.77 16.67" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="m13.41 10.59 5.66-5.66" />
         }
         .into_any(),
         IconName::Youtube => view! {

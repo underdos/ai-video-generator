@@ -17,8 +17,10 @@ pub trait TrendSource: Send + Sync + 'static {
 
     /// What is trending now for `brief`, and how many pages or videos the
     /// source looked at.
-    fn gather<'a>(&'a self, brief: &'a TrendBrief)
-    -> BoxFuture<'a, Result<Billed<Trends>, ProviderError>>;
+    fn gather<'a>(
+        &'a self,
+        brief: &'a TrendBrief,
+    ) -> BoxFuture<'a, Result<Billed<Trends>, ProviderError>>;
 }
 
 /// A trend source, as research progress lists it.
@@ -110,7 +112,10 @@ impl SignalKind {
             .to_lowercase();
         let host = host.strip_prefix("www.").unwrap_or(&host);
         let on = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
-        if ["youtube.com", "youtu.be", "tiktok.com"].into_iter().any(on) {
+        if ["youtube.com", "youtu.be", "tiktok.com"]
+            .into_iter()
+            .any(on)
+        {
             SignalKind::Video
         } else if [
             "reddit.com",

@@ -57,7 +57,11 @@ fn research(niche: NicheId) -> StartResearch {
 async fn researched(scripted: &Scripted) -> (Harness, NicheId, ProductionId) {
     let harness = studio_with(scripted.providers()).await;
     let niche = short_niche(&harness.studio).await;
-    let id = harness.studio.start_research(research(niche)).await.unwrap();
+    let id = harness
+        .studio
+        .start_research(research(niche))
+        .await
+        .unwrap();
     harness.studio.work_until_idle().await.unwrap();
     (harness, niche, id)
 }
@@ -83,7 +87,11 @@ async fn research_proposes_five_ideas_with_trend_evidence_sorted_by_score_and_wa
     assert_eq!(production.step, Step::Idea);
     assert_eq!(production.steps[0].state, StepState::Waiting);
 
-    let gate = studio.idea_gate(id).await.unwrap().expect("a research Production");
+    let gate = studio
+        .idea_gate(id)
+        .await
+        .unwrap()
+        .expect("a research Production");
     assert_eq!(gate.state, IdeaGateState::Waiting);
     assert_eq!(gate.round, 1);
     assert_eq!(gate.ideas.len(), 5);
@@ -93,13 +101,24 @@ async fn research_proposes_five_ideas_with_trend_evidence_sorted_by_score_and_wa
     assert_eq!(scores, sorted, "highest total score first");
     for idea in &gate.ideas {
         assert!(!idea.title.is_empty());
-        assert!(!idea.evidence.is_empty(), "{} has Trend Evidence", idea.title);
-        assert!(idea.evidence.iter().all(|evidence| !evidence.text.is_empty()));
+        assert!(
+            !idea.evidence.is_empty(),
+            "{} has Trend Evidence",
+            idea.title
+        );
+        assert!(
+            idea.evidence
+                .iter()
+                .all(|evidence| !evidence.text.is_empty())
+        );
         assert!(!idea.reasoning.is_empty());
-        let mean = (u32::from(idea.trend) + u32::from(idea.niche_fit) + u32::from(idea.novelty)
-            + 1)
-            / 3;
-        assert_eq!(u32::from(idea.score), mean, "the score is the mean of three");
+        let mean =
+            (u32::from(idea.trend) + u32::from(idea.niche_fit) + u32::from(idea.novelty) + 1) / 3;
+        assert_eq!(
+            u32::from(idea.score),
+            mean,
+            "the score is the mean of three"
+        );
     }
 
     // Every stage of the run is done, with what it looked at.
@@ -130,14 +149,28 @@ async fn research_proposes_five_ideas_with_trend_evidence_sorted_by_score_and_wa
     let spending = studio.production_spending(id).await.unwrap();
     let research: Vec<(Capability, Provider, Cost)> = spending
         .iter()
-        .map(|entry| (entry.charge.capability, entry.charge.provider, entry.charge.cost))
+        .map(|entry| {
+            (
+                entry.charge.capability,
+                entry.charge.provider,
+                entry.charge.cost,
+            )
+        })
         .collect();
     assert_eq!(
         research,
         vec![
-            (Capability::Research, Provider::Anthropic, Cost::from_cents(6)),
+            (
+                Capability::Research,
+                Provider::Anthropic,
+                Cost::from_cents(6)
+            ),
             (Capability::Research, Provider::YouTube, Cost::ZERO),
-            (Capability::Writing, Provider::Anthropic, Cost::from_cents(4)),
+            (
+                Capability::Writing,
+                Provider::Anthropic,
+                Cost::from_cents(4)
+            ),
         ]
     );
     assert_eq!(scripted.web.briefs().len(), 1);
@@ -163,7 +196,10 @@ async fn ideas_below_the_niches_novelty_threshold_are_discarded() {
         .unwrap();
     scripted.web.set_signals(vec![
         signal(SignalKind::Web, "Bus hantu jurusan Bekasi"),
-        signal(SignalKind::Discussion, "Suara gamelan dari gedung kosong Kota Tua"),
+        signal(
+            SignalKind::Discussion,
+            "Suara gamelan dari gedung kosong Kota Tua",
+        ),
         signal(SignalKind::Web, "Pintu ketiga belas di kos Jogja"),
         signal(SignalKind::Web, "Penumpang KRL terakhir tak pernah tap out"),
     ]);
@@ -249,9 +285,15 @@ async fn choosing_an_idea_passes_the_idea_gate_and_the_story_is_written_for_it()
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.idea, chosen.title);
     assert_eq!(production.steps[0].state, StepState::Done);
-    assert_eq!(studio.idea_gate(id).await.unwrap().unwrap().state, IdeaGateState::Chosen);
+    assert_eq!(
+        studio.idea_gate(id).await.unwrap().unwrap().state,
+        IdeaGateState::Chosen
+    );
     assert!(
-        matches!(studio.choose_idea(id, chosen.id).await, Err(IdeaGateError::NotWaiting)),
+        matches!(
+            studio.choose_idea(id, chosen.id).await,
+            Err(IdeaGateError::NotWaiting)
+        ),
         "the gate is answered once"
     );
 
@@ -277,8 +319,8 @@ async fn an_idea_can_be_reworded_before_it_is_chosen() {
     let studio = &harness.studio;
     let idea = studio.idea_gate(id).await.unwrap().unwrap().ideas[0].clone();
 
-    assert!(
-        matches!(studio
+    assert!(matches!(
+        studio
             .edit_idea(
                 id,
                 idea.id,
@@ -287,8 +329,9 @@ async fn an_idea_can_be_reworded_before_it_is_chosen() {
                     angle: "x".into(),
                 },
             )
-            .await, Err(IdeaGateError::TitleMissing))
-    );
+            .await,
+        Err(IdeaGateError::TitleMissing)
+    ));
     studio
         .edit_idea(
             id,
@@ -338,9 +381,10 @@ async fn rejecting_the_ideas_with_guidance_runs_research_again() {
     assert_eq!(gate.round, 2);
     assert_eq!(gate.guidance.as_deref(), Some("lebih ke legenda kota"));
     assert!(gate.ideas.is_empty());
-    assert!(
-        matches!(studio.choose_idea(id, first[0].0).await, Err(IdeaGateError::NotWaiting))
-    );
+    assert!(matches!(
+        studio.choose_idea(id, first[0].0).await,
+        Err(IdeaGateError::NotWaiting)
+    ));
 
     studio.work_until_idle().await.unwrap();
     let gate = studio.idea_gate(id).await.unwrap().unwrap();
@@ -358,9 +402,10 @@ async fn rejecting_the_ideas_with_guidance_runs_research_again() {
     assert_eq!(briefs[1].guidance.as_deref(), Some("lebih ke legenda kota"));
 
     // An Idea of the rejected run can no longer be chosen.
-    assert!(
-        matches!(studio.choose_idea(id, first[0].0).await, Err(IdeaGateError::IdeaNotFound))
-    );
+    assert!(matches!(
+        studio.choose_idea(id, first[0].0).await,
+        Err(IdeaGateError::IdeaNotFound)
+    ));
 }
 
 #[tokio::test]
@@ -378,9 +423,10 @@ async fn rejecting_every_idea_ends_the_production() {
         studio.idea_gate(id).await.unwrap().unwrap().state,
         IdeaGateState::Rejected
     );
-    assert!(
-        matches!(studio.reject_ideas(id).await, Err(IdeaGateError::NotWaiting))
-    );
+    assert!(matches!(
+        studio.reject_ideas(id).await,
+        Err(IdeaGateError::NotWaiting)
+    ));
 }
 
 #[tokio::test]
@@ -463,15 +509,20 @@ async fn the_idea_gate_answers_only_a_production_waiting_there() {
         studio.idea_gate(manual).await.unwrap().is_none(),
         "a manual Idea has no Idea Gate"
     );
-    assert!(
-        matches!(studio.choose_idea(manual, IdeaId::from(1)).await, Err(IdeaGateError::NotWaiting))
-    );
-    assert!(
-        matches!(studio.choose_idea(id, IdeaId::from(999_999)).await, Err(IdeaGateError::IdeaNotFound))
-    );
-    assert!(
-        matches!(studio.research_again(ProductionId::from(999_999), None).await, Err(IdeaGateError::NotFound))
-    );
+    assert!(matches!(
+        studio.choose_idea(manual, IdeaId::from(1)).await,
+        Err(IdeaGateError::NotWaiting)
+    ));
+    assert!(matches!(
+        studio.choose_idea(id, IdeaId::from(999_999)).await,
+        Err(IdeaGateError::IdeaNotFound)
+    ));
+    assert!(matches!(
+        studio
+            .research_again(ProductionId::from(999_999), None)
+            .await,
+        Err(IdeaGateError::NotFound)
+    ));
 }
 
 #[tokio::test]

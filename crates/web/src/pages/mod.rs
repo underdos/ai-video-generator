@@ -1,6 +1,7 @@
 //! Screens from the pen.dev Screen Index (`YgVws`). One file per screen.
 
 mod api_key_list;
+mod idea_gate;
 mod login;
 mod new_production;
 mod niche_editor;
@@ -15,6 +16,7 @@ mod setup_password;
 mod story_gate;
 mod storyboard_gate;
 
+pub use idea_gate::IdeaGate;
 pub use login::Login;
 pub use new_production::NewProduction;
 pub use niche_editor::{EditNiche, NewNiche};

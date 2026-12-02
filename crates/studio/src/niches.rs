@@ -429,14 +429,13 @@ impl Studio {
                 NicheProblem::NoveltyThresholdOutOfRange,
             ]));
         }
-        let updated = sqlx::query(
-            "UPDATE niches SET novelty_threshold = $2, updated_at = $3 WHERE id = $1",
-        )
-        .bind(id.0)
-        .bind(i16::from(threshold))
-        .bind(self.clock.now())
-        .execute(&self.pool)
-        .await?;
+        let updated =
+            sqlx::query("UPDATE niches SET novelty_threshold = $2, updated_at = $3 WHERE id = $1")
+                .bind(id.0)
+                .bind(i16::from(threshold))
+                .bind(self.clock.now())
+                .execute(&self.pool)
+                .await?;
         if updated.rows_affected() == 0 {
             return Err(SaveNicheError::NotFound);
         }

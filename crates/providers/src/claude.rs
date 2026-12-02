@@ -249,7 +249,9 @@ async fn post_messages(
 /// its price is known (a fallback), else at `price`.
 fn token_cost(answer: &Value, price: &ModelPrice) -> Cost {
     let model = answer.get("model").and_then(Value::as_str);
-    let price = model.and_then(ModelPrice::known).unwrap_or_else(|| price.clone());
+    let price = model
+        .and_then(ModelPrice::known)
+        .unwrap_or_else(|| price.clone());
     answer
         .get("usage")
         .map_or(Cost::ZERO, |usage| price.cost(usage))
@@ -665,7 +667,11 @@ fn ideas_prompt(brief: &IdeaBrief) -> String {
                 kind = signal.kind.slug(),
                 title = signal.title,
                 note = signal.note,
-                url = signal.url.as_deref().map(|url| format!(" ({url})")).unwrap_or_default(),
+                url = signal
+                    .url
+                    .as_deref()
+                    .map(|url| format!(" ({url})"))
+                    .unwrap_or_default(),
             )
         })
         .collect();
@@ -699,7 +705,10 @@ fn ideas_prompt(brief: &IdeaBrief) -> String {
         rules = content_rules(&brief.avoid),
     );
     if let Some(guidance) = brief.guidance.as_deref().filter(|g| !g.trim().is_empty()) {
-        prompt.push_str(&format!("\n\nThe Operator's guidance for this research: {}", guidance.trim()));
+        prompt.push_str(&format!(
+            "\n\nThe Operator's guidance for this research: {}",
+            guidance.trim()
+        ));
     }
     prompt
 }

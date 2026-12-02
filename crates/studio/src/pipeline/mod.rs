@@ -37,9 +37,7 @@ use crate::{
 
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
-pub(crate) use idea::{
-    STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score,
-};
+pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
 
 /// The job kind that runs a Production's current step.

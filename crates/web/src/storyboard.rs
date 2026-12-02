@@ -123,7 +123,7 @@ fn internal(error: studio::Error) -> ServerFnError {
 /// Between Studio's Storyboard types and the browser's.
 #[cfg(feature = "ssr")]
 mod convert {
-    use studio::{Production, StepState, Storyboard, StoryboardGateError, VisualKind};
+    use studio::{Production, Storyboard, StoryboardGateError, VisualKind};
 
     use super::{GateAnswer, ServerFnError, StoryboardView, TileView, internal};
     use crate::productions::media_url;
@@ -145,30 +145,6 @@ mod convert {
             VisualKind::AnimatedStill => "Animated Still",
             VisualKind::MotionClip => "Motion Clip",
         }
-    }
-
-    fn state_code(state: StepState) -> &'static str {
-        match state {
-            StepState::Pending => "pending",
-            StepState::Running => "running",
-            StepState::Waiting => "waiting",
-            StepState::Done => "done",
-            StepState::Failed => "failed",
-        }
-    }
-
-    /// The pipeline strip's label of a step; the Publish Kit is not shown.
-    fn strip_label(slug: &str) -> Option<&'static str> {
-        Some(match slug {
-            "idea" => "Idea",
-            "story" => "Story",
-            "voices" => "Suara",
-            "storyboard" => "Storyboard",
-            "visuals" => "Visual",
-            "music" => "Musik",
-            "assembly" => "Final Video",
-            _ => return None,
-        })
     }
 
     /// `0:58`
@@ -206,14 +182,7 @@ mod convert {
             id,
             idea: storyboard.idea,
             at_gate: storyboard.at_gate,
-            pipeline: production
-                .steps
-                .iter()
-                .filter_map(|step| {
-                    strip_label(step.step.slug())
-                        .map(|label| (label.to_owned(), state_code(step.state).to_owned()))
-                })
-                .collect(),
+            pipeline: crate::productions::pipeline_strip(production),
             aspect_ratio: production.format.aspect_ratio.to_string(),
             tiles: storyboard
                 .scenes

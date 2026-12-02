@@ -214,8 +214,11 @@ impl Studio {
         } else {
             &self.providers
         };
-        let mut kinds: Vec<TrendSourceKind> =
-            providers.trends.iter().map(|source| source.kind()).collect();
+        let mut kinds: Vec<TrendSourceKind> = providers
+            .trends
+            .iter()
+            .map(|source| source.kind())
+            .collect();
         for row in &sources {
             let slug: String = row.try_get("source")?;
             if let Some(kind) = TrendSourceKind::from_slug(&slug)
@@ -226,9 +229,9 @@ impl Studio {
         }
         let mut stages = Vec::new();
         for kind in kinds {
-            let recorded = sources
-                .iter()
-                .find(|row| row.try_get::<String, _>("source").ok().as_deref() == Some(kind.slug()));
+            let recorded = sources.iter().find(|row| {
+                row.try_get::<String, _>("source").ok().as_deref() == Some(kind.slug())
+            });
             stages.push(match recorded {
                 Some(row) => {
                     let error: Option<String> = row.try_get("error")?;
@@ -364,8 +367,14 @@ impl Studio {
             .bind(idea.0)
             .execute(&mut *tx)
             .await?;
-        pipeline::pass_gate(&mut tx, id, Gate::Idea, &format!("Idea dipilih: {title}"), now)
-            .await?;
+        pipeline::pass_gate(
+            &mut tx,
+            id,
+            Gate::Idea,
+            &format!("Idea dipilih: {title}"),
+            now,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -487,8 +496,7 @@ async fn lock_at_gate(tx: &mut PgConnection, id: ProductionId) -> Result<i32, Id
     let status: String = row.try_get("status")?;
     let step: String = row.try_get("step")?;
     let idea: Option<i64> = row.try_get("idea_id")?;
-    if status != ProductionStatus::Waiting.code() || step != Step::Idea.slug() || idea.is_some()
-    {
+    if status != ProductionStatus::Waiting.code() || step != Step::Idea.slug() || idea.is_some() {
         return Err(IdeaGateError::NotWaiting);
     }
     let round: Option<i32> =
@@ -500,10 +508,12 @@ async fn lock_at_gate(tx: &mut PgConnection, id: ProductionId) -> Result<i32, Id
 }
 
 async fn reject_offered(tx: &mut PgConnection, id: ProductionId) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE ideas SET state = 'rejected' WHERE production_id = $1 AND state = 'proposed'")
-        .bind(id.get())
-        .execute(tx)
-        .await?;
+    sqlx::query(
+        "UPDATE ideas SET state = 'rejected' WHERE production_id = $1 AND state = 'proposed'",
+    )
+    .bind(id.get())
+    .execute(tx)
+    .await?;
     Ok(())
 }
 

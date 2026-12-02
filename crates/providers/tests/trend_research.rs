@@ -16,7 +16,8 @@ use providers::{BoxFuture, Cost, KeyStore, Provider, ProviderError};
 use wiremock::matchers::{body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const ANTHROPIC_KEY: &str = "sk-ant-api03-Qx7rT2vW9yZ1bC3dF5gH7jK9mN1pR3sT5vX7zA9cE1gI3kM5oQ7sU9wY1";
+const ANTHROPIC_KEY: &str =
+    "sk-ant-api03-Qx7rT2vW9yZ1bC3dF5gH7jK9mN1pR3sT5vX7zA9cE1gI3kM5oQ7sU9wY1";
 const YOUTUBE_KEY: &str = "AIzaSyD4f8Gh2Jk6Lm0Np4Qr8St2Uv6Wx0Yz4Ab8";
 
 /// The Operator's saved keys; `None` for a provider without one.
@@ -95,7 +96,10 @@ async fn web_search_reports_every_cited_page_as_a_trend_signal_and_counts_the_pa
     assert_eq!(source.kind(), TrendSourceKind::WebSearch);
     assert_eq!(billed.provider, Provider::Anthropic);
     let trends = billed.value;
-    assert_eq!(trends.sources_read, 4, "distinct pages in the search results");
+    assert_eq!(
+        trends.sources_read, 4,
+        "distinct pages in the search results"
+    );
     let signals: Vec<(SignalKind, &str, Option<&str>)> = trends
         .signals
         .iter()
@@ -107,7 +111,9 @@ async fn web_search_reports_every_cited_page_as_a_trend_signal_and_counts_the_pa
             (
                 SignalKind::Web,
                 "Warga Laporkan Bus Tanpa Nomor Polisi Melintas Tengah Malam",
-                Some("https://news.detik.com/berita/d-7712345/warga-laporkan-bus-tanpa-nomor-polisi"),
+                Some(
+                    "https://news.detik.com/berita/d-7712345/warga-laporkan-bus-tanpa-nomor-polisi"
+                ),
             ),
             (
                 SignalKind::Discussion,
@@ -239,7 +245,10 @@ async fn ideas_are_proposed_by_the_strongest_model_with_three_scores_and_trend_e
             "model": "claude-opus-5-5",
             "output_config": { "format": { "type": "json_schema" } },
         })))
-        .respond_with(recorded(200, include_str!("recorded/anthropic/ideas_ok.json")))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/ideas_ok.json"),
+        ))
         .expect(1)
         .mount(&server)
         .await;
@@ -267,10 +276,7 @@ async fn ideas_are_proposed_by_the_strongest_model_with_three_scores_and_trend_e
         "Misteri bus hantu jurusan Bekasi yang viral minggu ini"
     );
     assert_eq!(first.source_label, "Trending · Berita & Reddit");
-    assert_eq!(
-        (first.trend, first.niche_fit, first.novelty),
-        (92, 88, 74)
-    );
+    assert_eq!((first.trend, first.niche_fit, first.novelty), (92, 88, 74));
     assert_eq!(first.evidence.len(), 3);
     assert_eq!(
         first.evidence[2],
@@ -313,7 +319,10 @@ async fn youtube_server() -> MockServer {
         .and(query_param("relevanceLanguage", "id"))
         .and(query_param("publishedAfter", "2026-11-25T06:00:00Z"))
         .and(query_param("key", YOUTUBE_KEY))
-        .respond_with(recorded(200, include_str!("recorded/youtube/search_ok.json")))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/youtube/search_ok.json"),
+        ))
         .expect(1)
         .mount(&server)
         .await;
@@ -346,7 +355,13 @@ async fn youtube_reports_keyword_search_and_most_popular_videos_with_their_views
     let signals: Vec<(&str, &str, &str)> = trends
         .signals
         .iter()
-        .map(|s| (s.title.as_str(), s.url.as_deref().unwrap_or(""), s.note.as_str()))
+        .map(|s| {
+            (
+                s.title.as_str(),
+                s.url.as_deref().unwrap_or(""),
+                s.note.as_str(),
+            )
+        })
         .collect();
     assert_eq!(
         signals,
@@ -416,13 +431,21 @@ async fn youtube_failures_are_classified_and_never_quote_the_key() {
             include_str!("recorded/youtube/quota_exceeded.json"),
             false,
         ),
-        (400, include_str!("recorded/youtube/key_invalid.json"), false),
+        (
+            400,
+            include_str!("recorded/youtube/key_invalid.json"),
+            false,
+        ),
         (
             403,
             include_str!("recorded/youtube/api_not_enabled.json"),
             false,
         ),
-        (503, r#"{"error": {"code": 503, "message": "Backend Error"}}"#, true),
+        (
+            503,
+            r#"{"error": {"code": 503, "message": "Backend Error"}}"#,
+            true,
+        ),
     ];
     for (status, body, retryable) in cases {
         let server = MockServer::start().await;

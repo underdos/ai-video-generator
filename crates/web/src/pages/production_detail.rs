@@ -6,6 +6,7 @@ use leptos_router::hooks::use_params_map;
 use crate::components::{
     Alert, AlertTone, Badge, BadgeTone, PipelineStep, PipelineStepState, TopBar,
 };
+use crate::idea_gate::idea_gate_path;
 use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
     storyboard_path,
@@ -149,8 +150,33 @@ fn Detail(production: ProductionView) -> impl IntoView {
                 </A>
             }
         });
+    // The Idea Gate is open while research runs or its Ideas wait.
+    let idea_gate = (production.current_step == "idea")
+        .then_some(current.as_ref())
+        .flatten()
+        .and_then(|step| {
+            let researching = step.detail.as_deref().is_some_and(|d| d.starts_with("Riset"));
+            match step.state.as_str() {
+                "waiting" => Some("Buka Idea Gate"),
+                "running" | "pending" if researching => Some("Lihat riset tren"),
+                _ => None,
+            }
+        })
+        .map(|label| {
+            view! {
+                <A
+                    href=idea_gate_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+                >
+                    {label}
+                </A>
+            }
+        });
     let now_title = match production.status.as_str() {
         "done" => "Final Video siap".to_owned(),
+        "rejected" if production.current_step == "idea" => {
+            "Semua Idea ditolak · Produksi dihentikan".to_owned()
+        }
         "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
         "failed" => format!(
             "Gagal · {}",
@@ -287,6 +313,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                                     ></div>
                                 </div>
                             </div>
+                            {idea_gate}
                             {story_gate}
                             {storyboard_link}
                         </section>

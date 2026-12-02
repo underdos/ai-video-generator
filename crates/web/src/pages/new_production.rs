@@ -8,6 +8,7 @@ use crate::components::{
     Alert, AlertTone, Button, Chip, IconName, Input, Modal, ModalBody, ModalFooter, Segment,
     SegmentedControl, Select, Textarea, ToggleRow,
 };
+use crate::idea_gate::idea_gate_path;
 use crate::niches::{
     DURATION_STEP_SECONDS, HORIZONTAL, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, NEW_NICHE_PATH,
     VERTICAL, duration_label,
@@ -27,7 +28,7 @@ pub fn NewProduction() -> impl IntoView {
         <Productions />
         <Modal
             title="Produksi Baru"
-            description="Mulai dari ide Anda sendiri. Riset tren otomatis tersedia di Slice 2."
+            description="Mulai dari ide Anda sendiri, atau biarkan riset tren mengusulkan Idea."
             close_href=PRODUCTIONS_PATH
             width=560
         >
@@ -108,6 +109,8 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     let choices = StoredValue::new(choices);
 
     let niche_id = RwSignal::new(first.id.to_string());
+    // Where the Idea comes from: the Operator, or trend research.
+    let research = RwSignal::new(false);
     let idea = RwSignal::new(String::new());
     let editing = RwSignal::new(false);
     let aspect_ratio = RwSignal::new(first.aspect_ratio);
@@ -151,7 +154,12 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     let navigate = use_navigate();
     Effect::new(move |_| {
         if let Some(StartProductionOutcome::Started { id }) = outcome() {
-            navigate(&production_path(id), Default::default());
+            let path = if research.get_untracked() {
+                idea_gate_path(id)
+            } else {
+                production_path(id)
+            };
+            navigate(&path, Default::default());
         }
     });
     let on_submit = move |ev: SubmitEvent| {
@@ -159,6 +167,7 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
         start.dispatch(StartProduction {
             form: NewProductionForm {
                 niche_id: niche_id.get().parse().unwrap_or_default(),
+                research: research.get(),
                 idea: idea.get(),
                 override_format: editing.get(),
                 aspect_ratio: aspect_ratio.get(),
@@ -198,27 +207,37 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                         <Segment
                             label="Ide sendiri"
                             icon=IconName::Pencil
-                            active=true
-                            on_select=Callback::new(|()| {})
+                            active=Signal::derive(move || !research.get())
+                            on_select=Callback::new(move |()| research.set(false))
                         />
                         <Segment
                             label="Riset tren"
                             icon=IconName::TrendingUp
-                            active=false
-                            disabled=true
-                            on_select=Callback::new(|()| {})
+                            active=Signal::derive(move || research.get())
+                            on_select=Callback::new(move |()| research.set(true))
                         />
                     </SegmentedControl>
                 </div>
                 {failure}
                 <Select label="Niche" name="niche_id" value=niche_id options=options />
-                <Textarea
-                    label="Idea"
-                    name="idea"
-                    value=idea
-                    placeholder="Mis. Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam dari penumpang yang sama."
-                    error=error(ProductionFieldError::Idea, "Tulis Idea untuk Produksi ini.")
-                />
+                <Show
+                    when=move || !research.get()
+                    fallback=|| {
+                        view! {
+                            <p class="text-[length:var(--text-sm)] leading-[1.5] text-[color:var(--text-secondary)]">
+                                "Claude membaca berita & diskusi terkini dan YouTube, lalu mengusulkan 5 Idea dengan Trend Evidence. Anda memilih di Idea Gate."
+                            </p>
+                        }
+                    }
+                >
+                    <Textarea
+                        label="Idea"
+                        name="idea"
+                        value=idea
+                        placeholder="Mis. Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam dari penumpang yang sama."
+                        error=error(ProductionFieldError::Idea, "Tulis Idea untuk Produksi ini.")
+                    />
+                </Show>
                 <section
                     data-pencil-id="PoFcy"
                     aria-labelledby="format-override-title"
@@ -283,7 +302,7 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
             <ModalFooter>
                 <CancelLink />
                 <Button button_type="submit" icon=IconName::Play disabled=start.pending()>
-                    "Mulai Produksi"
+                    {move || if research.get() { "Mulai Riset" } else { "Mulai Produksi" }}
                 </Button>
             </ModalFooter>
         </form>

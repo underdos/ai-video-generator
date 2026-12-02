@@ -140,7 +140,13 @@ async fn research(
         if asked {
             continue;
         }
-        progress(ctx, round, kind.slug(), &format!("Riset · {}", source_label(kind))).await?;
+        progress(
+            ctx,
+            round,
+            kind.slug(),
+            &format!("Riset · {}", source_label(kind)),
+        )
+        .await?;
         match source.gather(&brief).await {
             Ok(billed) => {
                 let signals: Vec<serde_json::Value> =
@@ -243,12 +249,14 @@ async fn research(
     .bind(production.get())
     .fetch_all(ctx.pool())
     .await?;
-    sqlx::query("UPDATE idea_research SET past_videos = $3 WHERE production_id = $1 AND round = $2")
-        .bind(production.get())
-        .bind(round)
-        .bind(i32::try_from(past_videos.len()).unwrap_or(i32::MAX))
-        .execute(ctx.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE idea_research SET past_videos = $3 WHERE production_id = $1 AND round = $2",
+    )
+    .bind(production.get())
+    .bind(round)
+    .bind(i32::try_from(past_videos.len()).unwrap_or(i32::MAX))
+    .execute(ctx.pool())
+    .await?;
     progress(ctx, round, STAGE_SCORING, "Riset · menilai Idea").await?;
     let brief = IdeaBrief {
         content_direction: settings.content_direction.clone(),
@@ -278,8 +286,13 @@ async fn research(
     for idea in &kept {
         insert_idea(&mut tx, ctx, round, idea, now).await?;
     }
-    ctx.charge(&mut tx, Capability::Writing, &billed, "Idea dari riset tren")
-        .await?;
+    ctx.charge(
+        &mut tx,
+        Capability::Writing,
+        &billed,
+        "Idea dari riset tren",
+    )
+    .await?;
     sqlx::query(
         "UPDATE idea_research SET stage = $3, discarded = $4, finished_at = $5 \
          WHERE production_id = $1 AND round = $2",
