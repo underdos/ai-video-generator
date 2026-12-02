@@ -62,6 +62,10 @@ async fn the_work_role_runs_a_dry_run_to_its_final_video() {
             studio.approve_storyboard(id).await.unwrap();
             continue;
         }
+        if production.status == ProductionStatus::Waiting && production.step == Step::Story {
+            studio.approve_story(id).await.unwrap();
+            continue;
+        }
         let finished = matches!(
             production.status,
             ProductionStatus::Done | ProductionStatus::Failed
@@ -262,7 +266,15 @@ async fn the_detail_page_shows_voicing_progress_and_then_the_voiced_duration() {
     let path = format!("/produksi/{}", id.get());
 
     studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
     let halfway = request(&app, "GET", &path, Some(&session), &[]).await.body;
+    let lines = studio
+        .production_voicing(id)
+        .await
+        .unwrap()
+        .expect("a Story")
+        .lines;
 
     clock.advance(time::Duration::minutes(1));
     studio.work_until_idle().await.unwrap();
@@ -271,10 +283,17 @@ async fn the_detail_page_shows_voicing_progress_and_then_the_voiced_duration() {
     app.shutdown().await;
     let _ = std::fs::remove_dir_all(&assets);
     assert!(halfway.contains("Membuat suara"), "{halfway}");
-    assert!(halfway.contains("Line 1 dari 2"), "{halfway}");
-    assert!(halfway.contains(r#"aria-valuenow="50""#), "{halfway}");
+    assert!(
+        halfway.contains(&format!("Line 1 dari {lines}")),
+        "{halfway}"
+    );
+    let percent = 100 / lines;
+    assert!(
+        halfway.contains(&format!(r#"aria-valuenow="{percent}""#)),
+        "{halfway}"
+    );
     assert!(done.contains("Suara dibuat"), "{done}");
-    assert!(done.contains("2 Line · 0:1"), "{done}");
+    assert!(done.contains(&format!("{lines} Line · 0:1")), "{done}");
     assert!(done.contains("(target 0:15, dalam toleransi)"), "{done}");
 }
 

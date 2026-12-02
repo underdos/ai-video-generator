@@ -1,0 +1,1 @@
+{"model": "claude-opus-5-5", "id": "msg_01Refuse3x", "type": "message", "role": "assistant", "content": [], "stop_reason": "refusal", "stop_sequence": null, "stop_details": {"type": "refusal", "category": null, "explanation": "This request may violate the usage policy."}, "usage": {"input_tokens": 800, "output_tokens": 0}}

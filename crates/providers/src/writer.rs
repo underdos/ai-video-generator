@@ -1,34 +1,37 @@
-//! Writing with a language model (Claude): the Story and the Publish Kit.
+//! Writing with a language model (Claude): the Story, its automatic check,
+//! and the Publish Kit.
 //!
-//! The real adapter turns a brief into a prompt and parses the answer back
-//! into these plain types; the pipeline never sees prompt wording.
+//! The real adapter ([`crate::claude::ClaudeWriter`]) turns a brief into a
+//! prompt and parses the answer back into these plain types; the pipeline
+//! never sees prompt wording.
 
 use crate::{Billed, BoxFuture, ProviderError};
 
 /// Writes Stories and Publish Kits.
 pub trait Writer: Send + Sync + 'static {
-    /// Writes a Story for one Idea.
+    /// Writes a Story for one Idea, or revises one when the brief carries a
+    /// [`StoryRevision`].
     fn write_story<'a>(
         &'a self,
         brief: &'a StoryBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>>;
+
+    /// Re-checks a finished Story against the Content Rules and lists its
+    /// factual claims, before the Story Gate.
+    fn check_story<'a>(
+        &'a self,
+        brief: &'a StoryCheckBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>>;
 
     /// Trims or extends a voiced Story to about `brief.word_target` words,
     /// so that it fits the Format's duration once voiced again (the
     /// duration-fit loop, ADR-0004). Scenes keep their order; Lines that
     /// need no change must come back word for word, because only changed
     /// Lines are voiced again.
-    ///
-    /// Writers that cannot do this refuse with a fatal error.
     fn fit_story<'a>(
         &'a self,
         brief: &'a FitBrief,
-    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
-        let _ = brief;
-        Box::pin(std::future::ready(Err(ProviderError::fatal(
-            "this writer cannot fit a Story to its duration",
-        ))))
-    }
+    ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>>;
 
     /// Writes the title, description, and hashtags of a Final Video.
     fn write_publish_kit<'a>(
@@ -54,6 +57,8 @@ pub struct StoryBrief {
     pub beats: Vec<BeatBrief>,
     /// Topics the Story must avoid (the Niche's avoid-list).
     pub avoid: Vec<String>,
+    /// Set when the Operator asked for a revision of an earlier Story.
+    pub revision: Option<StoryRevision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +66,15 @@ pub struct BeatBrief {
     pub name: String,
     pub description: String,
     pub optional: bool,
+}
+
+/// A revision the Operator asked for at the Story Gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoryRevision {
+    /// The Story as it stands, the Operator's own edits included.
+    pub previous: StoryDraft,
+    /// What the Operator wants changed, in their words.
+    pub feedback: String,
 }
 
 /// A Story as the writer returned it.
@@ -74,6 +88,10 @@ pub struct StoryDraft {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneDraft {
+    /// The Story Template beat the Scene plays, by its name in the brief.
+    pub beat: Option<String>,
+    /// A few words naming the Scene, e.g. `Jembatan kosong`.
+    pub title: String,
     /// What the Scene shows, as guidance for its still.
     pub visual_description: String,
     pub lines: Vec<LineDraft>,
@@ -84,6 +102,35 @@ pub struct LineDraft {
     /// `None` for the Narrator, else the Character's name.
     pub character: Option<String>,
     pub text: String,
+}
+
+/// A finished Story to check before the Story Gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoryCheckBrief {
+    /// ISO 639-1 code of the Story's language.
+    pub language: String,
+    pub story: StoryDraft,
+    /// The Niche's avoid-list, on top of the fixed Content Rules.
+    pub avoid: Vec<String>,
+    /// Trend Evidence that may back factual claims (none for a manual Idea).
+    pub evidence: Vec<String>,
+}
+
+/// What the check found.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StoryCheck {
+    /// Each breach of a Content Rule, described for the Operator. Empty when
+    /// the Story obeys them all.
+    pub rule_violations: Vec<String>,
+    /// Statements the Story presents as real-world fact.
+    pub factual_claims: Vec<FactualClaim>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FactualClaim {
+    pub claim: String,
+    /// Whether the Trend Evidence backs it.
+    pub supported: bool,
 }
 
 /// A voiced Story that missed its target duration, and how many words it

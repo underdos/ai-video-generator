@@ -78,8 +78,16 @@ pub async fn short_niche(studio: &Studio) -> NicheId {
 /// Runs the Production `id` until it waits at the Storyboard Gate,
 /// passing the gates before it.
 pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
-    let _ = id;
-    studio.work_until_idle().await.expect("work runs");
+    loop {
+        studio.work_until_idle().await.expect("work runs");
+        let production = studio.production(id).await.unwrap().expect("exists");
+        match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Story) => {
+                studio.approve_story(id).await.expect("approved");
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Runs the Production `id` as far as it goes, approving every Review Gate
@@ -89,6 +97,9 @@ pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
         studio.work_until_idle().await.expect("work runs");
         let production = studio.production(id).await.unwrap().expect("exists");
         match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Story) => {
+                studio.approve_story(id).await.expect("approved");
+            }
             (ProductionStatus::Waiting, Step::Storyboard) => {
                 studio.approve_storyboard(id).await.expect("approved");
             }

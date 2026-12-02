@@ -212,6 +212,8 @@ async fn fits_so_far(ctx: &StepContext<'_>) -> Result<i32, sqlx::Error> {
 /// A saved Scene and its Lines, with their ids.
 struct SavedScene {
     id: i64,
+    beat: Option<String>,
+    title: String,
     visual_description: String,
     lines: Vec<SavedLine>,
 }
@@ -225,8 +227,8 @@ struct SavedLine {
 
 async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT s.id AS scene_id, s.visual_description, l.id AS line_id, l.character, l.text, \
-         l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
+        "SELECT s.id AS scene_id, s.beat, s.title, s.visual_description, l.id AS line_id, \
+         l.character, l.text, l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
          WHERE s.production_id = $1 ORDER BY s.position, l.position",
     )
     .bind(ctx.production.id.get())
@@ -238,6 +240,8 @@ async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Err
         if scenes.last().is_none_or(|scene| scene.id != scene_id) {
             scenes.push(SavedScene {
                 id: scene_id,
+                beat: row.try_get("beat")?,
+                title: row.try_get("title")?,
                 visual_description: row.try_get("visual_description")?,
                 lines: Vec::new(),
             });
@@ -273,6 +277,8 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
         scenes: saved
             .iter()
             .map(|scene| SceneDraft {
+                beat: scene.beat.clone(),
+                title: scene.title.clone(),
                 visual_description: scene.visual_description.clone(),
                 lines: scene
                     .lines
@@ -370,11 +376,13 @@ async fn apply(
             .collect();
         let Some(scene) = saved.get(position as usize) else {
             let scene_id: i64 = sqlx::query_scalar(
-                "INSERT INTO scenes (production_id, position, visual_description) \
-                 VALUES ($1, $2, $3) RETURNING id",
+                "INSERT INTO scenes (production_id, position, beat, title, visual_description) \
+                 VALUES ($1, $2, $3, $4, $5) RETURNING id",
             )
             .bind(ctx.production.id.get())
             .bind(position)
+            .bind(&draft.beat)
+            .bind(&draft.title)
             .bind(&draft.visual_description)
             .fetch_one(&mut *tx)
             .await?;
@@ -384,12 +392,19 @@ async fn apply(
             }
             continue;
         };
-        if scene.visual_description != draft.visual_description {
-            sqlx::query("UPDATE scenes SET visual_description = $2 WHERE id = $1")
-                .bind(scene.id)
-                .bind(&draft.visual_description)
-                .execute(&mut *tx)
-                .await?;
+        let same_scene = scene.visual_description == draft.visual_description
+            && scene.title == draft.title
+            && scene.beat == draft.beat;
+        if !same_scene {
+            sqlx::query(
+                "UPDATE scenes SET visual_description = $2, title = $3, beat = $4 WHERE id = $1",
+            )
+            .bind(scene.id)
+            .bind(&draft.visual_description)
+            .bind(&draft.title)
+            .bind(&draft.beat)
+            .execute(&mut *tx)
+            .await?;
         }
         for (line_position, line) in (0i32..).zip(&lines) {
             let text = line.text.trim();

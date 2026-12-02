@@ -20,8 +20,8 @@ use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::writer::{
-    FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief, StoryDraft,
-    Writer,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
+    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError};
 
@@ -106,10 +106,17 @@ impl Script {
 }
 
 /// Stands in for Claude: writes a placeholder Story that fills the Word
-/// Budget, and a Publish Kit from it.
+/// Budget and plays every Story Template beat, checks it, and writes a
+/// Publish Kit from it.
+///
+/// A revision keeps the Story's shape and works the feedback into every
+/// visual description, so a test can tell the revised Story apart. The
+/// check reports each avoid-list topic the Story mentions as a Content Rule
+/// violation, and the factual claims set with [`StandInWriter::claim`].
 #[derive(Debug, Clone, Default)]
 pub struct StandInWriter {
     script: Script,
+    claims: Arc<Mutex<Vec<FactualClaim>>>,
 }
 
 impl StandInWriter {
@@ -119,6 +126,14 @@ impl StandInWriter {
 
     pub fn script(&self) -> &Script {
         &self.script
+    }
+
+    /// From now on, every Story check finds `claims`.
+    pub fn claim(&self, claims: Vec<FactualClaim>) {
+        *self
+            .claims
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = claims;
     }
 }
 
@@ -143,6 +158,30 @@ impl Writer for StandInWriter {
         Box::pin(std::future::ready(result))
     }
 
+    fn check_story<'a>(
+        &'a self,
+        brief: &'a StoryCheckBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>> {
+        let claims = self
+            .claims
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let result = self.script.bill(Provider::Anthropic, || {
+            let text = story_text(&brief.story).to_lowercase();
+            StoryCheck {
+                rule_violations: brief
+                    .avoid
+                    .iter()
+                    .filter(|topic| text.contains(&topic.to_lowercase()))
+                    .map(|topic| format!("Menyebut topik avoid-list: {topic}"))
+                    .collect(),
+                factual_claims: claims,
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+
     fn write_publish_kit<'a>(
         &'a self,
         brief: &'a PublishKitBrief,
@@ -156,38 +195,75 @@ impl Writer for StandInWriter {
     }
 }
 
+/// Every visual description and Line of `story`, one per line.
+fn story_text(story: &StoryDraft) -> String {
+    let mut text = story.title.clone();
+    for scene in &story.scenes {
+        text.push('\n');
+        text.push_str(&scene.visual_description);
+        for line in &scene.lines {
+            text.push('\n');
+            text.push_str(&line.text);
+        }
+    }
+    text
+}
+
 /// Seconds of video per stand-in Scene.
 const SECONDS_PER_SCENE: u32 = 8;
 
 fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
-    let scene_count = (brief.duration_seconds / SECONDS_PER_SCENE).clamp(2, 12);
+    // At least one Scene per beat, so every beat is played.
+    let fewest = u32::try_from(brief.beats.len()).unwrap_or(0).max(2);
+    let scene_count = (brief.duration_seconds / SECONDS_PER_SCENE).clamp(fewest.min(12), 12);
     let lines_per_scene = if brief.duration_seconds >= 30 { 2 } else { 1 };
     let line_count = scene_count * lines_per_scene;
     let mut next_word = vocabulary(&brief.language).iter().cycle();
     let budget = brief.word_budget.max(line_count);
+    let feedback = brief
+        .revision
+        .as_ref()
+        .map(|revision| format!(" · {}", revision.feedback.trim()))
+        .unwrap_or_default();
+    let beats = &brief.beats;
     let scenes = (0..scene_count)
-        .map(|scene| SceneDraft {
-            visual_description: format!("Scene {}: {}", scene + 1, brief.idea),
-            lines: (0..lines_per_scene)
-                .map(|line| {
-                    let index = scene * lines_per_scene + line;
-                    // Spread the budget evenly; earlier Lines take the remainder.
-                    let words = budget / line_count + u32::from(index < budget % line_count);
-                    let text = (0..words)
-                        .filter_map(|_| next_word.next())
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    LineDraft {
-                        character: None,
-                        text,
-                    }
-                })
-                .collect(),
+        .map(|scene| {
+            // Spread the beats over the Scenes in order.
+            let beat = (!beats.is_empty()).then(|| {
+                beats[scene as usize * beats.len() / scene_count as usize]
+                    .name
+                    .clone()
+            });
+            SceneDraft {
+                title: format!("Scene {}", scene + 1),
+                beat,
+                visual_description: format!("Scene {}: {}{feedback}", scene + 1, brief.idea),
+                lines: (0..lines_per_scene)
+                    .map(|line| {
+                        let index = scene * lines_per_scene + line;
+                        // Spread the budget evenly; earlier Lines take the remainder.
+                        let words = budget / line_count + u32::from(index < budget % line_count);
+                        let text = (0..words)
+                            .filter_map(|_| next_word.next())
+                            .copied()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        LineDraft {
+                            character: None,
+                            text,
+                        }
+                    })
+                    .collect(),
+            }
         })
         .collect();
+    let title: String = brief.idea.chars().take(80).collect();
     StoryDraft {
-        title: brief.idea.chars().take(80).collect(),
+        title: if brief.revision.is_some() {
+            format!("{title} (revisi)")
+        } else {
+            title
+        },
         mood: "misterius".into(),
         scenes,
     }
@@ -479,6 +555,13 @@ impl Writer for Unavailable {
         &'a self,
         _brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn check_story<'a>(
+        &'a self,
+        _brief: &'a StoryCheckBrief,
+    ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>> {
         unavailable("writer")
     }
 

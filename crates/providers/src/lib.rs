@@ -11,6 +11,7 @@
 //! prices it. The pipeline records that cost in the spending ledger, so
 //! prices live in the adapters, not in the pipeline.
 
+pub mod claude;
 pub mod image;
 pub mod keys;
 pub mod music;

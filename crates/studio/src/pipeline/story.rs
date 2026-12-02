@@ -1,42 +1,64 @@
 //! Step 2, story writing: the writer turns the Idea into a Story of Scenes
-//! and Lines, sized by the Word Budget, ending at the Story Gate.
+//! and Lines, sized by the Word Budget and following the Story Template;
+//! the Story is re-checked against the Content Rules; then it waits at the
+//! Story Gate. A revision the Operator asks for there re-runs this step.
 
-use providers::writer::{BeatBrief, StoryBrief, StoryDraft};
-use providers::{Capability, ProviderError};
+use providers::writer::{BeatBrief, StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision};
+use providers::{Billed, Capability, ProviderError};
+use sqlx::Row;
 
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome};
+use crate::story_gate::{self, claims_to_json};
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
-    if !has_story(ctx).await? {
-        let settings = &ctx.production.niche.settings;
-        let brief = StoryBrief {
-            idea: ctx.production.idea.clone(),
-            content_direction: settings.content_direction.clone(),
-            language: settings.language.code().to_owned(),
-            duration_seconds: ctx.production.format.duration_seconds,
-            word_budget: ctx.production.format.word_budget(settings.language),
-            beats: settings
-                .story_template
-                .iter()
-                .map(|beat| BeatBrief {
-                    name: beat.name.clone(),
-                    description: beat.description.clone(),
-                    optional: beat.optional,
-                })
-                .collect(),
-            avoid: settings.avoid_list.clone(),
-        };
-        let billed = ctx.providers().writer.write_story(&brief).await?;
-        check(&billed.value)?;
+    if has_story(ctx).await? {
+        // Every pending revision; a new one may arrive while one is written.
+        while let Some((number, feedback)) = pending_revision(ctx).await? {
+            revise(ctx, number, feedback).await?;
+        }
+    } else {
+        let billed = ctx
+            .providers()
+            .writer
+            .write_story(&brief(ctx, None))
+            .await?;
+        usable(&billed.value)?;
         save(ctx, &billed).await?;
     }
-    let (scenes, words) = summary(ctx).await?;
-    gates::review(ctx, Gate::Story, format!("{scenes} Scene · {words} kata")).await
+    if !is_checked(ctx).await? {
+        check(ctx).await?;
+    }
+    let mut conn = ctx.pool().acquire().await?;
+    let detail =
+        story_gate::summary_detail(story_gate::summary(&mut conn, ctx.production.id).await?);
+    gates::review(ctx, Gate::Story, detail).await
+}
+
+fn brief(ctx: &StepContext<'_>, revision: Option<StoryRevision>) -> StoryBrief {
+    let settings = &ctx.production.niche.settings;
+    StoryBrief {
+        idea: ctx.production.idea.clone(),
+        content_direction: settings.content_direction.clone(),
+        language: settings.language.code().to_owned(),
+        duration_seconds: ctx.production.format.duration_seconds,
+        word_budget: ctx.production.format.word_budget(settings.language),
+        beats: settings
+            .story_template
+            .iter()
+            .map(|beat| BeatBrief {
+                name: beat.name.clone(),
+                description: beat.description.clone(),
+                optional: beat.optional,
+            })
+            .collect(),
+        avoid: settings.avoid_list.clone(),
+        revision,
+    }
 }
 
 /// A Story the pipeline can produce: at least one Scene, each with Lines.
-fn check(story: &StoryDraft) -> Result<(), ProviderError> {
+fn usable(story: &StoryDraft) -> Result<(), ProviderError> {
     let empty = story.scenes.is_empty()
         || story
             .scenes
@@ -57,50 +79,30 @@ async fn has_story(ctx: &StepContext<'_>) -> Result<bool, sqlx::Error> {
         .await
 }
 
-async fn save(
-    ctx: &StepContext<'_>,
-    billed: &providers::Billed<StoryDraft>,
-) -> Result<(), StepError> {
+async fn is_checked(ctx: &StepContext<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM stories WHERE production_id = $1 \
+         AND checked_at IS NOT NULL)",
+    )
+    .bind(ctx.production.id.get())
+    .fetch_one(ctx.pool())
+    .await
+}
+
+async fn save(ctx: &StepContext<'_>, billed: &Billed<StoryDraft>) -> Result<(), StepError> {
     let story = &billed.value;
-    let production = ctx.production.id.get();
-    let now = ctx.now();
     let mut tx = ctx.begin().await?;
     sqlx::query(
         "INSERT INTO stories (production_id, title, mood, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $4)",
     )
-    .bind(production)
-    .bind(&story.title)
-    .bind(&story.mood)
-    .bind(now)
+    .bind(ctx.production.id.get())
+    .bind(story.title.trim())
+    .bind(story.mood.trim())
+    .bind(ctx.now())
     .execute(&mut *tx)
     .await?;
-    for (position, scene) in (0i32..).zip(&story.scenes) {
-        let scene_id: i64 = sqlx::query_scalar(
-            "INSERT INTO scenes (production_id, position, visual_description) \
-             VALUES ($1, $2, $3) RETURNING id",
-        )
-        .bind(production)
-        .bind(position)
-        .bind(&scene.visual_description)
-        .fetch_one(&mut *tx)
-        .await?;
-        let lines = scene
-            .lines
-            .iter()
-            .filter(|line| !line.text.trim().is_empty());
-        for (position, line) in (0i32..).zip(lines) {
-            sqlx::query(
-                "INSERT INTO lines (scene_id, position, character, text) VALUES ($1, $2, $3, $4)",
-            )
-            .bind(scene_id)
-            .bind(position)
-            .bind(&line.character)
-            .bind(line.text.trim())
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
+    story_gate::replace_scenes(&mut tx, ctx.production.id, story).await?;
     ctx.charge(&mut tx, Capability::Writing, billed, "Story")
         .await?;
     tx.commit().await?;
@@ -113,22 +115,121 @@ async fn save(
     Ok(())
 }
 
-/// Scene count and word count of the saved Story.
-async fn summary(ctx: &StepContext<'_>) -> Result<(i64, usize), sqlx::Error> {
-    let texts: Vec<String> = sqlx::query_scalar(
-        "SELECT l.text FROM lines l JOIN scenes s ON s.id = l.scene_id \
-         WHERE s.production_id = $1",
+async fn pending_revision(ctx: &StepContext<'_>) -> Result<Option<(i32, String)>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT number, feedback FROM story_revisions \
+         WHERE production_id = $1 AND state = 'pending'",
     )
     .bind(ctx.production.id.get())
-    .fetch_all(ctx.pool())
+    .fetch_optional(ctx.pool())
     .await?;
-    let scenes: i64 = sqlx::query_scalar("SELECT count(*) FROM scenes WHERE production_id = $1")
-        .bind(ctx.production.id.get())
-        .fetch_one(ctx.pool())
+    row.map(|row| Ok((row.try_get("number")?, row.try_get("feedback")?)))
+        .transpose()
+}
+
+/// Revises the Story with the Operator's feedback. The revised Story
+/// replaces the old one unless the Operator cancelled the revision
+/// meanwhile; the call is charged either way.
+async fn revise(ctx: &StepContext<'_>, number: i32, feedback: String) -> Result<(), StepError> {
+    let mut conn = ctx.pool().acquire().await?;
+    let previous = story_gate::load_draft(&mut conn, ctx.production.id)
+        .await?
+        .ok_or_else(|| crate::Error::Internal("a revision without a Story".into()))?;
+    drop(conn);
+    let revision = StoryRevision { previous, feedback };
+    let billed = ctx
+        .providers()
+        .writer
+        .write_story(&brief(ctx, Some(revision)))
         .await?;
-    let words = texts
-        .iter()
-        .map(|text| text.split_whitespace().count())
-        .sum();
-    Ok((scenes, words))
+    usable(&billed.value)?;
+
+    let id = ctx.production.id;
+    let now = ctx.now();
+    let mut tx = ctx.begin().await?;
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM story_revisions WHERE production_id = $1 AND number = $2 FOR UPDATE",
+    )
+    .bind(id.get())
+    .bind(number)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let used = state.as_deref() == Some("pending");
+    if used {
+        let story = &billed.value;
+        story_gate::replace_scenes(&mut tx, id, story).await?;
+        sqlx::query(
+            "UPDATE stories SET title = $2, mood = $3, updated_at = $4, checked_at = NULL, \
+             rule_violations = NULL, factual_claims = NULL, edited_after_check = false \
+             WHERE production_id = $1",
+        )
+        .bind(id.get())
+        .bind(story.title.trim())
+        .bind(story.mood.trim())
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE story_revisions SET state = 'done', finished_at = $3 \
+             WHERE production_id = $1 AND number = $2",
+        )
+        .bind(id.get())
+        .bind(number)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    }
+    ctx.charge(
+        &mut tx,
+        Capability::Writing,
+        &billed,
+        format!("Revisi Story #{number}"),
+    )
+    .await?;
+    tx.commit().await?;
+    if used {
+        ctx.log(format!("Story direvisi (revisi #{number})"))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Re-checks the Story against the Content Rules and lists its factual
+/// claims; records the result with its cost.
+async fn check(ctx: &StepContext<'_>) -> Result<(), StepError> {
+    let mut conn = ctx.pool().acquire().await?;
+    let story = story_gate::load_draft(&mut conn, ctx.production.id)
+        .await?
+        .ok_or_else(|| crate::Error::Internal("no Story to check".into()))?;
+    drop(conn);
+    let settings = &ctx.production.niche.settings;
+    let brief = StoryCheckBrief {
+        language: settings.language.code().to_owned(),
+        story,
+        avoid: settings.avoid_list.clone(),
+        // Manual Ideas carry no Trend Evidence; research adds it.
+        evidence: Vec::new(),
+    };
+    let billed = ctx.providers().writer.check_story(&brief).await?;
+    let found = &billed.value;
+    let mut tx = ctx.begin().await?;
+    sqlx::query(
+        "UPDATE stories SET rule_violations = $2, factual_claims = $3, checked_at = $4, \
+         edited_after_check = false WHERE production_id = $1",
+    )
+    .bind(ctx.production.id.get())
+    .bind(&found.rule_violations)
+    .bind(claims_to_json(&found.factual_claims))
+    .bind(ctx.now())
+    .execute(&mut *tx)
+    .await?;
+    ctx.charge(&mut tx, Capability::Writing, &billed, "Pemeriksaan Story")
+        .await?;
+    tx.commit().await?;
+    let message = match found.rule_violations.len() {
+        0 => "Story diperiksa: tidak ada pelanggaran Content Rules".to_owned(),
+        n => format!("Story diperiksa: {n} pelanggaran Content Rules"),
+    };
+    ctx.log(message).await?;
+    Ok(())
 }

@@ -118,8 +118,9 @@ async fn every_provider_call_is_charged_to_the_production() {
             .map(|entry| entry.charge.cost)
             .collect::<Vec<_>>()
     };
-    // Story and Publish Kit; one voice per Line; one still per Scene; one music bed.
-    assert_eq!(charged(Capability::Writing), vec![Cost::from_cents(2); 2]);
+    // Story, its check, and Publish Kit; one voice per Line; one still per
+    // Scene; one music bed.
+    assert_eq!(charged(Capability::Writing), vec![Cost::from_cents(2); 3]);
     let lines = priced.speech.script().calls() as usize;
     let scenes = priced.images.script().calls() as usize;
     assert!(lines >= 2 && scenes >= 2, "{lines} Lines, {scenes} Scenes");
@@ -252,7 +253,7 @@ async fn a_transient_provider_failure_is_retried_after_a_backoff_without_paying_
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let waiting = studio.production(id).await.unwrap().unwrap();
     assert_eq!(waiting.status, ProductionStatus::Running);
@@ -285,7 +286,7 @@ async fn a_fatal_provider_failure_fails_the_production_at_its_step() {
     let niche = short_niche(studio).await;
 
     let id = studio.start_production(manual(niche, false)).await.unwrap();
-    studio.work_until_idle().await.unwrap();
+    common::work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Failed);

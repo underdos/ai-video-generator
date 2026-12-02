@@ -647,7 +647,7 @@ impl Studio {
     }
 }
 
-async fn set_step_state(
+pub(crate) async fn set_step_state(
     tx: &mut PgConnection,
     production: ProductionId,
     step: Step,

@@ -1,7 +1,7 @@
 //! Review Gates: where a step pauses for the Operator.
 //!
-//! [`review`] ends a step at its gate: the Storyboard Gate waits for the
-//! Operator; the gates whose tickets have not landed yet still pass on
+//! [`review`] ends a step at its gate: the Story and Storyboard Gates wait for
+//! the Operator; the gates whose tickets have not landed yet still pass on
 //! their own. Autopilot (Slice 2) makes a gate pass on its own per Niche.
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
 //! next one is queued, in the caller's transaction.
@@ -42,7 +42,7 @@ impl Gate {
 
     /// Whether the gate waits for the Operator.
     fn waits(self) -> bool {
-        matches!(self, Gate::Storyboard)
+        matches!(self, Gate::Story | Gate::Storyboard)
     }
 }
 

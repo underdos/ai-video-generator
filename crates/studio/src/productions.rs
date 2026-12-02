@@ -76,6 +76,8 @@ pub enum ProductionStatus {
     Waiting,
     Done,
     Failed,
+    /// The Operator rejected it at a Review Gate; it ended there.
+    Rejected,
 }
 
 impl ProductionStatus {
@@ -86,6 +88,7 @@ impl ProductionStatus {
             ProductionStatus::Waiting => "waiting",
             ProductionStatus::Done => "done",
             ProductionStatus::Failed => "failed",
+            ProductionStatus::Rejected => "rejected",
         }
     }
 
@@ -96,6 +99,7 @@ impl ProductionStatus {
             ProductionStatus::Waiting,
             ProductionStatus::Done,
             ProductionStatus::Failed,
+            ProductionStatus::Rejected,
         ]
         .into_iter()
         .find(|status| status.code() == code)

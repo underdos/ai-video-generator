@@ -10,6 +10,7 @@ use crate::productions::{
     PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
     storyboard_path,
 };
+use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
 /// pipeline steps and their status (with voicing progress, `Line 3 dari
@@ -99,7 +100,7 @@ fn status_tone(status: &str) -> BadgeTone {
         "running" => BadgeTone::Info,
         "waiting" => BadgeTone::Warning,
         "done" => BadgeTone::Success,
-        "failed" => BadgeTone::Danger,
+        "failed" | "rejected" => BadgeTone::Danger,
         _ => BadgeTone::Neutral,
     }
 }
@@ -126,8 +127,31 @@ fn Detail(production: ProductionView) -> impl IntoView {
         Some(voicing) if voicing_now => voicing.percent() as usize,
         _ => done * 100 / production.steps.len().max(1),
     };
+    // The Story Gate is open while the Story waits there or is being revised.
+    let story_gate = (production.current_step == "story")
+        .then_some(current.as_ref())
+        .flatten()
+        .and_then(|step| {
+            let revising = step.detail.as_deref().is_some_and(|d| d.starts_with("Revisi"));
+            match step.state.as_str() {
+                "waiting" => Some("Buka Story Gate"),
+                "running" if revising => Some("Lihat revisi Story"),
+                _ => None,
+            }
+        })
+        .map(|label| {
+            view! {
+                <A
+                    href=story_gate_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+                >
+                    {label}
+                </A>
+            }
+        });
     let now_title = match production.status.as_str() {
         "done" => "Final Video siap".to_owned(),
+        "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
         "failed" => format!(
             "Gagal · {}",
             current
@@ -263,6 +287,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                                     ></div>
                                 </div>
                             </div>
+                            {story_gate}
                             {storyboard_link}
                         </section>
                         <section

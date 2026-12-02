@@ -193,8 +193,8 @@ async fn a_story_voiced_too_long_is_trimmed_and_only_its_changed_lines_are_voice
             .count()
     };
     assert_eq!(count(Capability::Speech), spoken.len());
-    // Story, the fit, and the Publish Kit.
-    assert_eq!(count(Capability::Writing), 3);
+    // Story, its check, the fit, and the Publish Kit.
+    assert_eq!(count(Capability::Writing), 4);
 
     let production = studio.production(id).await.unwrap().unwrap();
     let probe = Compositor::default()
@@ -244,16 +244,20 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
         .await
         .unwrap();
 
-    studio.work_until_idle().await.unwrap();
+    // Through the Story Gate; the second Line's voice then fails once.
+    work_through_gates(studio, id).await;
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.step, Step::Voices);
     let voices = &production.steps[2];
     assert_eq!(voices.step, Step::Voices);
     assert_eq!(voices.state, StepState::Running);
-    assert_eq!(voices.detail.as_deref(), Some("Line 1 dari 2"));
     let partly = voicing(studio, id).await;
-    assert_eq!((partly.voiced_lines, partly.lines), (1, 2));
+    let lines = partly.lines;
+    assert!(lines >= 2, "{partly:?}");
+    assert_eq!(partly.voiced_lines, 1);
+    let progress = format!("Line 1 dari {lines}");
+    assert_eq!(voices.detail.as_deref(), Some(progress.as_str()));
     assert_eq!(partly.duration_ms, None, "not every Line is voiced yet");
 
     harness.clock.advance(time::Duration::minutes(1));
@@ -262,10 +266,10 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
     let voicing = voicing(studio, id).await;
-    assert_eq!(voicing.voiced_lines, 2);
+    assert_eq!(voicing.voiced_lines, lines);
     let total = voicing.duration_ms.expect("the final duration");
     assert_within_tolerance(total, 15_000);
     let seconds = (total + 500) / 1000;
-    let detail = format!("2 Line · 0:{seconds:02}");
+    let detail = format!("{lines} Line · 0:{seconds:02}");
     assert_eq!(production.steps[2].detail.as_deref(), Some(detail.as_str()));
 }

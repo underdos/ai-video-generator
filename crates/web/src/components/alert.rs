@@ -20,6 +20,10 @@ pub fn Alert(
     /// Replaces the tone's default icon (e.g. a key on the master key note).
     #[prop(optional)]
     icon: Option<IconName>,
+    /// An action on the right (pen.dev `Action`), e.g. a *Batalkan* button.
+    /// It takes the tone's colour.
+    #[prop(optional)]
+    children: Option<Children>,
 ) -> impl IntoView {
     let custom_icon = icon;
     let (tone_class, icon, icon_class) = match tone {
@@ -66,6 +70,14 @@ pub fn Alert(
                     {description}
                 </p>
             </div>
+            {children
+                .map(|action| {
+                    view! {
+                        <div class=format!(
+                            "flex items-center gap-[var(--space-2)] text-[length:var(--text-sm)] font-medium {icon_class}",
+                        )>{action()}</div>
+                    }
+                })}
         </div>
     }
 }

@@ -15,7 +15,9 @@ pub enum IconName {
     CircleCheck,
     CircleDashed,
     CircleDot,
+    CircleMinus,
     Clapperboard,
+    Film,
     Ellipsis,
     FolderOpen,
     GripVertical,
@@ -29,6 +31,7 @@ pub enum IconName {
     LoaderCircle,
     Lock,
     Megaphone,
+    Mic,
     Monitor,
     OctagonAlert,
     Pause,
@@ -40,9 +43,11 @@ pub enum IconName {
     ShieldCheck,
     Smartphone,
     Sparkles,
+    Text,
     Timer,
     TrendingUp,
     Wallet,
+    WandSparkles,
     X,
     Zap,
     Youtube,
@@ -186,6 +191,45 @@ pub fn Icon(
         IconName::CircleDot => view! {
             <circle cx="12" cy="12" r="10" />
             <circle cx="12" cy="12" r="1" />
+        }
+        .into_any(),
+        IconName::CircleMinus => view! {
+            <circle cx="12" cy="12" r="10" />
+            <path d="M8 12h8" />
+        }
+        .into_any(),
+        IconName::Film => view! {
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M7 3v18" />
+            <path d="M3 7.5h4" />
+            <path d="M3 12h18" />
+            <path d="M3 16.5h4" />
+            <path d="M17 3v18" />
+            <path d="M17 7.5h4" />
+            <path d="M17 16.5h4" />
+        }
+        .into_any(),
+        IconName::Mic => view! {
+            <path d="M12 19v3" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <rect x="9" y="2" width="6" height="13" rx="3" />
+        }
+        .into_any(),
+        IconName::Text => view! {
+            <path d="M15 18H3" />
+            <path d="M17 6H3" />
+            <path d="M21 12H3" />
+        }
+        .into_any(),
+        IconName::WandSparkles => view! {
+            <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+            <path d="m14 7 3 3" />
+            <path d="M5 6v4" />
+            <path d="M19 14v4" />
+            <path d="M10 2v2" />
+            <path d="M7 8H3" />
+            <path d="M21 16h-4" />
+            <path d="M11 3H9" />
         }
         .into_any(),
         IconName::GripVertical => view! {

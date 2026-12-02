@@ -57,6 +57,11 @@ async fn at_gate() -> AtGate {
         .await
         .unwrap();
     studio.work_until_idle().await.unwrap();
+    studio
+        .approve_story(id)
+        .await
+        .expect("the Story Gate waits");
+    studio.work_until_idle().await.unwrap();
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(
         (production.status, production.step),
