@@ -74,6 +74,7 @@ pub use story_gate::{
 };
 pub use storyboard_gate::{SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind};
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
+pub use worker::JOB_LEASE;
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
 use providers::voices::{HttpVoiceCatalog, VoiceCatalog};

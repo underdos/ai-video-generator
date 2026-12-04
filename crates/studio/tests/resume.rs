@@ -1,0 +1,183 @@
+//! Seam 1: a Production survives a worker crash and failing providers.
+//! Transient failures are retried with backoff up to a configurable limit,
+//! a step that keeps failing fails the Production, the Operator can retry
+//! it from that step, and a worker killed mid-Production resumes from where
+//! it stopped. Finished work is never regenerated or charged again (US 73,
+//! 92, 93).
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use common::{short_niche, studio_with};
+use providers::image::{ImageGenerator, ImageRequest};
+use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
+use providers::{Billed, BoxFuture, Cost, Media, ProviderError, Providers};
+use studio::{Capability, ProductionId, ProductionStatus, StartProduction, Step, Studio};
+use tokio::sync::Notify;
+
+const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
+
+fn manual(niche: studio::NicheId) -> StartProduction {
+    StartProduction {
+        niche,
+        idea: IDEA.into(),
+        format: None,
+        video_budget: None,
+        dry_run: false,
+    }
+}
+
+/// Stand-ins that each report a cost, so double charges show in the ledger.
+struct Priced {
+    writer: StandInWriter,
+    speech: StandInSpeech,
+    images: StandInImages,
+    music: StandInMusic,
+}
+
+impl Priced {
+    fn new() -> Self {
+        let priced = Self {
+            writer: StandInWriter::new(),
+            speech: StandInSpeech::new(),
+            images: StandInImages::new(),
+            music: StandInMusic::new(),
+        };
+        priced.writer.script().charge(Cost::from_cents(2));
+        priced.speech.script().charge(Cost::from_cents(1));
+        priced.images.script().charge(Cost::from_cents(3));
+        priced.music.script().charge(Cost::from_cents(5));
+        priced
+    }
+
+    fn providers(&self) -> Providers {
+        Providers {
+            writer: Arc::new(self.writer.clone()),
+            speech: Arc::new(self.speech.clone()),
+            images: Arc::new(self.images.clone()),
+            music: Arc::new(self.music.clone()),
+            trends: Vec::new(),
+        }
+    }
+}
+
+/// An image provider that never answers its `hang_on`-th call (from 1), as
+/// if the worker died while waiting for it, and tells the test it got
+/// there. Every other call goes to the stand-in.
+#[derive(Clone)]
+struct HangingImages {
+    inner: StandInImages,
+    hang_on: u32,
+    calls: Arc<AtomicU32>,
+    reached: Arc<Notify>,
+}
+
+impl HangingImages {
+    fn new(inner: StandInImages, hang_on: u32) -> Self {
+        Self {
+            inner,
+            hang_on,
+            calls: Arc::default(),
+            reached: Arc::default(),
+        }
+    }
+}
+
+impl ImageGenerator for HangingImages {
+    fn generate<'a>(
+        &'a self,
+        request: &'a ImageRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) + 1 == self.hang_on {
+            self.reached.notify_one();
+            return Box::pin(std::future::pending());
+        }
+        self.inner.generate(request)
+    }
+
+    fn quote(&self, request: &ImageRequest) -> Cost {
+        self.inner.quote(request)
+    }
+}
+
+/// How many ledger entries of `capability` the Production has.
+async fn charges(studio: &Studio, id: ProductionId, capability: Capability) -> usize {
+    studio
+        .production_spending(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.charge.capability == capability)
+        .count()
+}
+
+#[tokio::test]
+async fn a_worker_killed_mid_production_resumes_without_regenerating_or_recharging_finished_work()
+{
+    let priced = Priced::new();
+    // The worker dies while the second Scene's still is being made: the
+    // Story and voices are finished, and so is the first still.
+    let hanging = HangingImages::new(priced.images.clone(), 2);
+    let harness = studio_with(Providers {
+        images: Arc::new(hanging.clone()),
+        ..priced.providers()
+    })
+    .await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let id = studio.start_production(manual(niche)).await.unwrap();
+
+    let worker = {
+        let studio = studio.clone();
+        tokio::spawn(async move { common::work_through_gates(&studio, id).await })
+    };
+    hanging.reached.notified().await;
+    worker.abort();
+    assert!(worker.await.unwrap_err().is_cancelled());
+
+    let crashed = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(crashed.status, ProductionStatus::Running);
+    assert_eq!(crashed.step, Step::Storyboard);
+    assert_eq!(charges(studio, id, Capability::Image).await, 1);
+    let spent_before_restart = crashed.spent;
+
+    // A restarted worker: same database, clock, and files; fresh process.
+    let restarted = studio.clone().with_providers(priced.providers());
+    restarted.work_until_idle().await.unwrap();
+    let still_leased = restarted.production(id).await.unwrap().unwrap();
+    assert_eq!(still_leased.spent, spent_before_restart);
+    assert_eq!(still_leased.step, Step::Storyboard);
+
+    // Once the dead worker's lease runs out, the step is picked up again.
+    harness
+        .clock
+        .advance(time::Duration::try_from(studio::JOB_LEASE).unwrap() + time::Duration::MINUTE);
+    common::work_through_gates(&restarted, id).await;
+
+    let production = restarted.production(id).await.unwrap().unwrap();
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    let lines = restarted
+        .production_voicing(id)
+        .await
+        .unwrap()
+        .expect("voiced")
+        .lines;
+    let scenes = restarted
+        .storyboard(id)
+        .await
+        .unwrap()
+        .expect("drawn")
+        .scenes
+        .len();
+    // Story, its check, and the Publish Kit were each written once.
+    assert_eq!(priced.writer.script().calls(), 3);
+    assert_eq!(charges(&restarted, id, Capability::Writing).await, 3);
+    // Every Line was voiced once, every Scene drawn once.
+    assert_eq!(priced.speech.script().calls(), lines);
+    assert_eq!(charges(&restarted, id, Capability::Speech).await, lines as usize);
+    assert_eq!(priced.images.script().calls() as usize, scenes);
+    assert_eq!(charges(&restarted, id, Capability::Image).await, scenes);
+    assert_eq!(charges(&restarted, id, Capability::Music).await, 1);
+}
