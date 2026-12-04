@@ -575,3 +575,24 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `CHARACTER_REFERENCE_ROUTE` = `/media/characters/{id}/reference`: GET serves, POST (field `file`) uploads and 303s back
   with `?character=<id>&upload=<UploadOutcome code>`. axum `multipart` feature enabled in `app`. Component
   `CharacterCard` (g4HP7C). Icons `Upload`, `UserPlus`.
+
+## Multi-voice dialogue (from #23)
+
+- Lines still name their speaker by text (`lines.character`, `None` = Narrator); NOT linked by id, so #22's usage count
+  stays name-based. A name matching a Niche Recurring Character (trimmed, case-insensitive) IS that Character.
+- Migration `0022_production_characters.sql`: new Characters of a Production (`name` unique per Production
+  case-insensitively, `voice_id/voice_name`). Recurring Characters are not stored there: their Niche voice is read live.
+- `studio/src/cast.rs`: `cast(conn, production, niche) -> Vec<CastMember{role: CastRole::{Narrator, Recurring(id), New},
+  name, voice: Option<CharacterVoice>}>` (Recurring, New, then Narrator; only speakers with Lines); `voice_for(cast,
+  speaker)`; `cast_new_characters(studio, production, niche, dry_run)` gives unvoiced new Characters distinct voices
+  (Operator's ElevenLabs voices for the language via `narrator_voices`, else `studio::CHARACTER_VOICES`; Dry Runs always
+  the built-in list), skipping the Narrator's (or `ElevenLabsSpeech::DEFAULT_VOICE`), the Niche's Recurring and other
+  new Characters' voices. Called after the Story step writes/revises and before each voicing pass.
+  **#24**: Character References per Cast member start from `cast()`.
+- `StoryBrief.characters: Vec<CharacterBrief{name, look, role}>` (Niche's Recurring Characters; test literals need it).
+  Claude story schema: each Line has required `speaker` (`""` = Narrator; "Narrator"/"Narator" also parse as Narrator);
+  `story_json` sends speakers in revisions/fits/checks. `StandInWriter::set_speakers(vec![None, Some(..)])` attributes
+  Lines round-robin (default Narrator only), `.story_briefs()`.
+- Studio: `StoryReview.cast`. Web: `StoryGateView.{cast: Vec<CastView>, voices}`, `LineView.kind: SpeakerKind`; Cast
+  panel `O3b0p` only when a Character speaks (screen id `TrwIz`). `Chip` gained `accent`; `LineRow` gained
+  `speaker_icon`/`accent`. Icon `User`.

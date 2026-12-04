@@ -12,15 +12,16 @@ use crate::components::{
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::story_gate::{
-    AnswerStoryGate, CheckTone, CheckView, GateStateView, SceneEditForm, StoryAnswer,
-    StoryAnswerOutcome, StoryGateView, clock, load_story_gate, seconds, word_count,
+    AnswerStoryGate, CastView, CheckTone, CheckView, GateStateView, SceneEditForm, SpeakerKind,
+    StoryAnswer, StoryAnswerOutcome, StoryGateView, clock, load_story_gate, seconds, word_count,
 };
 
 /// How often the page looks again while the writer is busy.
 const POLL_EVERY: Duration = Duration::from_secs(2);
 
 /// `/produksi/:id/story` · S1-11 Story Gate · Review (`gycBB`) and, while a
-/// revision runs, S1-12 Story Gate · Revisi Berjalan (`YdxI8`).
+/// revision runs, S1-12 Story Gate · Revisi Berjalan (`YdxI8`). A Story with
+/// Characters adds the Cast panel (S3-02 · Dialog Multi-Character, `TrwIz`).
 #[component]
 pub fn StoryGate() -> impl IntoView {
     let params = use_params_map();
@@ -93,6 +94,7 @@ struct EditableScene {
 struct EditableLine {
     id: i64,
     speaker: String,
+    kind: SpeakerKind,
     text: RwSignal<String>,
 }
 
@@ -127,6 +129,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                     .map(|line| EditableLine {
                         id: line.id,
                         speaker: line.speaker.clone(),
+                        kind: line.kind,
                         text: RwSignal::new(line.text.clone()),
                     })
                     .collect(),
@@ -279,6 +282,8 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                 view! {
                     <LineRow
                         speaker=line.speaker.clone()
+                        speaker_icon=speaker_icon(line.kind)
+                        accent=line.kind == SpeakerKind::Recurring
                         text
                         duration
                         label
@@ -345,6 +350,19 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
     } else {
         IconName::Smartphone
     };
+    let has_characters = story
+        .cast
+        .iter()
+        .any(|member| member.kind != SpeakerKind::Narrator);
+    // A Narrator-only Story names its voice; a dialogue counts its voices.
+    let voices_label = if has_characters {
+        format!("{} suara", story.voices)
+    } else {
+        story
+            .narrator
+            .clone()
+            .map_or_else(|| "Narator".to_owned(), |name| format!("Narator: {name}"))
+    };
     let meta = view! {
         <Chip label=story.aspect_ratio.clone() icon=ratio_icon />
         {move || {
@@ -355,15 +373,13 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
             }
         }}
         <Chip label=format!("{scene_count} Scene") icon=IconName::Film />
-        <Chip
-            label=story
-                .narrator
-                .clone()
-                .map_or_else(|| "Narator".to_owned(), |name| format!("Narator: {name}"))
-            icon=IconName::Mic
-        />
+        <Chip label=voices_label icon=IconName::Mic />
     };
-    let screen = if busy { "YdxI8" } else { "gycBB" };
+    let screen = match (busy, has_characters) {
+        (true, _) => "YdxI8",
+        (false, true) => "TrwIz",
+        (false, false) => "gycBB",
+    };
     let eyebrow = if story.dry_run {
         "Idea · ditulis manual · Dry Run"
     } else {
@@ -433,6 +449,8 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
         />
     }
     .into_any();
+    let cast = has_characters
+        .then(|| view! { <Cast cast=story.cast.clone() voices=story.voices /> }.into_any());
     let checks = view! {
         <Checks
             words=words.into()
@@ -457,6 +475,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                     </section>
                     <aside class="flex w-[360px] shrink-0 flex-col gap-[var(--space-4)]">
                         {decision}
+                        {cast}
                         {checks}
                         <div class="flex w-full justify-between px-[var(--space-1)] text-[length:var(--text-xs)]">
                             <span class="text-[color:var(--text-muted)]">"Biaya sejauh ini"</span>
@@ -607,6 +626,82 @@ fn Decision(
                 {description}
             </p>
             {actions}
+        </section>
+    }
+}
+
+/// The chip icon of a Line's speaker.
+fn speaker_icon(kind: SpeakerKind) -> IconName {
+    match kind {
+        SpeakerKind::Narrator => IconName::Mic,
+        SpeakerKind::Recurring => IconName::Sparkles,
+        SpeakerKind::New => IconName::User,
+    }
+}
+
+/// S3-02 `O3b0p` · the Cast panel: who speaks the Story and with which voice.
+#[component]
+fn Cast(cast: Vec<CastView>, voices: u32) -> impl IntoView {
+    let rows = cast
+        .into_iter()
+        .map(|member| {
+            let (role, avatar, icon_class) = match member.kind {
+                SpeakerKind::Recurring => (
+                    "Recurring Character",
+                    "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] border border-[color:var(--accent-border)]",
+                    "text-[color:var(--accent-hover)]",
+                ),
+                SpeakerKind::New => (
+                    "Character baru · Story ini",
+                    "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-3)] border border-[color:var(--border)]",
+                    "text-[color:var(--text-secondary)]",
+                ),
+                SpeakerKind::Narrator => (
+                    "Voice-over",
+                    "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-3)] border border-[color:var(--border)]",
+                    "text-[color:var(--text-secondary)]",
+                ),
+            };
+            let voice = member.voice.unwrap_or_else(|| "Bawaan".to_owned());
+            view! {
+                <li class="flex w-full items-center gap-[10px] py-[6px]">
+                    <span class=avatar>
+                        <Icon name=speaker_icon(member.kind) size=14 class=icon_class />
+                    </span>
+                    <span class="flex min-w-0 flex-1 flex-col gap-[1px]">
+                        <span class="text-[length:var(--text-sm)] font-medium text-[color:var(--text-primary)]">
+                            {member.name}
+                        </span>
+                        <span class="text-[length:var(--text-2xs)] text-[color:var(--text-muted)]">
+                            {role}
+                        </span>
+                    </span>
+                    <Chip label=voice icon=IconName::AudioLines />
+                </li>
+            }
+        })
+        .collect_view();
+    view! {
+        <section
+            data-pencil-id="O3b0p"
+            aria-labelledby="cast-title"
+            class="flex w-full flex-col gap-[10px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            <div class="flex w-full items-center justify-between">
+                <h2
+                    id="cast-title"
+                    class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+                >
+                    "Pemeran"
+                </h2>
+                <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                    {format!("{voices} suara")}
+                </span>
+            </div>
+            <ul class="flex flex-col">{rows}</ul>
+            <p class="text-[length:var(--text-2xs)] leading-[1.5] text-[color:var(--text-muted)]">
+                "Character tanpa lip-sync. Character baru mendapat Character Reference sebelum Storyboard."
+            </p>
         </section>
     }
 }

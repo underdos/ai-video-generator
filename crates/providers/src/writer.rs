@@ -66,8 +66,22 @@ pub struct StoryBrief {
     pub beats: Vec<BeatBrief>,
     /// Topics the Story must avoid (the Niche's avoid-list).
     pub avoid: Vec<String>,
+    /// The Niche's Recurring Characters, whom the Story may cast by name
+    /// next to the Narrator and any new Characters it invents.
+    pub characters: Vec<CharacterBrief>,
     /// Set when the Operator asked for a revision of an earlier Story.
     pub revision: Option<StoryRevision>,
+}
+
+/// A Recurring Character the writer may cast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterBrief {
+    /// The name its Lines must carry, exactly.
+    pub name: String,
+    /// How it looks.
+    pub look: String,
+    /// Its part in the channel's Stories; may be empty.
+    pub role: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -129,9 +129,30 @@ pub struct StandInWriter {
     script: Script,
     claims: Arc<Mutex<Vec<FactualClaim>>>,
     publish_kit_briefs: Arc<Mutex<Vec<PublishKitBrief>>>,
+    story_briefs: Arc<Mutex<Vec<StoryBrief>>>,
+    speakers: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl StandInWriter {
+    /// Every Story brief it was given (first Stories and revisions), in
+    /// order.
+    pub fn story_briefs(&self) -> Vec<StoryBrief> {
+        self.story_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// From now on, Stories attribute their Lines to `speakers` in turn
+    /// (`None` is the Narrator), starting over after the last. Empty (the
+    /// default): the Narrator speaks every Line.
+    pub fn set_speakers(&self, speakers: Vec<Option<String>>) {
+        *self
+            .speakers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = speakers;
+    }
+
     /// Every Publish Kit brief it was given, in order.
     pub fn publish_kit_briefs(&self) -> Vec<PublishKitBrief> {
         self.publish_kit_briefs
@@ -162,9 +183,23 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a StoryBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
-        let result = self
-            .script
-            .bill(Provider::Anthropic, || placeholder_story(brief));
+        self.story_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(brief.clone());
+        let speakers = self
+            .speakers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let result = self.script.bill(Provider::Anthropic, || {
+            let mut story = placeholder_story(brief);
+            let lines = story.scenes.iter_mut().flat_map(|scene| &mut scene.lines);
+            for (line, speaker) in lines.zip(speakers.iter().cycle()) {
+                line.character.clone_from(speaker);
+            }
+            story
+        });
         Box::pin(std::future::ready(result))
     }
 

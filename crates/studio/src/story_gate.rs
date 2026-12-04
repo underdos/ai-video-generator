@@ -8,6 +8,7 @@
 use providers::writer::{LineDraft, SceneDraft, StoryDraft};
 use sqlx::{PgConnection, Row};
 
+use crate::cast::{self, CastMember};
 use crate::pipeline::{self, Gate, Step};
 use crate::{
     Cost, Error, Format, Language, ProductionId, ProductionStatus, SceneId, StepState, Studio, Usd,
@@ -60,6 +61,8 @@ pub struct StoryReview {
     pub language: Language,
     /// The Niche's Narrator voice, by name.
     pub narrator: Option<String>,
+    /// Who speaks the Story's Lines, each with its voice.
+    pub cast: Vec<CastMember>,
     pub scenes: Vec<SceneReview>,
     /// Spoken words in the Story.
     pub words: u32,
@@ -400,6 +403,7 @@ impl Studio {
             return Ok(None);
         };
         let language = niche.settings.language;
+        let cast = cast::cast(&mut conn, id, &niche).await?;
         let ms_per_word = 60_000 / language.words_per_minute().max(1);
 
         let mut scenes = Vec::new();
@@ -507,6 +511,7 @@ impl Studio {
             format: production.format,
             language,
             narrator: niche.style.narrator_voice.map(|voice| voice.name),
+            cast,
             scenes,
             words,
             duration_ms: at_ms,

@@ -68,6 +68,7 @@ pub enum IconName {
     ScrollText,
     ShieldAlert,
     Upload,
+    User,
     UserPlus,
 }
 
@@ -454,6 +455,11 @@ pub fn Icon(
             <path d="M12 3v12" />
             <path d="m17 8-5-5-5 5" />
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        }
+        .into_any(),
+        IconName::User => view! {
+            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
         }
         .into_any(),
         IconName::UserPlus => view! {
