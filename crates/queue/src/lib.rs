@@ -206,9 +206,11 @@ impl Queue {
         Self::finish(conn, job, "failed", Some(error), now).await
     }
 
-    /// Puts `job` back in the queue, claimable from `run_at`.
+    /// Puts `job` back in the queue, claimable from `run_at`, within the
+    /// caller's transaction. False when the job is no longer this worker's,
+    /// in which case the caller should roll back.
     pub async fn retry(
-        &self,
+        conn: &mut PgConnection,
         job: &Job,
         error: &str,
         run_at: OffsetDateTime,
@@ -224,7 +226,7 @@ impl Queue {
         .bind(run_at)
         .bind(error)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?
         .rows_affected();
         Ok(updated == 1)

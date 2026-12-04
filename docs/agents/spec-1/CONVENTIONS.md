@@ -452,7 +452,8 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Retry decisions: `queue::RetryPolicy{max_attempts, first_backoff, max_backoff}` (`studio::RetryPolicy`, default 5 /
   10 s / 10 min; `retry_at(&job, now) -> Option<time>`), held by Studio (`.with_retry_policy(..)`), from Config
   `RETRY_MAX_ATTEMPTS` / `RETRY_BACKOFF_SECONDS`. `Job` no longer has `max_attempts`/`can_retry`; `queue::backoff` is
-  gone. New job kinds that retry: use `Studio::retry_at(job, &StepError, now)` (pipeline/mod.rs).
+  gone. New job kinds that retry: use `Studio::retry_at(job, &StepError, now)` (pipeline/mod.rs). `Queue::retry` now
+  runs in the caller's connection/tx like `complete`/`fail` (false = job reclaimed by another worker: roll back).
 - `studio.retry_production(id)` → `RetryProductionError::{ProductionNotFound, NotFailed, Studio}`: resets the failed
   step (pending, detail NULL, retries 0), clears `error`, logs, `queue_production` at that step.
   `StepProgress.retries`; `Step::label()` = Indonesian step name ("Suara", "Penggabungan", ...).

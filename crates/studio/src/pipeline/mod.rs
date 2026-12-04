@@ -528,10 +528,9 @@ impl Studio {
             .await?;
             let note = format!("{} gagal, dicoba lagi otomatis: {message}", step.label());
             log_event(&mut tx, production, step, &note, now).await?;
-            tx.commit().await?;
-            Queue::new(self.pool.clone())
-                .retry(job, &message, run_at, now)
-                .await?;
+            if Queue::retry(&mut tx, job, &message, run_at, now).await? {
+                tx.commit().await?;
+            }
             return Ok(());
         }
         tracing::error!(production = production.get(), step = step.slug(), %message, "step failed");
@@ -588,9 +587,8 @@ impl Studio {
         let message = error.to_string();
         if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), scene, %message, "still failed; retrying");
-            Queue::new(self.pool.clone())
-                .retry(job, &message, run_at, now)
-                .await?;
+            let mut conn = self.pool.acquire().await?;
+            Queue::retry(&mut conn, job, &message, run_at, now).await?;
             return Ok(());
         }
         tracing::error!(production = production.get(), scene, %message, "still failed");

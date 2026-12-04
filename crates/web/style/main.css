@@ -103,7 +103,6 @@
   );
 }
 
-/* S1-14 "Now" card: a red glow from the top-left corner. */
 /* S1-16 failure card (qDEr3): a soft danger glow from the top-left corner. */
 @utility bg-gradient-failure-card {
   background-image: radial-gradient(
@@ -113,6 +112,7 @@
   );
 }
 
+/* S1-14 "Now" card: a red glow from the top-left corner. */
 @utility bg-gradient-live-card {
   background-image: radial-gradient(
     120% 200% at 0% 0%,
