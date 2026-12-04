@@ -1,0 +1,465 @@
+# Conventions for spec #1 (set up by ticket #2, project skeleton)
+
+Append your own findings at the end under a heading with your ticket number.
+
+## Workspace layout
+
+Cargo workspace, `members = ["crates/*"]`, edition 2024, shared deps in root `[workspace.dependencies]`
+(add a dep there first, then `foo.workspace = true` in the crate). Every crate has `[lints] workspace = true`.
+
+| Crate | Home of (spec #1 module) | Status after #2 |
+|---|---|---|
+| `crates/app` | The single binary `ai-video-generator`: CLI roles (`serve`, `work`, none = both), `Config`, startup (connect + migrate), Axum router (`src/http.rs`), worker loop hook (`src/worker.rs`) | real |
+| `crates/web` | Leptos UI (lib, features `ssr` / `hydrate`). `src/components/` = pen.dev Component Library, one file per component; `src/pages/` = screens, one file per screen; `style/` = Tailwind entry + tokens; `public/` = static assets | real |
+| `crates/db` | Postgres pool, embedded migrations (`crates/db/migrations/NNNN_name.sql`), `db::status`, `db::testing::TestDb` | real |
+| `crates/studio` | Studio application core (commands/queries); Production pipeline as module `studio::pipeline` | placeholder |
+| `crates/queue` | Postgres job queue + worker loop (`FOR UPDATE SKIP LOCKED`, retry/backoff, concurrency caps) | placeholder |
+| `crates/ledger` | Spending ledger, Video Budget estimate, Downgrade decision, Monthly Spending Limit | placeholder |
+| `crates/providers` | Provider traits + real HTTP adapters + scriptable stand-ins (module per capability) | placeholder |
+| `crates/compositor` | ffmpeg invocation builder/runner | placeholder |
+| `crates/scheduler` | Schedules (injectable clock), Idea Backlog expiry, Working Files cleanup | placeholder |
+| `crates/telegram` | Telegram bot (calls Studio only) | placeholder |
+
+Placeholder crates contain only a doc comment. When you first use one, add it to root
+`[workspace.dependencies]` (`studio = { path = "crates/studio" }`) — it was removed from there
+only because cargo warns about unused workspace deps.
+
+Dependency direction: `app` → `web`, `studio`, `telegram`, `scheduler`, `queue`, `db`; `web` (ssr only) → `studio`;
+`studio` → `queue`, `ledger`, `providers`, `compositor`, `db`. UI and Telegram call Studio only.
+`web` must stay compilable to wasm32 with `--no-default-features --features hydrate`: put server-only deps behind
+the `ssr` feature (`dep:foo` in the `ssr` feature list), never as plain deps.
+
+## Running things
+
+PATH: `export PATH=$HOME/.cargo/bin:$PATH` (the worktree guard rejects `. ~/.cargo/env`). Use `CARGO_BUILD_JOBS=4`.
+
+- Format: `cargo fmt --all --check`
+- Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+  and the browser bundle: `cargo clippy -p web --lib --target wasm32-unknown-unknown --no-default-features --features hydrate -- -D warnings`
+- Tests: `cargo test --workspace` (needs local Postgres; see below). Slow-ish: each DB test creates a database (1–15 s on this
+  shared machine).
+- UI build (Leptos + Tailwind v4): `cargo leptos build --release` → `target/release/ai-video-generator` + `target/site/`
+  (`pkg/ai-video-generator.{css,js,wasm}`). cargo-leptos 0.3.12 is installed locally (CI/Docker use 0.3.11 prebuilt;
+  0.3.12 has no GitHub release binary). It downloads the Tailwind v4 standalone CLI, wasm-bindgen and wasm-opt itself.
+- Run locally: `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/<your_db> LEPTOS_SITE_ADDR=127.0.0.1:<port> target/release/ai-video-generator`
+  (`serve` / `work` subcommands for one role). Or `cargo leptos watch`. Health: `GET /health` →
+  `{"status":"ok","version":..,"database":{"status":"ok","pending_migrations":0}}`, 503 + `"degraded"` when the DB is down.
+- Config: only `DATABASE_URL` is required (MASTER_KEY arrives with the keys ticket). Leptos site settings come from
+  `LEPTOS_*` env vars (cargo-leptos and the Docker image set them); `Config::from_env` defaults the output name.
+
+## Tests and the throwaway Postgres DB
+
+- Add `db = { workspace = true, features = ["testing"] }` under `[dev-dependencies]`.
+- `let test_db = db::testing::TestDb::create().await;` → empty DB with a unique name (`test_<uuid>`) on the server at
+  `TEST_DATABASE_URL` (default `postgres://postgres:postgres@127.0.0.1:5432`, no DB name). `test_db.url` is its URL.
+  `TestDb::migrated().await` returns `(TestDb, PgPool)` with all migrations applied. Dropping `TestDb` drops the
+  database `WITH (FORCE)` — keep the value alive for the whole test.
+- App-level tests: `crates/app/tests/common/mod.rs` has `start(url, Role)` (real app on an ephemeral port via
+  `app::start(Config::for_tests(url), role)`) and `get(&running, path)` → `(status, body)`. Call `app.shutdown().await`.
+- Tests go through public seams only (spec "Testing Decisions"): Studio, provider adapters at HTTP, and smoke tests for
+  UI/HTTP. Name tests in GLOSSARY vocabulary.
+- Local Postgres occasionally drops a connection under memory pressure ("server closed the connection unexpectedly");
+  re-run before debugging.
+
+## Migrations
+
+`crates/db/migrations/NNNN_description.sql` (4-digit sequence; `0001_baseline.sql` is a no-op). Embedded at compile time
+by `sqlx::migrate!` and applied by `app::start` for every role. Never edit a merged migration. If two tickets pick the
+same number, the later merge renumbers. Queries use runtime `sqlx::query`/`query_as` (no compile-time `query!` macros,
+so no DATABASE_URL at build time and no `.sqlx` offline data).
+
+## UI conventions (ADR-0006)
+
+- Tokens: `crates/web/style/tokens.css` defines one CSS var per pen.dev variable (same name, same value; numbers in px).
+  `design/tokens.json` is the verbatim `GetVariables()` snapshot; `crates/web/tests/tokens.rs` fails if they drift.
+  If the design's variables change: refresh tokens.json via the pen.dev MCP, then tokens.css.
+- Use tokens via Tailwind arbitrary values with **type hints where ambiguous**: `bg-[var(--surface)]`,
+  `text-[color:var(--text-muted)]`, `text-[length:var(--text-sm)]`, `border-[color:var(--border)]`,
+  `rounded-[var(--radius-sm)]`, `gap-[var(--space-3)]`, `shadow-[0_6px_24px_var(--accent-glow)]`. Never hex.
+- Note: our `--font-sans`, `--text-xs/sm`, `--radius-xs/sm/md/lg` override Tailwind's own theme vars of the same
+  name, so built-in utilities like `rounded-sm`/`text-sm` also follow the design. Prefer explicit `var()` anyway.
+- Gradients that one token can't express are `@utility` classes in `crates/web/style/main.css`
+  (`bg-gradient-brand-mark`, `bg-gradient-primary`, `bg-gradient-nav-active`), built from tokens with `color-mix()`.
+- Tailwind scans `crates/web/src` (`@source "../src"`), so class names must appear literally in Rust source (no
+  `format!`-built class fragments).
+- Each component's root element carries `data-pencil-id="<node id>"`. Icons: `components::Icon` with `IconName`
+  (lucide, stroke `currentColor`); add variants as needed.
+- App shell: `web::App` = `<Router>` + `Sidebar` + routed page; each page renders its own `TopBar` (crumbs, title,
+  actions as children). Add routes in `web::App` (`<Route path=path!("niche") view=... />`). Unknown paths render
+  `pages::NotFound` with HTTP 404. Sidebar nav hrefs already point at `/niche`, `/cadangan-ide`, `/pengeluaran`,
+  `/pengaturan` (404 until their tickets add the routes). Nav Item active state = `aria-current="page"` (set by
+  leptos_router `<A exact=true>`). Sidebar's Spending Meter (`L0Y1dt`) and nav counts are not rendered yet.
+- Fonts: Geist / Geist Mono from Google Fonts in `web::shell`.
+
+## Docker / CI
+
+- `Dockerfile` (multi-stage, cargo-leptos build → debian slim + ffmpeg + curl, non-root, `ENTRYPOINT ai-video-generator`,
+  HEALTHCHECK on /health) and `docker-compose.yml` (app + postgres:16). Docker daemon can't run here: validated only with
+  `docker compose config`.
+- `.github/workflows/ci.yml`: jobs fmt, clippy (server + wasm), test (postgres:16 service, ffmpeg via apt,
+  `TEST_DATABASE_URL`), ui (`cargo leptos build --release`). `permissions: contents: read`; every action pinned to a
+  commit SHA with the tag in a comment; `persist-credentials: false`. Toolchain comes from `rust-toolchain.toml`
+  (stable + rustfmt, clippy, wasm32) via `rustup toolchain install`.
+
+## Gotchas (from #2)
+
+- git has no user identity on this machine. Commit with
+  `GIT_AUTHOR_NAME=Claude GIT_AUTHOR_EMAIL=noreply@anthropic.com GIT_COMMITTER_NAME=Claude GIT_COMMITTER_EMAIL=noreply@anthropic.com git commit ...`
+  (don't change global git config).
+- The worktree guard rejects compound shell commands that run `git` together with other things, and `. ~/.cargo/env`.
+  Run git commands on their own; write helper scripts to the scratchpad and pass paths as args.
+- Waiting on a process with `pgrep -f "<cmd>"` inside a bash loop matches the loop itself — it never ends.
+- Root `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"` and no debug info for deps, to keep link memory low
+  (the full debug link used ~3 GB per test binary).
+
+## Security checks (from #3)
+
+- `.github/workflows/security.yml`: cargo-deny, gitleaks (full history), Trivy fs, Trivy image (`--ignore-unfixed`).
+  Local binaries: cargo-deny/trivy via `taiki-e/install-action` in CI; locally download release tarballs (checksum-verify).
+- New third-party crate with a new license → add it to `deny.toml` `[licenses] allow` (permissive only). Our crates
+  are skipped (`[licenses.private] ignore`). `openssl`/`openssl-sys` are banned: use rustls features.
+- New git dependency or registry → `deny.toml` `[sources]`. New RUSTSEC ignore → only with reason + issue.
+- New workflow / action: pin `owner/repo@<40-hex sha> # vX.Y.Z` and declare top-level `permissions:`;
+  `crates/app/tests/workflows.rs` fails otherwise.
+- Dockerfile/compose images are pinned `tag@sha256:...` with literal `FROM` lines (no ARG-built image names, or
+  Dependabot can't update them). Get a digest: Docker Hub registry API `HEAD /v2/library/<repo>/manifests/<tag>`.
+- gitleaks flags pen.dev `fileToken` UUIDs in `.pen` files as generic-api-key; `.gitleaks.toml` allowlists exactly that.
+- The worktree guard refuses shell commands containing the substring `git` in odd places (e.g. `gitleaks`,
+  `isdigit`): put those in a scratchpad script.
+
+## Studio, access guard, routes (from #4)
+
+- `studio::Studio` is real: `Studio::new(pool)` (+ `.with_clock(clock)`), `#[derive(Clone)]`, fields `pool` + `clock`.
+  Add commands/queries as `impl Studio` blocks in their own module (`crates/studio/src/<topic>.rs`). Fatal errors:
+  `studio::Error`; per-command refusal enums wrap it (`#[error(transparent)] Studio(#[from] Error)`).
+- Time: `studio::{Clock, SystemClock, ManualClock}`. Tests use `ManualClock::starting_now()` (whole seconds, so
+  values round-trip through Postgres' microseconds) and `.advance(time::Duration)`. Use the `time` crate
+  (`OffsetDateTime`; sqlx `time` feature), NOT chrono: cargo-deny fails on chrono (RUSTSEC-2026-0543, unmaintained).
+- `crates/db/build.rs` reruns on `migrations/` changes (before, a new migration file wasn't embedded until db rebuilt).
+- Every request goes through `app/src/access.rs::require_operator`: no session → 303 `/login` (`/setup` on first
+  run). Public = `/health`, `/favicon.svg`, `/pkg/*`, `/api/login`, `/api/setup`. Add to `is_public` only if truly public.
+- Server functions get Studio with `use_context::<studio::Studio>()` (provided by `leptos_routes_with_context` in
+  `app/src/http.rs`); pattern in `web/src/operator_access.rs` (return an outcome enum, `leptos_axum::redirect`).
+- Studio pages are children of `<ParentRoute path=path!("") view=StudioShell..>` in `web::App` (Sidebar layout);
+  `/login` and `/setup` stand alone.
+- App tests: `common::request(&app, method, path, cookie, form) -> Reply {status, location, cookies, body}` (redirects
+  not followed). For pages behind login: `let cookie = common::signed_in_cookie(&url).await;` AFTER `start_serve`.
+- New components: `Button` (`ButtonKind`/`ButtonSize`, `button_type="submit"`), `Input` (label/name/`RwSignal`
+  value/help/error signal), `Alert` (`AlertTone`), `WizardSteps current=N`. Icons added: ArrowRight, Check,
+  CircleAlert, CircleCheck, Info, Lock, OctagonAlert, Pause, Sparkles.
+- #5 (API Keys wizard step): `create_password` redirects to `web::operator_access::HOME_PATH` ("/"); point it at the
+  API Keys step and render `<WizardSteps current=2 />` there.
+- argon2/blake2 build with opt-level 3 in dev (`[profile.dev.package.argon2]`), else each hash takes seconds in tests.
+
+## Provider keys, Seam 2, master key (from #5)
+
+- `MASTER_KEY` (64 hex chars, `openssl rand -hex 32`) is now required by `Config::from_env`; `Config::for_tests` generates
+  one. `Config.provider_endpoints` (`providers::keys::ProviderEndpoints`) holds provider base URLs: production by default,
+  `http://127.0.0.1:9` (nothing listens) in `for_tests`. Point it at a mock with `ProviderEndpoints::all_at(&mock.uri())`
+  and start via `common::start_serve_with(config)`. Add a field per new provider base URL there.
+- `providers::keys::Provider` (Anthropic, Fal, ElevenLabs, YouTube; re-exported as `studio::Provider`) with `slug()`.
+  #21 adds Telegram: new variant + `HttpKeyValidator` arm + `web::api_keys::KeyProvider` mirror (exhaustive `From` impls
+  in web fail to compile until mirrored).
+- Adapters get the decrypted key with `studio.api_key(Provider::X).await? -> Option<ApiKey>` (`.expose()`; Debug is
+  redacted). Never log it; reqwest errors carry the URL, so use `error.without_url()` or classify (YouTube puts the key
+  in the query string).
+- Studio builder: `Studio::new(pool).with_master_key(key).with_key_validator(v)`; without a master key, key commands
+  return `Error::Internal`. Studio tests: `providers::keys::StandInKeyValidator` (scriptable `answer`, `checks()`).
+- Seam 2 tests use `wiremock` (dev-dep) with recorded bodies in `crates/providers/tests/recorded/<provider>/*.json`
+  (`include_str!`). Async traits that must be `dyn`: return `providers::keys::BoxFuture<'a, T>` (no async-trait crate).
+- Testing logs: capture with a global `tracing_subscriber` in a test binary of its own (a thread-local `set_default`
+  misses events when other tests run in parallel, due to tracing's callsite cache). See `studio/tests/api_key_logs.rs`.
+- UI: new components `Badge`/`BadgeTone`, `Toast`/`ToastHost` (pass an `RwSignal<Option<String>>`), `Tabs`/`Tab`
+  (`href: None` = shown but disabled), `ApiKeyRow`. `Input` gained `id`, `placeholder`, `hide_label`; `Alert` gained
+  `icon`. Icons added: AudioLines, Brain, Image, KeyRound, X, Youtube. Routes: `/setup/api-keys` (wizard step 2,
+  standalone) and `/pengaturan` (API Keys tab; Telegram/Password tabs disabled until their tickets).
+
+## Niches (from #6)
+
+- Studio: `studio::{NicheSettings, Niche, NicheId, Format, AspectRatio, Language, StoryBeat, Usd}`;
+  `create_niche`/`edit_niche` → `SaveNicheError::{NotFound, Invalid(Vec<NicheProblem>), Studio}`, `niche(id)`, `niches()`.
+  `NicheSettings::default()` = Indonesian, 9:16, 60 s, default Story Template, $3.00. `Format::word_budget(language)`.
+  Money: `Usd` (whole cents; `"3.50".parse()`, `amount()` → `3.50`, Display `$3.50`). Reuse it for ledger amounts if cents suffice.
+- DB: migration `0004_niches.sql`: `niches` (BIGINT identity id) + `niche_story_beats(niche_id, position, ...)`.
+- Web: `web::niches` holds browser DTOs + server fns (`list_niches`, `load_niche`, `save_niche` with `input = Json`);
+  routes `/niche`, `/niche/baru`, `/niche/:id`. Editor tabs other than *Umum* are `<Tab label=.. />` without `href`
+  (aria-disabled); give them an `href` when their ticket lands. Editor = `pages/niche_editor.rs` (one `<form>` around TopBar+main).
+- New components: `Chip`, `EmptyState`, `Segment`/`SegmentedControl`, `Select` (native select, `(value,label)` options),
+  `Tab`/`Tabs`, `Textarea`. `TopBar` crumbs are now generic (`Vec<impl Into<String>>`), so dynamic crumbs work.
+- App tests: `common::request_json(&app, path, cookie, &json)` for JSON server fns.
+- `web-sys` (feature `DataTransfer`) is a plain dep of `web` for drag-and-drop.
+
+## Production pipeline, queue, ledger, providers, compositor (from #8)
+
+Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_steps`, `production_events`, `stories`,
+`scenes`, `lines`, `production_assets`, `publish_kits`), 0008 `spending`. Next free number: 0009.
+
+- **Studio API**: `start_production(StartProduction{niche, idea, format: Option<Format>, video_budget: Option<Usd>,
+  dry_run})` → `ProductionId` | `StartProductionError::{NicheNotFound, Invalid(Vec<ProductionProblem>), Studio}`;
+  `production(id)` → `Production{status, step, steps: Vec<StepProgress>, spent: Cost, final_video, error, ..}`;
+  `production_activity(id)` (newest first), `production_spending(id)` (`SpendingEntry` = `ledger::Entry`).
+  Builder: `.with_providers(Providers)` (real set; default `Providers::unavailable()` = fatal "use a Dry Run"),
+  `.with_assets(AssetStore::new(dir))` (default `data/`), `.with_compositor(..)`. Dry Runs always use
+  `Providers::stand_ins()`. `AspectRatio::frame_size()` → (1080,1920)/(1920,1080).
+- **Pipeline** (`studio/src/pipeline/`): `Step::{Idea, Story, Voices, Storyboard, Visuals, Music, Assembly, PublishKit}`
+  (= the 8 rows of the S1-14 Pipeline card; slugs in DB). One file per step, each `run(&StepContext) -> StepOutcome`.
+  Extend a step by editing ONLY its file. Each step runs as one `production.advance` job {production, step}; on
+  `StepOutcome::Advance{detail}` the runner marks it done, moves `productions.step`, enqueues the next job in one tx;
+  `StepOutcome::Wait{gate, detail}` → status `waiting`, step state `waiting`. Gates: `pipeline/gates.rs::review(ctx,
+  Gate, detail)` auto-passes now — gate tickets (#10, #12) make it return `Wait` and add answer commands (approve = mark
+  step done + enqueue `advance_job(next)`); steps must stay idempotent so re-running after approval skips work.
+- **Idempotency rule**: check before paying (Story row exists, `lines.voice_asset`, `scenes.still_asset`,
+  `stories.music_asset`, asset key), and record result + charge in ONE tx: `let mut tx = ctx.begin().await?;
+  ctx.store_asset(&mut tx, key, AssetKind::Working|Final, bytes)`; `ctx.charge(&mut tx, Capability::X, &billed, note)`;
+  commit. `ctx.providers()` picks stand-ins for Dry Runs. `ctx.log(msg)` → activity log. Asset files live at
+  `<data>/productions/<id>/<key>` (`ctx.asset_path(key)`); keys like `line-<id>/voice.wav`, `scene-<id>/still.png`,
+  `music.wav`, `final.mp4` (Final), `thumbnail.png` (Final).
+- **Failures/retry** (#15 builds on it): `StepError` → retryable (provider `retryable`, DB errors) and `job.can_retry()`
+  ⇒ `Queue::retry` after `queue::backoff(attempt)` (10 s doubling, max 10 min, `DEFAULT_MAX_ATTEMPTS`=5); else step
+  `failed` (detail = error), production `failed` + `error`. No retry-from-step command yet.
+- **Queue** (`crates/queue`): generic `jobs` rows; `Queue::enqueue(&mut tx, &NewJob)` (also `pg_notify('jobs')`),
+  `claim(now, lease)` (`FOR UPDATE SKIP LOCKED`; reclaims running jobs whose `locked_until` passed), `complete/fail`
+  (in caller's tx, fenced by attempt number), `retry`, `extend`. Times come from Studio's clock, so `ManualClock.advance`
+  drives backoff/lease expiry in tests. Concurrency caps (#9: 2 Productions; per-provider) go in `Queue::claim` /
+  `Studio::advance` (productions start as `queued`; `advance` flips them to `running`). Monthly-limit check (#25) belongs
+  in the claim transaction (ADR-0003).
+- **Worker**: `studio.work_once()` claims+runs one job (heartbeat extends the 10 min lease); tests call
+  `studio.work_until_idle()` (deterministic, no background tasks). `app/src/worker.rs` runs 4 loops woken by
+  `LISTEN jobs` + 2 s poll. Config `DATA_DIR` (default `data`; Docker `/app/data` volume `appdata`);
+  `Config::for_tests` uses a fresh temp dir.
+- **Ledger** (`crates/ledger`): `ledger::record(&mut tx, &Charge{production_id, niche_id, provider, capability, step,
+  cost, note}, at)`; `Ledger::new(pool).production_entries/production_total/total_between(from, until)`. Money is
+  `providers::Cost` (micro-USD i64, Display `$0.84`; `studio::Cost`). Video Budget estimate / Downgrade / monthly limit
+  go here as functions.
+- **Providers** (`crates/providers`): one module per capability — `writer::Writer` (write_story/write_publish_kit),
+  `speech::Speech` (speak → `Voiced{audio, duration_ms, words: Vec<WordTiming>}`), `image::ImageGenerator`,
+  `music::MusicSource`; add `video`, `research`, `sfx`, `quality` the same way + a `Providers` field + a stand-in +
+  `Capability` variant. Calls return `Result<Billed<T>{value, provider, cost}, ProviderError{retryable, message}>`.
+  Real adapters get keys via `providers::KeyStore` = `studio.key_store()`; plug them into the real set in
+  `app/src/lib.rs` (`let real_providers = Providers { writer: Arc::new(ClaudeWriter::new(endpoints, keys)), ..
+  Providers::unavailable() }`). Stand-ins (`providers::stand_in::{StandInWriter, StandInSpeech, StandInImages,
+  StandInMusic}`) share a `Script`: `.script().fail_next(n, ProviderError::retryable(..))`, `.charge(Cost)`, `.calls()`;
+  clones share state (keep one, pass `Arc::new(clone)` in `Providers{..}`). Stand-in speech = 400 ms/word WAV with timings;
+  writer fills the Word Budget (2–12 Scenes).
+- **Compositor** (`crates/compositor`): `Compositor::render(&Timeline{width, height, fps, scenes: Vec<SceneVisual{visual:
+  Visual::AnimatedStill{image}, duration}>, voices: Vec<PlacedAudio{path, start}>, music}, out)` — one ffmpeg call,
+  libx264/aac, music at 0.2 under voices over a silent base track, output written atomically. `probe(path)` →
+  `Probe{width, height, fps, duration, has_audio}` (use it in tests). #13: add motion to `Visual`, captions/ducking as
+  new `Timeline` fields in `filter_graph`. A 15 s 1080p render takes ~10 s here: keep Seam 1 Niches at 15 s.
+- **Seam 1 harness**: `crates/studio/tests/common/mod.rs` — `studio()` / `studio_with(providers)` → `Harness{studio,
+  clock, assets}`, `short_niche(&studio)` (15 s Format).
+- **Web**: `web::productions` (DTOs + server fns `new_production_choices`, `start_production` (Json, `{form:{..}}`),
+  `load_production`; `step_title(slug, state)`, `status_label`). Routes `/produksi/baru` (modal over `Productions`),
+  `/produksi/:id` (S1-14, static SSR; live updates are #9). Dashboard "Produksi Baru" is a link to `/produksi/baru`.
+  New components: `Modal`/`ModalBody`/`ModalFooter` (close is a link), `ToggleRow` (role=switch), `PipelineStep` +
+  `PipelineStepState`. `Segment` gained `disabled`. Icons added: CircleDashed, Hand, Loader, Pencil, Play, Timer.
+  Utilities: `bg-gradient-modal-header`, `bg-gradient-live-card`, `bg-gradient-progress`. Times shown are UTC.
+
+## Niche style & voice (from #7)
+
+- Studio: `Niche` now has `style: NicheStyle` (`visual_style: VisualStyle`, `image_model` = fal.ai endpoint id from
+  `studio::IMAGE_MODELS`, `narrator_voice: Option<NarratorVoice{id,name}>`, `captions`, `caption_style: CaptionStyle`,
+  `music_folder: Option<PathBuf>`). `create_niche` uses the DB defaults (= `NicheStyle::default()`); `edit_niche` leaves
+  style alone; `edit_niche_style(id, style)` → `SaveNicheStyleError::{NotFound, Invalid(Vec<NicheStyleProblem>), Studio}`.
+  `VisualStyle::prompt()` is the style text for image prompts.
+- DB: migration `0005_niche_style.sql` adds the style columns to `niches`.
+- Music library: `studio.music_library(path) -> Result<MusicLibrary{track_count, moods}, MusicLibraryProblem>`.
+  Layout: each sub-folder of the library folder is a mood tag (tracks at any depth below it); files in the root have no
+  mood; dot-files ignored; tracks = `studio::TRACK_EXTENSIONS`. Reuse it to pick music by mood.
+- Voices: `providers::voices::{VoiceCatalog, HttpVoiceCatalog, StandInVoiceCatalog, Voice, VoiceListError}` (ElevenLabs
+  `GET /v2/voices`, paged, filtered by `verified_languages`/`labels.language`; language preview preferred).
+  `Studio::with_voice_catalog(..)`; `studio.narrator_voices(Language) -> Result<Vec<Voice>, NarratorVoicesError::{NoApiKey,
+  Provider, Studio}>`. `VoiceListError::is_retryable()` is the retryable/fatal split; `keys::{reason, redact}` are
+  `pub(crate)` for reuse by other ElevenLabs/HTTP adapters.
+- Web: `web::niche_style` (server fns `load_niche_style`, `list_narrator_voices`, `check_music_folder`,
+  `save_niche_style` with `input = Json`), route `/niche/:id/gaya-suara`. Editor tabs are rendered by
+  `pages::niche_editor::NicheTabs { id, active: NicheTab }` — add a `NicheTab` variant + path when your tab lands.
+  `Card` and `NicheNotFound` in `niche_editor.rs` are `pub(crate)` for other editor tabs.
+- New components: `AudioPlayer` (hE9BM; `src: Option<String>`, `label`, real `<audio>` with play/pause + progress
+  waveform), `Toggle` (hgMKi, `role="switch"`) and `ToggleRow` (wq3uo; `id`, `title`, `description`, `checked`).
+  `Select` gained `disabled`. Icons added: Play, FolderOpen. `web-sys` features `HtmlMediaElement`/`HtmlAudioElement`.
+  CSS utility `bg-gradient-image-placeholder` for image slots without content.
+- Gotcha: sccache served a stale `db` crate after a new migration (sqlx's `migrate!` reads files sccache can't see).
+  `crates/db/build.rs` now writes a fingerprint of `migrations/` into an included file, so this is fixed.
+
+## Storyboard Gate, fal.ai images, gate answers, media route (from #12)
+
+- Migration `0011_storyboard_gate.sql`: `scenes.audio_asset`, `still_regenerating`, `still_feedback`, `still_error`,
+  `still_version`.
+- **Gates**: `pipeline/gates.rs::review` returns `Wait` for gates where `Gate::waits()` is true (Storyboard now; #10 adds
+  Story; Autopilot #19 hooks in there). Answer a waiting gate with `pipeline::pass_gate(&mut tx, production, gate, message,
+  now)` (step done, Production → next step as `queued`, advance job enqueued, activity logged) after locking the
+  production row (`lock_at_gate` pattern in `studio/src/storyboard_gate.rs`).
+- Studio: `storyboard(id) -> Option<Storyboard>`, `regenerate_still(id, SceneId, Option<feedback>)`,
+  `approve_storyboard(id)` → `StoryboardGateError::{ProductionNotFound, NotAtGate, SceneNotFound, Regenerating,
+  Studio}`; `VisualKind`, `SceneId`. Regeneration is job kind `storyboard.regenerate_still` (dispatched in
+  `studio/src/worker.rs`); a fatal failure sets `still_error`, never fails the Production.
+- Seam 1 harness: `common::work_through_gates(studio, id)` runs a Production to its end approving every waiting gate;
+  `common::work_to_storyboard_gate`. Extend both when your gate waits (e.g. approve the Story Gate there).
+- Storyboard step also mixes each Scene's voiced Lines into `scene-<id>/voices.m4a` and all of them into
+  `storyboard/voices.m4a` (`Compositor::mix_audio`); `Compositor::duration(path)` probes audio-only files.
+- `providers::image::FalImages` (fal.ai queue: submit → poll `status_url` → `response_url` → download); prices are a
+  per-model table in `image/fal.rs`. `ImageGenerator::quote(&request) -> Cost` gives the price before generating.
+  `ProviderEndpoints.fal_queue` (`https://queue.fal.run`). `StandInImages::requests()` records requests.
+  Use `FalImages` as the model for the fal.ai video adapter (same queue protocol).
+- **Production files over HTTP**: `GET /media/produksi/{id}/{*key}` (app `http.rs`, `tower-http` `fs` ServeFile, range
+  requests) serves any asset key the Production recorded (`studio.production_asset(id, key)`), behind login.
+  Build URLs with `web::productions::media_url(id, key)`. Final Video download (#17) can reuse it.
+- Web: `web::storyboard` (server fns `load_storyboard`, `regenerate_still`, `approve_storyboard` → `GateAnswer`), route
+  `/produksi/:id/storyboard` (`web::productions::storyboard_path`), component `StoryboardTile`. Detail page shows
+  "Buka Storyboard Gate" while waiting there. Icons added: Ellipsis, LoaderCircle, RefreshCw. Utilities:
+  `bg-gradient-decision-bar`, `bg-gradient-still-pending`. Page polls (2 s) while a still regenerates.
+
+## Voicing and duration fit (from #11)
+
+- Migration `0010_story_duration_fit.sql`: `stories.fits` (how many times the Story was fitted to its duration).
+- Real speech adapter: `providers::speech::ElevenLabsSpeech::new(base_url, keys)` (`POST /v1/text-to-speech/{voice}/with-timestamps`,
+  `eleven_multilingual_v2`, mp3; words built from the character alignment; cost = `character-cost` header (else text chars) ×
+  `PRICE_PER_1000_CHARACTERS` ($0.30, `.with_price_per_1000_characters`)). Empty voice → `DEFAULT_VOICE`. Plugged into the
+  real set in `app/src/lib.rs`. Seam 2 test `providers/tests/speech.rs`.
+- `Writer::fit_story(&FitBrief{story, language, duration_seconds, voiced_ms, word_target}) -> StoryDraft` trims/extends a voiced
+  Story; unchanged Lines must come back verbatim (only changed Lines are re-voiced). Required trait method; `ClaudeWriter`
+  implements it (story model, `fit_prompt`, story schema with the Story's beats; Seam 2 `recorded/anthropic/fit_ok.json`).
+- Voices step (`pipeline/voices.rs`): voices unvoiced Lines with `niche.style.narrator_voice` (empty = provider default),
+  sets running-step detail `Line k dari n`, places Lines (150 ms gap), and loops: outside ±10% and `fits < 2` → fit_story,
+  diff by Scene/Line position (changed Lines lose voice/words/duration), charge Writing + `fits+1` in one tx.
+- Studio query `production_voicing(id) -> Option<Voicing{target_ms, duration_ms, lines, voiced_lines, fits, scenes:
+  Vec<VoicedScene{duration_ms, lines: Vec<VoicedLine{character, text, start_ms, duration_ms, words: Vec<WordTiming>, audio}>}>}>`.
+  Storyboard/Captions can reuse it (word timings relative to the Line; Line start relative to its Scene).
+- Stand-ins: `StandInSpeech::set_ms_per_word(ms)` (miss the target on purpose), `.spoken()` (requests in order);
+  `Script::pass_next(n)` + `fail_next` makes a LATER call fail (e.g. the 2nd Line).
+- Web: `ProductionView.voicing: Option<VoicingView{voiced_lines, lines}>`; the Now card bar follows Lines while voicing.
+
+## Story Gate, Claude writer (from #10)
+
+- Migration `0009_story_gate.sql`: `scenes.beat/title`, `stories.rule_violations/factual_claims/checked_at/
+  edited_after_check`, `story_revisions`, productions status `rejected` (`ProductionStatus::Rejected`, "Ditolak").
+- Gates: `pipeline/gates.rs::waits(gate)` lists the gates that pause (Story now; #12 adds Storyboard there, #19 adds
+  Autopilot). Answer commands live in their own module (`studio/src/story_gate.rs`: `approve_story`, `reject_story`,
+  `request_story_revision`, `cancel_story_revision`, `edit_story` → `StoryGateError`; query `story_review`). Pattern:
+  conditional `UPDATE productions … WHERE status='waiting' AND step='x'` → `pipeline::set_step_state` (now
+  `pub(crate)`) → `log_event` → `Queue::enqueue(advance_job(id, next))`, one tx.
+- A revision re-queues the Story step; the step revises every pending revision, then re-checks.
+- Writer trait: `check_story(StoryCheckBrief) -> StoryCheck{rule_violations, factual_claims}`; `StoryBrief.revision:
+  Option<StoryRevision{previous, feedback}>` (reuse it for the duration-fit trim/extend); `SceneDraft` gained `beat`,
+  `title`. Each Production now charges 3 Writing entries (Story, check, Publish Kit). `StandInWriter` gives ≥ 1 Scene per
+  template beat (15 s Niche → 4 Scenes), `.claim(vec![FactualClaim])` scripts claims, its check flags avoid-list topics.
+- Real writer `providers::claude::ClaudeWriter` (plugged into app's real `Providers`): Messages API, `anthropic-version:
+  2026-10-21`, structured outputs (`output_config.format` json_schema; forced tool_choice is rejected on current
+  models), `fallbacks: "default"` + beta header, Opus 5.5 for Stories, Sonnet 5.5 for check/Publish Kit; cost from
+  `usage` × `ModelPrice` (priced as the answering model). Seam 2 recordings in `tests/recorded/anthropic/`.
+- Seam 1: `common::work_through_gates(studio, id)` runs the worker and approves gates until idle — extend it when
+  your gate waits.
+- Web: `web::story_gate` (`load_story_gate`, `answer_story_gate` Json with `StoryAnswer` enum), route
+  `/produksi/:id/story`; production detail shows a "Review Story" link while the Story waits. New components
+  `SceneCard` (VCyoo), `LineRow` (CCkM8), `SkeletonBlock` (NkwNL), `EyebrowTag` (imTes); `Alert` takes an action as
+  children. Icons: CircleMinus, Film, Mic, Text, WandSparkles. Utilities `bg-gradient-story-head`, `bg-gradient-skeleton`.
+- Gotcha: a big page view made `app` fail with "queries overflow the depth limit"; split it into `.into_any()` parts.
+- Gotcha: under load an `app` build takes 20–30 min here; run long cargo commands with `run_in_background`.
+
+## Real assembly: motion, Captions, ducking, library music (from #13)
+
+- Compositor: `Visual::AnimatedStill { image, motion: Motion }` (`ZoomIn/ZoomOut/PanLeft/PanRight/Parallax`,
+  `Motion::for_scene(i)` cycles so neighbours differ); each still is ONE input frame expanded by `zoompan` to
+  `round(duration*fps)` frames (module `compositor/src/motion.rs`). Motion Clips (#14) = new `Visual` variant there.
+- `Timeline.captions: Option<Captions{style: compositor::CaptionStyle, lines: Vec<CaptionLine{words: Vec<CaptionWord
+  {text, start, end}>}>}>` (times on the video timeline) → ASS script written next to the output and burned in with
+  the `ass` filter (libass; font "DejaVu Sans", `fonts-dejavu-core` installed in Docker/CI). Styling in
+  `compositor/src/captions.rs`. Studio maps `studio::CaptionStyle` → `compositor::CaptionStyle` in `assembly.rs`.
+- Music is ducked with `sidechaincompress` keyed on the mixed voices; Sound Effects (#Slice 5) should join the
+  voices mix (or the key) in `filter_graph`.
+- Compositor tests: `crates/compositor/tests/final_video.rs` renders tiny frames (fast) and inspects frames/audio
+  bands with ffmpeg (`frame()`, `band_level()`, `white_pixels()` helpers).
+- Music step: generation first; on a FATAL provider error it copies a track from `niche.style.music_folder`
+  (`music_library::pick_track(folder, mood, seed=production id)`: exact mood-tag match > shared words > any track)
+  into `music.<ext>`; no charge. Step detail `Mood: x · library · <tag> · <file>`. Retryable errors still retry.
+  Real `Providers.music` is still `Unavailable`, so real Productions need a Niche music library until Slice 5.
+
+## Trend research and Idea Gate (from #17)
+
+- Migration `0012_idea_research.sql`: `niches.novelty_threshold` (default 40), `productions.idea_id` now NULLable (research
+  Productions have no Idea until chosen), `idea_research` (one row per research run/round: guidance, stage, past_videos,
+  discarded), `research_sources` (signals per source per round), `ideas` gained research columns (`production_id`,
+  `research_round`, `angle`, `source_label`, 3 scores, `evidence` JSONB, `reasoning`, `edited`, `state` proposed/chosen/rejected).
+  #18 Idea Backlog: unchosen researched Ideas are `state='proposed'` rows of a Production whose gate passed; add expiry there.
+- Studio: `start_research(StartResearch{niche, format, video_budget, dry_run})` → Production that researches in the Idea step
+  and waits at `Gate::Idea`; `idea_gate(id) -> Option<IdeaGate{state, round, guidance, stages, ideas (score desc), discarded,
+  novelty_threshold, ..}>`; `choose_idea`, `edit_idea(IdeaEdit)`, `research_again(id, guidance)`, `reject_ideas` →
+  `IdeaGateError`. `set_novelty_threshold(niche, u8)`; `Niche.novelty_threshold`. Score = rounded mean of trend/fit/novelty
+  (`pipeline::total_score`). Autopilot (#19): hook in `pipeline/idea.rs` before `gates::review(ctx, Gate::Idea, ..)` and choose
+  the top Idea; schedules (#20) call `start_research`.
+- Providers: `providers::research` (`TrendSource` trait with `kind() -> TrendSourceKind::{WebSearch, YouTube}`, `TrendBrief`,
+  `Trends{signals, sources_read}`, `TrendSignal`, `IdeaBrief`/`IdeaDraft`/`Evidence`); `Providers.trends: Vec<Arc<dyn TrendSource>>`
+  (empty in `unavailable()`, test literals need `trends: Vec::new()`); `Writer::propose_ideas` (required method);
+  `Capability::Research`. Real: `claude::ClaudeWebSearch` (Sonnet 5.5 + `web_search_20260209`, NO structured outputs because
+  web search citations are always on; signals = cited pages; $0.01/search from `usage.server_tool_use`; handles `pause_turn`),
+  `research::youtube::YouTubeTrends` (mostPopular + search + statistics, cost 0, quota → fatal). A fatal source error skips that
+  source (stage `Failed`); retryable retries the step; recorded sources are never asked again.
+  `claude.rs` now has `post_messages`/`token_cost`/`check_stop_reason` helpers for new Claude adapters.
+- Stand-ins: `StandInTrends::{web_search(), youtube()}` (`set_signals`, `briefs()`, `script()`); stand-in writer's Novelty =
+  100 − word overlap with past videos.
+- Web: `web::idea_gate` (server fns `load_idea_gate`, `answer_idea_gate` Json `IdeaAnswer`), route `/produksi/:id/ide`
+  (`idea_gate_path`), page polls while researching. Components `IdeaCard` (nXCJM), shared `PipelineStrip` (k3tSzb, moved from
+  the Storyboard page; `productions::pipeline_strip(&Production)`). Icons: Globe, ListChecks, MessageCircle, Radar. Utility
+  `bg-gradient-research`. *Produksi Baru* has `research: bool` in its form.
+- Seam 1 harness `work_through_gates` chooses the top Idea at the Idea Gate.
+
+## Final Video & Publish Kit (from #14)
+
+- Migration `0013_publish_kit_thumbnail.sql`: `publish_kits.thumbnail` (chosen asset key; NULL = first option).
+- Publish Kit step stores Final assets `thumbnail-1..3.<ext>` (stills of Scenes spread first→last) and `publish-kit.txt`
+  (title, description, hashtags, AI-label reminder). `studio::AI_LABEL_REMINDER` is the reminder text.
+- Studio: `final_video(id) -> Option<FinalVideo{video: DeliveredFile{key, bytes}, width, height, fps, duration, captions,
+  publish_kit: PublishKit{title, description, hashtags, thumbnails: Vec<ThumbnailOption{file, chosen}>, file}, cost:
+  CostBreakdown{per_step: Vec<StepCost{step, cost}>, total}, made_at, working_files_retention, working_files_until}>`
+  (None until status Done; probes the MP4 with ffprobe). `choose_thumbnail(id, key)` → `ThumbnailError`.
+  Retention: `DEFAULT_WORKING_FILES_RETENTION` (14 days), `Studio::with_working_files_retention(..)`; until = Final Video
+  asset `created_at` + retention. #31: make it configurable (Config/settings) and delete Working Files after it.
+- Ledger: `Ledger::production_totals_by_step(id) -> Vec<(step slug, Cost)>`.
+- `StandInWriter::publish_kit_briefs()` records Publish Kit briefs.
+- Web: `web::final_video` (`load_final_video`, `choose_thumbnail`, `final_video_path` → `/produksi/:id/final`), page
+  `pages::FinalVideo` (S1-17), detail page links to it when done. Component `VideoPlayer` (eCuax; `poster: Option<String>`,
+  `aspect` class). `Chip` icon is now optional. Icons: BadgeAlert, Copy, Download, FileText. web-sys features `Clipboard`,
+  `Navigator` (copy buttons use `window().navigator().clipboard().write_text`). Downloads are `<a download=..>` on media URLs.
+
+## Concurrency cap, dashboard, live updates (from #9)
+
+- **Places** (`studio/src/pipeline/places.rs`): at most `MAX_RUNNING_PRODUCTIONS` (2) Productions have status `running`;
+  `queued` now means "in line, no job yet". Only `pipeline::admit(tx, now)` flips queued → running (oldest id first,
+  advisory lock) AND enqueues its `advance_job`. Never `Queue::enqueue(advance_job(..))` for a Production that isn't
+  running: put it in line with `pipeline::queue_production(tx, id, step, now)` (sets queued + step, then admits).
+  Whatever moves a Production out of `running` (gate wait, done, failed, cancel revision) must call `admit` in the same
+  tx. `Studio::advance` only runs jobs of `running` Productions. Start → running at once if a place is free.
+- Migration `0014_production_updates.sql`: triggers on productions, production_steps, production_events,
+  production_assets, scenes, spending → `pg_notify('production_updates', production_id)`. New per-Production tables
+  that pages show live should get the same trigger (`notify_production_update('<id column>')`).
+- Studio: `productions(Option<NicheId>) -> Vec<ProductionSummary>` (newest first, one query), `production_stats() ->
+  ProductionStats` (month = UTC calendar month of the clock), `production_updates() -> ProductionUpdates` (`next()` →
+  `ProductionId`; one PgListener connection each).
+- App: `app/src/live.rs` = ONE relay listener → broadcast → SSE `GET /api/produksi/live` (`web::live::LIVE_PATH`, event
+  `production`, data = comma-separated ids, coalesced 300 ms; stream ends on shutdown).
+- Web: `web::live::on_production_change(|change: Change| ..)` (browser-only EventSource; `change.touches(id)`); pages
+  bump a `version` signal in the Resource key and render with `<Transition>`. Used by dashboard + detail page; gate pages
+  still poll. `load_dashboard(niche)` server fn; status filter is client-side (`StatusFilter`).
+- Components: `StatTile`/`StatTone` (lS8P0), `ProductionRow` (BWq1Y), `Progress`/`ProgressFill` (E3wqS9, detail page uses
+  it too). `Segment` label is now `String`. Icons: FlaskConical, Hourglass. Deps: `futures-util` (app), `send_wrapper`
+  (web hydrate), web-sys `EventSource`, `MessageEvent`.
+
+## Retries, failure, resume (from #15)
+
+- Migration `0015_retries.sql`: drops `jobs.max_attempts`; adds `production_steps.retries` (automatic retries since the
+  step last started afresh). Next free number: 0016.
+- Retry decisions: `queue::RetryPolicy{max_attempts, first_backoff, max_backoff}` (`studio::RetryPolicy`, default 5 /
+  10 s / 10 min; `retry_at(&job, now) -> Option<time>`), held by Studio (`.with_retry_policy(..)`), from Config
+  `RETRY_MAX_ATTEMPTS` / `RETRY_BACKOFF_SECONDS`. `Job` no longer has `max_attempts`/`can_retry`; `queue::backoff` is
+  gone. New job kinds that retry: use `Studio::retry_at(job, &StepError, now)` (pipeline/mod.rs).
+- `studio.retry_production(id)` → `RetryProductionError::{ProductionNotFound, NotFailed, Studio}`: resets the failed
+  step (pending, detail NULL, retries 0), clears `error`, logs, `queue_production` at that step.
+  `StepProgress.retries`; `Step::label()` = Indonesian step name ("Suara", "Penggabungan", ...).
+- `studio::JOB_LEASE` is exported. Crash test pattern (`studio/tests/resume.rs`): a test-local provider wrapper that
+  returns `std::future::pending()` on its Nth call and notifies; spawn `work_through_gates`, `abort()` the task, restart
+  with `studio.clone().with_providers(..)`, advance the clock past `JOB_LEASE`.
+- Web: `ProductionView.failure: Option<FailureView{step, step_label, error, at, retries}>` (replaces `error`);
+  `StepView.retries`; server fn `retry_production` (`/api/production/retry`, form `id`, → bool). Detail page renders
+  `FailureCard` (qDEr3) and hides the Now card when failed; activity section has `id="aktivitas"`. Icon `RotateCcw`,
+  utility `bg-gradient-failure-card`.
