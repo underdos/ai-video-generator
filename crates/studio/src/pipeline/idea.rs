@@ -306,7 +306,7 @@ async fn research(
 
     let past_videos: Vec<String> = sqlx::query_scalar(
         "SELECT i.text FROM productions p JOIN ideas i ON i.id = p.idea_id \
-         WHERE p.niche_id = $1 AND p.id <> $2 AND p.status <> 'rejected' \
+         WHERE p.niche_id = $1 AND p.id <> $2 AND p.status NOT IN ('rejected', 'cancelled') \
          ORDER BY p.id DESC LIMIT $3",
     )
     .bind(ctx.production.niche.id.get())

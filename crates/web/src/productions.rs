@@ -108,6 +108,51 @@ pub struct ProductionView {
     pub voicing: Option<VoicingView>,
     /// One thumbnail per Scene, once the Production has a Story.
     pub scenes: Vec<SceneThumbView>,
+    /// The budget decision it waits for (S4-02 `jZt6w`).
+    pub budget_pause: Option<BudgetPauseView>,
+}
+
+/// The budget decision card (S4-02 `jZt6w`): the numbers and the three
+/// options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetPauseView {
+    /// `$6.40`: the estimate with every Scene an Animated Still.
+    pub estimate: String,
+    /// `$5.00`: the Production's Video Budget.
+    pub video_budget: String,
+    /// `$5.00`: the Niche's default, which a raise leaves alone.
+    pub niche_budget: String,
+    /// `$1.12`
+    pub spent: String,
+    /// `0 dari 12`: Scenes still planned as Motion Clips.
+    pub motion_clips: String,
+    pub scenes: u32,
+    /// `$6.50`: the budget *Naikkan budget* sets.
+    pub raise_to: String,
+    pub raise_to_cents: i64,
+    /// Whether any of the Niche's Review Gates is on Autopilot.
+    pub autopilot: bool,
+}
+
+/// An option of the budget decision card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BudgetChoice {
+    /// Raise this Production's Video Budget to `cents`.
+    Raise {
+        cents: i64,
+    },
+    BackToStoryGate,
+    Cancel,
+}
+
+/// How the budget decision went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BudgetAnswer {
+    Decided,
+    /// It no longer waits for a budget decision.
+    NotPaused,
+    /// The raise does not cover the estimate.
+    BudgetTooLow,
 }
 
 /// The failure card of a failed Production (S1-16 `qDEr3`).
@@ -188,7 +233,8 @@ pub struct ProductionRowView {
     pub portrait: bool,
     /// `4 mnt lalu`
     pub updated: String,
-    /// `queued`, `running`, `waiting`, `done`, `failed`, or `rejected`.
+    /// `queued`, `running`, `waiting`, `done`, `failed`, `rejected`, or
+    /// `cancelled`.
     pub status: String,
     pub dry_run: bool,
     /// The step it is at, e.g. `story`.
@@ -344,6 +390,7 @@ pub fn status_label(status: &str, dry_run: bool) -> String {
         "done" => "Selesai",
         "failed" => "Gagal",
         "rejected" => "Ditolak",
+        "cancelled" => "Dibatalkan",
         _ => "—",
     };
     if dry_run {
@@ -467,6 +514,8 @@ pub async fn load_dashboard(niche: Option<i64>) -> Result<DashboardView, ServerF
 /// Production `id` does not exist.
 #[server(endpoint = "production/load")]
 pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFnError> {
+    use studio::{Gate, GateMode};
+
     let studio = studio()?;
     let Some(production) = studio.production(id.into()).await.map_err(internal)? else {
         return Ok(None);
@@ -484,7 +533,18 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .await
         .map_err(internal)?;
     let storyboard = studio.storyboard(id.into()).await.map_err(internal)?;
+    let autopilot = match studio.niche(production.niche).await.map_err(internal)? {
+        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard]
+            .into_iter()
+            .any(|gate| niche.review_gates.mode(gate) == GateMode::Autopilot),
+        None => false,
+    };
+    let budget_pause = production
+        .budget_pause
+        .as_ref()
+        .map(|pause| convert::budget_pause(pause, autopilot));
     let mut view = convert::view(production, &spending, &activity);
+    view.budget_pause = budget_pause;
     view.voicing = voicing.map(|voicing| VoicingView {
         voiced_lines: voicing.voiced_lines,
         lines: voicing.lines,
@@ -555,17 +615,40 @@ fn internal(error: studio::Error) -> ServerFnError {
     ServerFnError::new("Terjadi kesalahan di server.")
 }
 
+/// The budget decision card's answer: `POST /api/production/budget` (Json
+/// `{id, choice}`).
+#[server(endpoint = "production/budget", input = Json)]
+pub async fn decide_budget(id: i64, choice: BudgetChoice) -> Result<BudgetAnswer, ServerFnError> {
+    use studio::{BudgetDecision, BudgetDecisionError, Usd};
+
+    let decision = match choice {
+        BudgetChoice::Raise { cents } => BudgetDecision::RaiseBudget(Usd::from_cents(cents)),
+        BudgetChoice::BackToStoryGate => BudgetDecision::BackToStoryGate,
+        BudgetChoice::Cancel => BudgetDecision::Cancel,
+    };
+    match studio()?.decide_budget(id.into(), decision).await {
+        Ok(()) => Ok(BudgetAnswer::Decided),
+        Err(BudgetDecisionError::ProductionNotFound | BudgetDecisionError::NotPaused) => {
+            Ok(BudgetAnswer::NotPaused)
+        }
+        Err(BudgetDecisionError::BudgetTooLow { .. }) => Ok(BudgetAnswer::BudgetTooLow),
+        Err(BudgetDecisionError::Studio(error)) => Err(internal(error)),
+    }
+}
+
 /// Between Studio's Production types and the browser's.
 #[cfg(feature = "ssr")]
 mod convert {
     use studio::{
-        Activity, AspectRatio, Capability, Cost, Production, ProductionProblem, ProductionStats,
-        ProductionStatus, ProductionSummary, Provider, SpendingEntry, Step, StepState, Storyboard,
+        Activity, AspectRatio, BudgetPause, Capability, Cost, Production, ProductionProblem,
+        ProductionStats, ProductionStatus, ProductionSummary, Provider, SpendingEntry, Step,
+        StepState, Storyboard,
     };
 
     use super::{
-        ActivityView, FailureView, ProductionFieldError, ProductionRowView, ProductionView,
-        SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url, step_title,
+        ActivityView, BudgetPauseView, FailureView, ProductionFieldError, ProductionRowView,
+        ProductionView, SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url,
+        step_title,
     };
     use crate::niches::duration_label;
 
@@ -593,6 +676,21 @@ mod convert {
             ProductionStatus::Done => "done",
             ProductionStatus::Failed => "failed",
             ProductionStatus::Rejected => "rejected",
+            ProductionStatus::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn budget_pause(pause: &BudgetPause, autopilot: bool) -> BudgetPauseView {
+        BudgetPauseView {
+            estimate: pause.estimate.to_string(),
+            video_budget: pause.video_budget.to_string(),
+            niche_budget: pause.niche_budget.to_string(),
+            spent: pause.spent.to_string(),
+            motion_clips: format!("{} dari {}", pause.motion_clips, pause.scenes),
+            scenes: pause.scenes,
+            raise_to: pause.raise_to.to_string(),
+            raise_to_cents: pause.raise_to.cents(),
+            autopilot,
         }
     }
 
@@ -703,6 +801,7 @@ mod convert {
                 .collect(),
             voicing: None,
             scenes: Vec::new(),
+            budget_pause: None,
         }
     }
 
@@ -776,6 +875,7 @@ mod convert {
         let progress_label = match row.status {
             ProductionStatus::Queued => "Antre · menunggu giliran".to_owned(),
             ProductionStatus::Running => step_title(step, "running").to_owned(),
+            ProductionStatus::Waiting if row.budget_paused => "Menunggu keputusan biaya".to_owned(),
             ProductionStatus::Waiting => match gate_name(step) {
                 Some(gate) => format!("Menunggu review {gate}"),
                 None => "Menunggu keputusan".to_owned(),
@@ -783,6 +883,7 @@ mod convert {
             ProductionStatus::Done => "Final Video siap".to_owned(),
             ProductionStatus::Failed => format!("{} gagal", step_title(step, "pending")),
             ProductionStatus::Rejected => "Ditolak di Review Gate".to_owned(),
+            ProductionStatus::Cancelled => "Dibatalkan di keputusan biaya".to_owned(),
         };
         ProductionRowView {
             id: row.id.get(),

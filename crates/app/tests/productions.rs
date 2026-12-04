@@ -10,11 +10,11 @@ use std::time::Duration;
 use app::{Config, Role};
 use common::{request, request_json, signed_in_cookie, start_serve};
 use db::testing::TestDb;
-use providers::stand_in::StandInSpeech;
-use providers::{ProviderError, Providers};
+use providers::stand_in::{StandInImages, StandInSpeech};
+use providers::{Cost, ProviderError, Providers};
 use serde_json::json;
 use studio::{
-    AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Step, Studio,
+    AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Step, Studio, Usd,
 };
 
 async fn studio(url: &str) -> Studio {
@@ -368,4 +368,87 @@ async fn a_failed_production_shows_its_failing_step_and_retries_from_it() {
     assert_eq!(retried.body, "true");
     assert_eq!(production.status, ProductionStatus::Running);
     assert_eq!(production.step, Step::Voices);
+}
+
+#[tokio::test]
+async fn a_production_paused_for_a_budget_decision_shows_the_numbers_and_takes_a_raise() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    // Stills cost 4 cents each: four of them are over a $0.10 Video Budget.
+    let images = StandInImages::new();
+    images.script().charge(Cost::from_cents(4));
+    let assets = std::env::temp_dir().join(format!("budget-page-{}", uuid::Uuid::new_v4()));
+    let studio = studio(&test_db.url)
+        .await
+        .with_assets(AssetStore::new(&assets))
+        .with_providers(Providers {
+            images: Arc::new(images),
+            ..Providers::stand_ins()
+        });
+    let niche = short_niche(&studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: Some(Usd::from_cents(10)),
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let path = format!("/produksi/{}", id.get());
+
+    let paused = request(&app, "GET", &path, Some(&session), &[]).await.body;
+    let too_low = request_json(
+        &app,
+        "/api/production/budget",
+        &session,
+        &json!({ "id": id.get(), "choice": { "Raise": { "cents": 15 } } }),
+    )
+    .await;
+    let raised = request_json(
+        &app,
+        "/api/production/budget",
+        &session,
+        &json!({ "id": id.get(), "choice": { "Raise": { "cents": 50 } } }),
+    )
+    .await;
+    let production = studio.production(id).await.unwrap().unwrap();
+
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(&assets);
+    assert!(paused.contains(r#"data-pencil-id="jZt6w""#), "{paused}");
+    assert!(
+        paused.contains("Video Budget tidak cukup, bahkan setelah Downgrade"),
+        "{paused}"
+    );
+    assert!(paused.contains("Dijeda · biaya"), "{paused}");
+    assert!(paused.contains("Keputusan biaya"), "{paused}");
+    assert!(paused.contains("0 dari 4"), "{paused}");
+    assert!(paused.contains("Lanjutkan dengan $0.50"), "{paused}");
+    assert!(
+        paused.contains("Jadi $0.50. Default Niche tetap $3.00."),
+        "{paused}"
+    );
+    assert!(
+        paused.contains("Kembali ke Story Gate dan persingkat"),
+        "{paused}"
+    );
+    assert!(
+        paused.contains("Biaya terpakai $0.16 tidak kembali."),
+        "{paused}"
+    );
+    assert!(
+        !paused.contains("Buka Storyboard Gate"),
+        "not the Storyboard Gate: {paused}"
+    );
+    assert_eq!(too_low.status, 200, "{}", too_low.body);
+    assert_eq!(too_low.body, r#""BudgetTooLow""#);
+    assert_eq!(raised.body, r#""Decided""#);
+    assert_eq!(production.video_budget, Usd::from_cents(50));
+    assert_eq!(production.budget_pause, None);
 }

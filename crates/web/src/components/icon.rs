@@ -73,6 +73,9 @@ pub enum IconName {
     User,
     UserPlus,
     Send,
+    Scale,
+    Scissors,
+    CircleStop,
 }
 
 #[component]
@@ -346,6 +349,27 @@ pub fn Icon(
         IconName::Smartphone => view! {
             <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
             <path d="M12 18h.01" />
+        }
+        .into_any(),
+        IconName::Scale => view! {
+            <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+            <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+            <path d="M7 21h10" />
+            <path d="M12 3v18" />
+            <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" />
+        }
+        .into_any(),
+        IconName::Scissors => view! {
+            <circle cx="6" cy="6" r="3" />
+            <path d="M8.12 8.12 12 12" />
+            <path d="M20 4 8.12 15.88" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M14.8 14.8 20 20" />
+        }
+        .into_any(),
+        IconName::CircleStop => view! {
+            <circle cx="12" cy="12" r="10" />
+            <rect x="9" y="9" width="6" height="6" rx="1" />
         }
         .into_any(),
         IconName::TrendingUp => view! {

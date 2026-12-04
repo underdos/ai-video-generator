@@ -39,6 +39,8 @@ pub struct ProductionSummary {
     /// Whether the Monthly Spending Limit holds it: it would run, but the
     /// month's spending has reached the limit.
     pub paused: bool,
+    /// Whether it waits for the Operator's budget decision (US 67).
+    pub budget_paused: bool,
     /// Asset key of the first Scene's still, once made.
     pub thumbnail: Option<String>,
     pub error: Option<String>,
@@ -94,6 +96,8 @@ impl Studio {
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.status, p.step, p.error, \
              p.created_at, p.updated_at, s.state AS step_state, s.detail AS step_detail, \
+             p.status = 'waiting' AND p.budget_pause_estimate_micros IS NOT NULL \
+             AS budget_paused, \
              (SELECT count(*) FROM production_steps d \
               WHERE d.production_id = p.id AND d.state = 'done') AS steps_done, \
              (SELECT COALESCE(sum(cost_micros), 0)::BIGINT FROM spending \
@@ -139,6 +143,7 @@ impl Studio {
                         .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
                     step_state,
                     paused: paused_by_limit(halted, dry_run, status, step_state),
+                    budget_paused: row.try_get("budget_paused")?,
                     step_detail: row.try_get("step_detail")?,
                     steps_done: u32::try_from(steps_done).unwrap_or(0),
                     spent: Cost::from_micros(row.try_get("spent_micros")?),

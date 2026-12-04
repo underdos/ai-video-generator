@@ -524,8 +524,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   choices last. The Visuals step runs the estimate again (Scenes with clips are committed), then makes clips: Scene split
   into `longest_clip` pieces, piece k>0 starts from `Compositor::last_frame` of piece k-1; each piece stored + charged in
   one tx (`clip_assets` append guarded by cardinality). Storyboard Gate on Autopilot holds (`"Autopilot menahan Storyboard Gate: N Scene di-Downgrade …"`) when any Scene is
-  Downgraded (`visuals::downgraded`, checked in `gates::review`). **#27: `visuals::over_budget` is the hook where the budget pause
-  must return `Wait` (even under Autopilot); today it only logs.** #28 Quality Check: Downgrade = set `visual_kind =
+  Downgraded (`visuals::downgraded`, checked in `gates::review`). Over budget even fully Downgraded → budget decision pause (see #27). #28 Quality Check: Downgrade = set `visual_kind =
   'animated_still', downgraded = true`.
 - Compositor: `Visual::MotionClip { clips }` (scaled+cropped to the frame at the Timeline fps, concatenated, last frame held
   if short, trimmed to the Scene; clip audio never mapped). `Compositor::last_frame(video, png)`.
@@ -688,6 +687,27 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`NicheTab::Music`), page `pages::EditNicheMusic` (S5-01 `lab9Q`): left = Background Music card (`M8NIT`, source radios +
   ducking slider + timeline preview), right column `nz2Yv` = *Pratinjau musik terakhir* (`EU8GE`). **#30**: add the Sound
   Effect card (`x2Nmx`) at the top of `nz2Yv` and the SFX row to the timeline preview. `niche_style::convert` is `pub(crate)`.
+
+## Budget decision pause (from #27)
+
+- Migration `0026_budget_pause.sql`: `productions.budget_pause_estimate_micros` (NULL = not paused for a budget decision),
+  productions status `cancelled` (`ProductionStatus::Cancelled`, "Dibatalkan"), Telegram notification kind `budget`.
+- Pipeline: `StepOutcome::BudgetPause{estimate}` (no Gate; ignores Autopilot). `visuals::plan` returns `Some(estimate)` when
+  even every Scene Downgraded is over budget (plan NOT recorded, so the Storyboard step re-plans from scratch when it runs
+  again); `visuals::run` returns the pause itself. `finish_step` → `budget_pause::pause` (step `waiting` "Keputusan biaya",
+  status `waiting`, log, `NotificationEvent::BudgetPause` under the gate toggle, `admit`).
+- A budget pause at the Storyboard step is NOT the Storyboard Gate: `lock_at_gate` refuses (`NotAtGate`) and
+  `Storyboard.at_gate` is false. Code that treats "waiting at step X" as a gate should check `Production.budget_pause`.
+- Studio: `Production.budget_pause: Option<BudgetPause{step, estimate, video_budget, niche_budget, spent, motion_clips, scenes,
+  raise_to}>` (`raise_to` = estimate rounded up to the next $0.50), `ProductionSummary.budget_paused`;
+  `decide_budget(id, BudgetDecision::{RaiseBudget(Usd), BackToStoryGate, Cancel})` → `BudgetDecisionError::{ProductionNotFound,
+  NotPaused, BudgetTooLow{estimate}, Studio}`. Raise = this Production's `video_budget_cents` only, step re-queued. Back =
+  Story step `waiting` at the Story Gate, Voices..Visuals reset to pending, `first_estimate_micros` cleared. Cancel = status
+  `cancelled`, paused step `failed` "Produksi dibatalkan".
+- Web: `ProductionView.budget_pause: Option<BudgetPauseView>`, server fn `decide_budget` (`/api/production/budget`, Json
+  `{id, choice: BudgetChoice}`) → `BudgetAnswer`. Detail page shows `BudgetDecisionCard` (jZt6w) instead of the Now card,
+  badge "Dijeda · biaya", step "Keputusan biaya", and the Info column cancel button (bsuOw). Icons: Scale, Scissors, CircleStop.
+  Utility `bg-gradient-budget-decision`.
 
 ## Sound Effects per Scene (from #30)
 

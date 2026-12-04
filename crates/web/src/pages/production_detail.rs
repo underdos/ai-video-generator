@@ -4,15 +4,16 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, Button, Icon, IconName, PipelineStep, PipelineStepState,
-    Progress, TopBar,
+    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, Icon, IconName, PipelineStep,
+    PipelineStepState, Progress, TopBar,
 };
 use crate::final_video::final_video_path;
 use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::productions::{
-    FailureView, PRODUCTIONS_PATH, ProductionView, RetryProduction, SceneThumbView, StepView,
-    load_production, status_label, step_title, storyboard_path,
+    BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
+    ProductionView, RetryProduction, SceneThumbView, StepView, load_production, status_label,
+    step_title, storyboard_path,
 };
 use crate::story_gate::story_gate_path;
 
@@ -21,8 +22,9 @@ use crate::story_gate::story_gate_path;
 /// 14`, and the voiced duration), the Scene thumbnails, the activity log,
 /// and spending. A Dry Run shows the S1-15 banner (`OgKVQ`); a failed
 /// Production shows S1-16 (`LUMK3`): the failing step, the error, and
-/// *Coba lagi dari langkah ini*. The page reloads whenever this Production
-/// changes (US 91).
+/// *Coba lagi dari langkah ini*. A Production paused for a budget decision
+/// shows S4-02 (`d8OqL`): the numbers and the three options. The page
+/// reloads whenever this Production changes (US 91).
 #[component]
 pub fn ProductionDetail() -> impl IntoView {
     let params = use_params_map();
@@ -158,7 +160,7 @@ fn status_tone(status: &str) -> BadgeTone {
         "running" => BadgeTone::Info,
         "waiting" => BadgeTone::Warning,
         "done" => BadgeTone::Success,
-        "failed" | "rejected" => BadgeTone::Danger,
+        "failed" | "rejected" | "cancelled" => BadgeTone::Danger,
         _ => BadgeTone::Neutral,
     }
 }
@@ -230,6 +232,246 @@ fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl In
                 </p>
             </Show>
         </section>
+    }
+}
+
+/// One option of the budget decision card (`Y5eB7g` chosen, `AJqCh` not).
+fn budget_option(
+    choice: RwSignal<u8>,
+    value: u8,
+    pencil_id: &'static str,
+    icon: IconName,
+    title: &'static str,
+    description: String,
+) -> impl IntoView + use<> {
+    let selected = move || choice.get() == value;
+    let row_class = move || {
+        if selected() {
+            "flex w-full cursor-pointer items-center gap-[var(--space-3)] p-[14px] rounded-[var(--radius-md)] bg-[var(--accent-soft)] border border-[color:var(--accent-border)]"
+        } else {
+            "flex w-full cursor-pointer items-center gap-[var(--space-3)] p-[14px] rounded-[var(--radius-md)] bg-[var(--bg-raised)] border border-[color:var(--border)] hover:border-[color:var(--border-strong)]"
+        }
+    };
+    let radio_class = move || {
+        if selected() {
+            "size-[18px] shrink-0 rounded-[var(--radius-pill)] bg-[var(--on-accent)] border-[5px] border-[color:var(--accent)]"
+        } else {
+            "size-[18px] shrink-0 rounded-[var(--radius-pill)] bg-[var(--surface)] border border-[color:var(--border-strong)]"
+        }
+    };
+    let icon_class = move || {
+        if selected() {
+            "flex shrink-0 text-[color:var(--accent-hover)]"
+        } else {
+            "flex shrink-0 text-[color:var(--text-secondary)]"
+        }
+    };
+    view! {
+        <label data-pencil-id=pencil_id class=row_class>
+            <input
+                type="radio"
+                name="budget_decision"
+                value=value.to_string()
+                class="sr-only"
+                prop:checked=selected
+                on:change=move |_| choice.set(value)
+            />
+            <span aria-hidden="true" class=radio_class></span>
+            <span class=icon_class>
+                <Icon name=icon size=16 />
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                <span class="text-[14px] font-medium text-[color:var(--text-primary)]">{title}</span>
+                <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                    {description}
+                </span>
+            </span>
+        </label>
+    }
+}
+
+/// One number of the budget decision card (`UrCm8`, ...).
+fn budget_number(
+    pencil_id: &'static str,
+    key: &'static str,
+    value: String,
+    value_class: &'static str,
+) -> impl IntoView + use<> {
+    view! {
+        <div
+            data-pencil-id=pencil_id
+            class="flex min-w-[110px] flex-1 flex-col gap-[2px] p-[12px] rounded-[var(--radius-sm)] bg-[var(--bg-raised)] border border-[color:var(--border)]"
+        >
+            <span class="text-[length:var(--text-2xs)] text-[color:var(--text-muted)]">{key}</span>
+            <span class=value_class>{value}</span>
+        </div>
+    }
+}
+
+/// S4-02 `jZt6w`: even with every Scene an Animated Still the estimate is
+/// over the Video Budget. The Operator raises the budget for this
+/// Production only, goes back to the Story Gate, or cancels (US 67).
+#[component]
+fn BudgetDecisionCard(id: i64, pause: BudgetPauseView, version: RwSignal<u32>) -> impl IntoView {
+    let decide = ServerAction::<DecideBudget>::new();
+    let refused = RwSignal::new(None::<&'static str>);
+    Effect::new(move |_| match decide.value().get() {
+        Some(Ok(BudgetAnswer::Decided)) => version.update(|v| *v += 1),
+        Some(Ok(BudgetAnswer::BudgetTooLow)) => {
+            refused.set(Some("Budget baru belum menutup perkiraan biaya."));
+        }
+        Some(Ok(BudgetAnswer::NotPaused)) => refused.set(Some(
+            "Produksi ini tidak lagi menunggu keputusan biaya. Muat ulang halaman.",
+        )),
+        Some(Err(_)) => refused.set(Some("Terjadi kesalahan di server. Coba lagi.")),
+        None => {}
+    });
+    let choice = RwSignal::new(0_u8);
+    let raise_cents = pause.raise_to_cents;
+    let raise_label = format!("Lanjutkan dengan {}", pause.raise_to);
+    let confirm_label = move || match choice.get() {
+        0 => raise_label.clone(),
+        1 => "Kembali ke Story Gate".to_owned(),
+        _ => "Batalkan Produksi".to_owned(),
+    };
+    let confirm = move |_| {
+        refused.set(None);
+        let choice = match choice.get_untracked() {
+            0 => BudgetChoice::Raise { cents: raise_cents },
+            1 => BudgetChoice::BackToStoryGate,
+            _ => BudgetChoice::Cancel,
+        };
+        decide.dispatch(DecideBudget { id, choice });
+    };
+    let why = if pause.autopilot {
+        "Semua Scene sudah Animated Still, jadi Downgrade tidak bisa menurunkan biaya lagi. Keputusan biaya selalu ditanyakan ke Anda, meski Autopilot aktif."
+    } else {
+        "Semua Scene sudah Animated Still, jadi Downgrade tidak bisa menurunkan biaya lagi. Keputusan biaya selalu ditanyakan ke Anda."
+    };
+    view! {
+        <section
+            data-pencil-id="jZt6w"
+            aria-labelledby="budget-decision-title"
+            class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-budget-decision border border-[color:color-mix(in_srgb,var(--warning)_40%,transparent)]"
+        >
+            <div data-pencil-id="spu13" class="flex w-full items-center gap-[10px]">
+                <Icon name=IconName::Scale size=20 class="shrink-0 text-[color:var(--warning)]" />
+                <h2
+                    id="budget-decision-title"
+                    class="flex-1 text-[18px] font-normal text-[color:var(--text-primary)]"
+                >
+                    "Video Budget tidak cukup, bahkan setelah Downgrade"
+                </h2>
+            </div>
+            <div data-pencil-id="erMK0" class="flex w-full flex-wrap gap-[var(--space-3)]">
+                {budget_number(
+                    "UrCm8",
+                    "Perkiraan total",
+                    pause.estimate.clone(),
+                    "font-[family-name:var(--font-mono)] text-[18px] text-[color:var(--warning)]",
+                )}
+                {budget_number(
+                    "sqLmu",
+                    "Video Budget",
+                    pause.video_budget.clone(),
+                    "font-[family-name:var(--font-mono)] text-[18px] text-[color:var(--text-primary)]",
+                )}
+                {budget_number(
+                    "K05i7y",
+                    "Sudah terpakai",
+                    pause.spent.clone(),
+                    "font-[family-name:var(--font-mono)] text-[18px] text-[color:var(--text-secondary)]",
+                )}
+                {budget_number(
+                    "C2kYTh",
+                    "Motion Clip tersisa",
+                    pause.motion_clips.clone(),
+                    "font-[family-name:var(--font-mono)] text-[18px] text-[color:var(--text-secondary)]",
+                )}
+            </div>
+            <p
+                data-pencil-id="D9GsjD"
+                class="text-[length:var(--text-sm)] leading-[1.55] text-[color:var(--text-secondary)]"
+            >
+                {why}
+            </p>
+            <div
+                data-pencil-id="Yhkkh"
+                role="radiogroup"
+                aria-label="Keputusan biaya"
+                class="flex w-full flex-col gap-[var(--space-2)]"
+            >
+                {budget_option(
+                    choice,
+                    0,
+                    "Y5eB7g",
+                    IconName::TrendingUp,
+                    "Naikkan budget untuk Produksi ini saja",
+                    format!("Jadi {}. Default Niche tetap {}.", pause.raise_to, pause.niche_budget),
+                )}
+                {budget_option(
+                    choice,
+                    1,
+                    "AJqCh",
+                    IconName::Scissors,
+                    "Kembali ke Story Gate dan persingkat",
+                    "Persingkat Story di Story Gate; suara dan Storyboard dibuat ulang setelahnya."
+                        .to_owned(),
+                )}
+                {budget_option(
+                    choice,
+                    2,
+                    "QyQ7U",
+                    IconName::CircleStop,
+                    "Batalkan Produksi",
+                    format!("Biaya terpakai {} tidak kembali.", pause.spent),
+                )}
+            </div>
+            <div data-pencil-id="doXkr" class="flex w-full justify-end">
+                <Button icon=IconName::Check disabled=decide.pending() on:click=confirm>
+                    {confirm_label}
+                </Button>
+            </div>
+            {move || {
+                refused
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <p role="alert" class="text-[length:var(--text-sm)] text-[color:var(--danger)]">
+                                {message}
+                            </p>
+                        }
+                    })
+            }}
+        </section>
+    }
+}
+
+/// S4-02 `bsuOw`: cancels the Production paused for a budget decision.
+#[component]
+fn CancelProductionButton(id: i64, version: RwSignal<u32>) -> impl IntoView {
+    let decide = ServerAction::<DecideBudget>::new();
+    Effect::new(move |_| {
+        if decide.value().get().is_some() {
+            version.update(|v| *v += 1);
+        }
+    });
+    view! {
+        <Button
+            kind=ButtonKind::Danger
+            icon=IconName::CircleStop
+            class="w-full"
+            disabled=decide.pending()
+            on:click=move |_| {
+                decide
+                    .dispatch(DecideBudget {
+                        id,
+                        choice: BudgetChoice::Cancel,
+                    });
+            }
+        >
+            "Batalkan Produksi"
+        </Button>
     }
 }
 
@@ -305,6 +547,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
             "Semua Idea ditolak · Produksi dihentikan".to_owned()
         }
         "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
+        "cancelled" => "Produksi dibatalkan".to_owned(),
         _ => current.as_ref().map_or_else(
             || "Menunggu".to_owned(),
             |step| step_title(&step.slug, &step.state).to_owned(),
@@ -313,7 +556,8 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
     let now_label = current.as_ref().map(step_meta).unwrap_or_default();
     // The Storyboard Gate is answered on its own screen (US 64).
     let storyboard_link = (production.status == "waiting"
-        && production.current_step == "storyboard")
+        && production.current_step == "storyboard"
+        && production.budget_pause.is_none())
         .then(|| {
             view! {
                 <A
@@ -339,13 +583,20 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         .steps
         .iter()
         .map(|step| {
-            view! {
-                <PipelineStep
-                    state=step_state(&step.state)
-                    title=step_title(&step.slug, &step.state)
-                    meta=step_meta(step)
-                />
-            }
+            // The step that paused for a budget decision (S4-02 `UyAgF`).
+            let budget = production
+                .budget_pause
+                .as_ref()
+                .filter(|_| step.slug == production.current_step && step.state == "waiting");
+            let (title, meta) = match budget {
+                Some(pause) if pause.autopilot => (
+                    "Keputusan biaya",
+                    "Menunggu Anda · Autopilot dijeda".to_owned(),
+                ),
+                Some(_) => ("Keputusan biaya", "Menunggu Anda".to_owned()),
+                None => (step_title(&step.slug, &step.state), step_meta(step)),
+            };
+            view! { <PipelineStep state=step_state(&step.state) title=title meta=meta /> }
         })
         .collect_view();
     let activity = production
@@ -418,8 +669,17 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         }
     };
 
-    // A failed Production shows the failure card instead (S1-16).
-    let now_card = (production.status != "failed").then(move || {
+    // A failed Production shows the failure card instead (S1-16), one
+    // paused for a budget decision the decision card (S4-02).
+    let budget_card = production
+        .budget_pause
+        .clone()
+        .map(|pause| view! { <BudgetDecisionCard id=production.id pause version /> }.into_any());
+    let cancel_button = production
+        .budget_pause
+        .is_some()
+        .then(|| view! { <CancelProductionButton id=production.id version /> }.into_any());
+    let now_card = (production.status != "failed" && production.budget_pause.is_none()).then(move || {
         view! {
             <section
                 data-pencil-id="YQfxQ"
@@ -475,6 +735,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                         <ol class="flex flex-col">{steps}</ol>
                     </section>
                     <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
+                        {budget_card}
                         {now_card}
                         <section
                             id="aktivitas"
@@ -499,6 +760,9 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                         >
                             {if production.paused {
                                 view! { <Badge tone=BadgeTone::Danger label="Dijeda · batas" /> }
+                                    .into_any()
+                            } else if production.budget_pause.is_some() {
+                                view! { <Badge tone=BadgeTone::Warning label="Dijeda · biaya" /> }
                                     .into_any()
                             } else {
                                 view! {
@@ -538,6 +802,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                             </div>
                             {spending}
                         </section>
+                        {cancel_button}
                     </div>
                 </div>
             </main>

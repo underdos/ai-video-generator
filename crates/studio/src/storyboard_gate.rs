@@ -169,11 +169,13 @@ impl Studio {
         .bind(id.get())
         .fetch_all(&mut *conn)
         .await?;
-        let first_estimate: Option<i64> =
-            sqlx::query_scalar("SELECT first_estimate_micros FROM productions WHERE id = $1")
-                .bind(id.get())
-                .fetch_one(&mut *conn)
-                .await?;
+        let (first_estimate, budget_paused): (Option<i64>, bool) = sqlx::query_as(
+            "SELECT first_estimate_micros, budget_pause_estimate_micros IS NOT NULL \
+             FROM productions WHERE id = $1",
+        )
+        .bind(id.get())
+        .fetch_one(&mut *conn)
+        .await?;
         let characters = pipeline::cast_references(&mut conn, id, &record.niche).await?;
         drop(conn);
         let providers = if record.dry_run {
@@ -251,7 +253,9 @@ impl Studio {
         Ok(Some(Storyboard {
             production: id,
             idea: record.idea,
-            at_gate: record.status == ProductionStatus::Waiting && record.step == Step::Storyboard,
+            at_gate: record.status == ProductionStatus::Waiting
+                && record.step == Step::Storyboard
+                && !budget_paused,
             voice_track,
             voiced: scenes.iter().map(|scene| scene.duration).sum(),
             estimated_cost: scenes
@@ -410,15 +414,22 @@ impl Studio {
         tx: &mut sqlx::PgConnection,
         production: ProductionId,
     ) -> Result<bool, StoryboardGateError> {
-        let row =
-            sqlx::query("SELECT status, step, dry_run FROM productions WHERE id = $1 FOR UPDATE")
-                .bind(production.get())
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(StoryboardGateError::ProductionNotFound)?;
+        let row = sqlx::query(
+            "SELECT status, step, dry_run, budget_pause_estimate_micros IS NOT NULL AS budget_paused \
+             FROM productions WHERE id = $1 FOR UPDATE",
+        )
+        .bind(production.get())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoryboardGateError::ProductionNotFound)?;
         let status: String = row.try_get("status")?;
         let step: String = row.try_get("step")?;
-        if status != ProductionStatus::Waiting.code() || step != Step::Storyboard.slug() {
+        // A budget decision pause at the Storyboard step is not the gate.
+        let budget_paused: bool = row.try_get("budget_paused")?;
+        if status != ProductionStatus::Waiting.code()
+            || step != Step::Storyboard.slug()
+            || budget_paused
+        {
             return Err(StoryboardGateError::NotAtGate);
         }
         Ok(row.try_get("dry_run")?)

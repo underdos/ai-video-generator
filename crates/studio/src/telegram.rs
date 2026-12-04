@@ -187,6 +187,8 @@ pub(crate) enum NotificationEvent {
     Failed,
     /// Autopilot passed the gate; goes into the daily summary.
     AutopilotPassed(Gate),
+    /// The Production paused for a budget decision (US 67).
+    BudgetPause,
 }
 
 /// Records `event` of `production` for delivery, within the caller's
@@ -204,6 +206,7 @@ pub(crate) async fn notify(
         }
         NotificationEvent::FinalVideo => ("final_video", "notify_final_video", None, None),
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
+        NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
         NotificationEvent::AutopilotPassed(gate) => (
             "autopilot",
             "notify_autopilot",
@@ -660,7 +663,9 @@ impl Studio {
                 let Some(gate) = pending.detail.as_deref().and_then(gate_from_slug) else {
                     return Ok(None);
                 };
-                if production.status != ProductionStatus::Waiting || production.step != gate.step()
+                if production.status != ProductionStatus::Waiting
+                    || production.step != gate.step()
+                    || production.budget_pause.is_some()
                 {
                     return Ok(None);
                 }
@@ -797,6 +802,29 @@ impl Studio {
                         format!("“{title}” · {} ({error})", production.step.label()),
                     ],
                     buttons: vec![row],
+                }
+            }
+            "budget" => {
+                let Some(pause) = &production.budget_pause else {
+                    return Ok(None);
+                };
+                let open = link("Putuskan di web ↗", paths::production(id.get()));
+                let mut lines = vec![
+                    format!("{niche} · “{title}”"),
+                    format!(
+                        "Perkiraan {} · Video Budget {} · terpakai {}",
+                        pause.estimate, pause.video_budget, pause.spent
+                    ),
+                    "Semua Scene sudah Animated Still. Autopilot tidak berlaku untuk keputusan biaya."
+                        .into(),
+                ];
+                if open.is_none() {
+                    lines.push("Buka Produksi ini di web UI untuk memutuskan.".into());
+                }
+                Message {
+                    title: "⚖️ Keputusan biaya menunggu".into(),
+                    lines,
+                    buttons: open.map(|b| vec![b]).into_iter().collect(),
                 }
             }
             _ => return Ok(None),
