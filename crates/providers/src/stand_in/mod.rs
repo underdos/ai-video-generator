@@ -7,8 +7,10 @@
 //! a test keeps one clone and hands another to Studio.
 //!
 //! Output is placeholder but real: Stories sized to the Word Budget, WAV
-//! voices with word timings at a steady pace, PNG stills, and a WAV music
-//! bed, so the Compositor can assemble a playable Final Video from them.
+//! voices with word timings at a steady pace, PNG stills, MP4 Motion Clips
+//! (made with `ffmpeg`, with a tone on their own audio track that the
+//! Compositor must discard), and a WAV music bed, so the Compositor can
+//! assemble a playable Final Video from them.
 //! Trend sources report a few placeholder signals (or the ones a test sets),
 //! and the writer proposes Ideas from them, scoring Novelty by how many
 //! words they share with the Niche's past videos.
@@ -16,8 +18,9 @@
 mod encode;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
@@ -26,6 +29,7 @@ use crate::research::{
     TrendSourceKind, Trends,
 };
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
+use crate::video::{VideoGenerator, VideoRequest};
 use crate::writer::{
     FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
     StoryCheck, StoryCheckBrief, StoryDraft, Writer,
@@ -717,6 +721,165 @@ impl ImageGenerator for StandInImages {
     }
 }
 
+/// Stands in for fal.ai video: an MP4 clip of the first frame it is given,
+/// its colours slowly shifting, at a quarter of the requested size and
+/// 24 fps, with a 1 kHz tone on its own audio track (which the Compositor
+/// must discard). Like a real model it
+/// makes clips of whole seconds, at most [`StandInVideo::longest_clip`]
+/// long (5 s unless set), so the Compositor trims and joins them. Each
+/// clip costs and quotes what its script reports, whatever its length.
+/// Needs `ffmpeg` on `PATH`.
+#[derive(Debug, Clone)]
+pub struct StandInVideo {
+    script: Script,
+    requests: Arc<Mutex<Vec<VideoRequest>>>,
+    longest: Arc<Mutex<Duration>>,
+}
+
+impl Default for StandInVideo {
+    fn default() -> Self {
+        Self {
+            script: Script::new(),
+            requests: Arc::default(),
+            longest: Arc::new(Mutex::new(Duration::from_secs(5))),
+        }
+    }
+}
+
+impl StandInVideo {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+
+    /// Clips are at most `longest` long from now on.
+    pub fn set_longest_clip(&self, longest: Duration) {
+        *self
+            .longest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = longest;
+    }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<VideoRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn longest(&self) -> Duration {
+        *self
+            .longest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    async fn make(&self, request: &VideoRequest) -> Result<Billed<Media>, ProviderError> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+        let cost = self.script.call()?;
+        let longest = self.longest().as_secs().max(1);
+        let seconds = request
+            .duration
+            .as_secs_f64()
+            .ceil()
+            .clamp(1.0, longest as f64);
+        // Even sizes, as H.264 wants them.
+        let width = (request.width / 4).max(16) & !1;
+        let height = (request.height / 4).max(16) & !1;
+        static CLIPS: AtomicU64 = AtomicU64::new(0);
+        let name = format!(
+            "stand-in-clip-{}-{}",
+            std::process::id(),
+            CLIPS.fetch_add(1, Ordering::Relaxed)
+        );
+        let frame = std::env::temp_dir().join(format!("{name}.{}", request.image.extension));
+        let file = std::env::temp_dir().join(format!("{name}.mp4"));
+        tokio::fs::write(&frame, &request.image.bytes)
+            .await
+            .map_err(|error| ProviderError::fatal(format!("stand-in video: {error}")))?;
+        let output = tokio::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-loop",
+                "1",
+                "-framerate",
+            ])
+            .args(["24", "-t", &seconds.to_string(), "-i"])
+            .arg(&frame)
+            .args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=f=1000:d={seconds}"))
+            .args(["-vf"])
+            .arg(format!(
+                "scale={width}:{height}:force_original_aspect_ratio=increase,\
+                 crop={width}:{height},hue=h=20*t,format=yuv420p"
+            ))
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&file)
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(|error| ProviderError::fatal(format!("stand-in video: {error}")));
+        let _ = tokio::fs::remove_file(&frame).await;
+        let output = output?;
+        if !output.status.success() {
+            let _ = tokio::fs::remove_file(&file).await;
+            return Err(ProviderError::fatal(format!(
+                "stand-in video: ffmpeg failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        let bytes = tokio::fs::read(&file)
+            .await
+            .map_err(|error| ProviderError::fatal(format!("stand-in video: {error}")))?;
+        let _ = tokio::fs::remove_file(&file).await;
+        Ok(Billed {
+            value: Media {
+                bytes,
+                extension: "mp4",
+            },
+            provider: Provider::Fal,
+            cost,
+        })
+    }
+}
+
+impl VideoGenerator for StandInVideo {
+    fn generate<'a>(
+        &'a self,
+        request: &'a VideoRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        Box::pin(self.make(request))
+    }
+
+    fn quote(&self, _model: &str, _duration: Duration) -> Cost {
+        self.script.cost()
+    }
+
+    fn longest_clip(&self, _model: &str) -> Duration {
+        self.longest()
+    }
+}
+
 /// Stands in for Background Music: a soft two-tone drone as long as asked.
 #[derive(Debug, Clone, Default)]
 pub struct StandInMusic {
@@ -828,6 +991,23 @@ impl ImageGenerator for Unavailable {
 
     fn quote(&self, _request: &ImageRequest) -> Cost {
         Cost::ZERO
+    }
+}
+
+impl VideoGenerator for Unavailable {
+    fn generate<'a>(
+        &'a self,
+        _request: &'a VideoRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        unavailable("video")
+    }
+
+    fn quote(&self, _model: &str, _duration: Duration) -> Cost {
+        Cost::ZERO
+    }
+
+    fn longest_clip(&self, _model: &str) -> Duration {
+        Duration::from_secs(5)
     }
 }
 

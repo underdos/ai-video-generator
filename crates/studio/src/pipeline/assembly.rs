@@ -1,5 +1,7 @@
 //! Step 7, assembly: the Compositor renders the Final Video from the
-//! Scenes' visuals (Animated Stills, each with its own camera motion), the
+//! Scenes' visuals (Motion Clips, trimmed or joined to the Scene's length
+//! with their own audio discarded, and Animated Stills, each with its own
+//! camera motion), the
 //! voiced Lines at their places, the music ducked under them, and the
 //! word-by-word Captions when the Niche has them on, at 1080p30 in the
 //! Production's Format.
@@ -40,7 +42,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
     let missing = |what: &str| StepError::Studio(Error::Internal(format!("{what} is missing")));
 
     let scenes = sqlx::query(
-        "SELECT id, still_asset, duration_ms FROM scenes \
+        "SELECT id, still_asset, duration_ms, visual_kind, clip_assets FROM scenes \
          WHERE production_id = $1 ORDER BY position",
     )
     .bind(production)
@@ -100,13 +102,22 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
                     .collect(),
             });
         }
-        visuals.push(SceneVisual {
-            visual: Visual::AnimatedStill {
+        let kind: String = scene.try_get("visual_kind")?;
+        let clips: Vec<String> = scene.try_get("clip_assets")?;
+        let visual = if kind == "motion_clip" {
+            if clips.is_empty() {
+                return Err(missing("a Motion Clip"));
+            }
+            Visual::MotionClip {
+                clips: clips.iter().map(|key| ctx.asset_path(key)).collect(),
+            }
+        } else {
+            Visual::AnimatedStill {
                 image: ctx.asset_path(&still),
                 motion: Motion::for_scene(index),
-            },
-            duration,
-        });
+            }
+        };
+        visuals.push(SceneVisual { visual, duration });
         scene_start += duration;
     }
 

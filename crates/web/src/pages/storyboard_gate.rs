@@ -10,15 +10,19 @@ use crate::components::{
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::storyboard::{
-    ApproveStoryboard, GateAnswer, RegenerateStill, StoryboardView, load_storyboard,
+    ApproveStoryboard, BudgetBreakdownView, BudgetPart, GateAnswer, RegenerateStill,
+    StoryboardView, SwitchVisualKind, load_storyboard,
 };
 
 /// While a still is being made again, the page checks back this often.
 const POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `/produksi/:id/storyboard` · S1-13 Storyboard Gate · Review (`f2QOiI`):
-/// every Scene's still next to its voiced audio, regenerating one still
-/// with feedback, and approving the Storyboard (US 58, 59, 61, 63, 64).
+/// `/produksi/:id/storyboard` · S1-13 Storyboard Gate · Review (`f2QOiI`)
+/// with S4-01 Motion Clip & Budget (`TxMyE`): every Scene's still next to
+/// its voiced audio and visual kind, the Video Budget estimate and any
+/// Downgrade, regenerating one still with feedback, switching a Scene
+/// between Motion Clip and Animated Still, and approving the Storyboard
+/// (US 58–66).
 #[component]
 pub fn StoryboardGate() -> impl IntoView {
     let params = use_params_map();
@@ -33,6 +37,7 @@ pub fn StoryboardGate() -> impl IntoView {
     // (an open popover, an answer on its way) lives here so it survives.
     let state = GateState {
         regenerate: ServerAction::<RegenerateStill>::new(),
+        switch: ServerAction::<SwitchVisualKind>::new(),
         approve: ServerAction::<ApproveStoryboard>::new(),
         open: RwSignal::new(None),
         feedback: RwSignal::new(String::new()),
@@ -41,6 +46,15 @@ pub fn StoryboardGate() -> impl IntoView {
     // After an answer: show why it was refused, and show the new state.
     Effect::new(move |_| {
         if let Some(result) = state.regenerate.value().get() {
+            state.refusal.set(match result {
+                Ok(answer) => answer.message(),
+                Err(_) => Some(SERVER_ERROR),
+            });
+            storyboard.refetch();
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(result) = state.switch.value().get() {
             state.refusal.set(match result {
                 Ok(answer) => answer.message(),
                 Err(_) => Some(SERVER_ERROR),
@@ -116,14 +130,90 @@ fn NotFound() -> impl IntoView {
 }
 
 #[component]
-fn Number(key: &'static str, value: String) -> impl IntoView {
+fn Number(
+    key: &'static str,
+    value: String,
+    /// Shown in the danger colour (an estimate over the Video Budget).
+    #[prop(optional)]
+    danger: bool,
+) -> impl IntoView {
+    let value_class = if danger {
+        "font-[family-name:var(--font-mono)] text-[15px] text-[color:var(--danger)]"
+    } else {
+        "font-[family-name:var(--font-mono)] text-[15px] text-[color:var(--text-primary)]"
+    };
     view! {
         <div class="flex flex-col gap-[2px]">
             <span class="text-[11px] text-[color:var(--text-muted)]">{key}</span>
-            <span class="font-[family-name:var(--font-mono)] text-[15px] text-[color:var(--text-primary)]">
-                {value}
-            </span>
+            <span class=value_class>{value}</span>
         </div>
+    }
+}
+
+/// S4-01 `hjpn4` · *Perkiraan biaya Produksi*: what was spent and what the
+/// visuals will cost, as one bar against the Video Budget.
+#[component]
+fn BudgetBreakdown(breakdown: BudgetBreakdownView) -> impl IntoView {
+    let colour = |part: BudgetPart| match part {
+        BudgetPart::Story => "bg-[var(--text-muted)]",
+        BudgetPart::Voices => "bg-[var(--warning)]",
+        BudgetPart::MotionClips => "bg-[var(--accent)]",
+        BudgetPart::StillsAndMusic => "bg-[var(--info)]",
+    };
+    let bar = breakdown
+        .segments
+        .iter()
+        .filter(|segment| segment.percent > 0.0)
+        .map(|segment| {
+            view! {
+                <span
+                    class=format!("h-full shrink-0 {}", colour(segment.part))
+                    style=format!("width: {:.2}%", segment.percent)
+                ></span>
+            }
+        })
+        .collect_view();
+    let legend = breakdown
+        .segments
+        .iter()
+        .map(|segment| {
+            view! {
+                <span class="flex items-center gap-[6px]">
+                    <span class=format!(
+                        "size-[8px] rounded-[var(--radius-pill)] {}",
+                        colour(segment.part),
+                    )></span>
+                    <span class="text-[12px] text-[color:var(--text-secondary)]">
+                        {segment.label.clone()}
+                    </span>
+                </span>
+            }
+        })
+        .collect_view();
+    view! {
+        <section
+            id="rincian-biaya"
+            data-pencil-id="hjpn4"
+            aria-label="Perkiraan biaya Produksi"
+            class="flex w-full flex-col gap-[12px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            <div class="flex w-full flex-wrap items-center justify-between gap-[var(--space-2)]">
+                <h2 class="text-[15px] font-medium text-[color:var(--text-primary)]">
+                    "Perkiraan biaya Produksi"
+                </h2>
+                <span class="font-[family-name:var(--font-mono)] text-[13px] text-[color:var(--text-secondary)]">
+                    {breakdown.total.clone()}
+                </span>
+            </div>
+            <div
+                role="img"
+                aria-label=breakdown.total.clone()
+                class="flex h-[10px] w-full gap-[2px] overflow-hidden rounded-[var(--radius-pill)] bg-[var(--surface-3)]"
+            >
+                {bar}
+            </div>
+            <div class="flex w-full flex-wrap gap-x-[20px] gap-y-[var(--space-2)]">{legend}</div>
+        </section>
     }
 }
 
@@ -131,6 +221,7 @@ fn Number(key: &'static str, value: String) -> impl IntoView {
 #[derive(Clone, Copy)]
 struct GateState {
     regenerate: ServerAction<RegenerateStill>,
+    switch: ServerAction<SwitchVisualKind>,
     approve: ServerAction<ApproveStoryboard>,
     /// The Scene whose *Ulangi* popover is open.
     open: RwSignal<Option<i64>>,
@@ -146,6 +237,7 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
     let id = view.id;
     let GateState {
         regenerate,
+        switch,
         approve,
         open,
         feedback,
@@ -158,6 +250,13 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
         feedback.set(String::new());
         open.set(Some(scene));
     });
+    let switch_kind = Callback::new(move |(scene, motion): (i64, bool)| {
+        switch.dispatch(SwitchVisualKind {
+            production: id,
+            scene,
+            motion,
+        });
+    });
     let tiles = view
         .tiles
         .iter()
@@ -168,8 +267,10 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
                     tile
                     aspect_ratio=view.aspect_ratio.clone()
                     on_regenerate=open_for
+                    on_switch=switch_kind
                     can_regenerate=Signal::derive(move || {
-                        at_gate && !regenerate.pending().get() && open.get().is_none()
+                        at_gate && !regenerate.pending().get() && !switch.pending().get()
+                            && open.get().is_none()
                     })
                 />
             }
@@ -259,6 +360,32 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
     };
 
     let crumb: String = view.idea.chars().take(40).collect();
+    let downgrade = view.downgrade.clone().map(|notice| {
+        view! {
+            <Alert
+                tone=AlertTone::Accent
+                icon=IconName::ArrowDownWideNarrow
+                title=notice.title
+                description=notice.description
+            >
+                <a
+                    href="#rincian-biaya"
+                    class="shrink-0 text-[length:var(--text-sm)] font-medium text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+                >
+                    "Lihat rincian"
+                </a>
+            </Alert>
+        }
+    });
+    let over_budget = (at_gate && view.over_budget).then(|| {
+        view! {
+            <Alert
+                tone=AlertTone::Warning
+                title="Perkiraan biaya melebihi Video Budget"
+                description="Saat Storyboard disetujui, Scene yang paling tidak penting di-Downgrade otomatis ke Animated Still sampai biaya muat. Scene yang Anda pilih sendiri diturunkan paling akhir."
+            />
+        }
+    });
     let decision = if at_gate {
         view! {
             <section
@@ -274,9 +401,13 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
                 </div>
                 <div data-pencil-id="o62D5m" class="flex items-center gap-[28px]">
                     <Number key="Durasi suara" value=view.voiced.clone() />
-                    <Number key="Scene" value=view.scene_summary.clone() />
+                    <Number key="Visual" value=view.visual_summary.clone() />
                     <Number key="Perkiraan biaya" value=view.estimated_cost.clone() />
-                    <Number key="Sisa budget" value=view.budget_left.clone() />
+                    <Number
+                        key="Sisa budget"
+                        value=view.budget_left.clone()
+                        danger=view.over_budget
+                    />
                 </div>
                 <audio
                     node_ref=voice_track
@@ -308,7 +439,9 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
                         kind=ButtonKind::Primary
                         button_type="submit"
                         icon=IconName::Check
-                        disabled=Signal::derive(move || busy || approve.pending().get())
+                        disabled=Signal::derive(move || {
+                            busy || approve.pending().get() || switch.pending().get()
+                        })
                     >
                         "Setujui Storyboard"
                     </Button>
@@ -358,12 +491,15 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
                             }
                         })
                 }}
+                {downgrade}
+                {over_budget}
                 <div
                     data-pencil-id="A28HC"
                     class="grid w-full grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-[20px]"
                 >
                     {tiles}
                 </div>
+                <BudgetBreakdown breakdown=view.breakdown.clone() />
             </main>
             {popover}
         </div>

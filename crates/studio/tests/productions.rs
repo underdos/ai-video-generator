@@ -93,6 +93,7 @@ impl Priced {
             writer: Arc::new(self.writer.clone()),
             speech: Arc::new(self.speech.clone()),
             images: Arc::new(self.images.clone()),
+            video: Arc::new(providers::stand_in::StandInVideo::new()),
             music: Arc::new(self.music.clone()),
             trends: Vec::new(),
         }

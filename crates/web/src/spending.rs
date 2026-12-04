@@ -51,6 +51,8 @@ pub struct ProductionSpendingView {
     pub video_budget: String,
     /// `$4.31`
     pub spent: String,
+    /// `2 Scene`, or `—` when nothing was Downgraded.
+    pub downgraded: String,
 }
 
 /// The spending page (S4-04).
@@ -277,6 +279,10 @@ pub(crate) mod convert {
                     niche_name: production.niche_name.clone(),
                     video_budget: production.video_budget.to_string(),
                     spent: production.spent.to_string(),
+                    downgraded: match production.downgraded {
+                        0 => "—".to_owned(),
+                        scenes => format!("{scenes} Scene"),
+                    },
                 })
                 .collect(),
         }

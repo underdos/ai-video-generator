@@ -51,7 +51,7 @@ pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXT
 pub use narrator_voices::NarratorVoicesError;
 pub use niche_style::{
     CaptionStyle, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
-    SaveNicheStyleError, VisualStyle,
+    SaveNicheStyleError, VIDEO_MODELS, VideoModel, VisualStyle,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
@@ -87,7 +87,9 @@ pub use story_gate::{
     StoryChecks, StoryEdit, StoryGateError, StoryGateState, StoryReview, StoryTemplateCheck,
     WordBudgetCheck,
 };
-pub use storyboard_gate::{SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind};
+pub use storyboard_gate::{
+    DowngradeNotice, SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind,
+};
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 pub use worker::JOB_LEASE;
 

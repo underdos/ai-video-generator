@@ -22,6 +22,7 @@ use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::research::youtube::YouTubeTrends;
 use providers::speech::ElevenLabsSpeech;
+use providers::video::FalVideo;
 use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
@@ -94,6 +95,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         images: Arc::new(FalImages::new(
+            &config.provider_endpoints,
+            studio.key_store(),
+        )),
+        video: Arc::new(FalVideo::new(
             &config.provider_endpoints,
             studio.key_store(),
         )),

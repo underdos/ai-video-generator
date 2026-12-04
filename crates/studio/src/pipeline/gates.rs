@@ -6,7 +6,7 @@
 //! (the top-scored Idea, a Story that passes the Content Rules, the
 //! Storyboard as made) and the activity log records it; a Story that breaks
 //! the Content Rules still waits. Budget decisions pause even under
-//! Autopilot (Slice 4).
+//! Autopilot: a Storyboard with Downgraded Scenes waits for the Operator.
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
 //! next one is queued, in the caller's transaction.
 
@@ -56,11 +56,22 @@ pub(super) async fn review(
     let passed = match gate {
         Gate::Idea => idea::choose_top_idea(ctx, gate.label()).await?,
         Gate::Story => story::passes_content_rules(ctx, gate.label()).await?,
-        Gate::Storyboard => {
-            ctx.log(format!("{} lolos otomatis (Autopilot)", gate.label()))
+        Gate::Storyboard => match super::visuals::downgraded(ctx).await? {
+            0 => {
+                ctx.log(format!("{} lolos otomatis (Autopilot)", gate.label()))
+                    .await?;
+                true
+            }
+            count => {
+                ctx.log(format!(
+                    "Autopilot menahan {}: {count} Scene di-Downgrade ke Animated Still \
+                     demi Video Budget, perlu keputusan Operator",
+                    gate.label()
+                ))
                 .await?;
-            true
-        }
+                false
+            }
+        },
     };
     Ok(if passed {
         StepOutcome::Advance { detail }

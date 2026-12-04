@@ -503,6 +503,37 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`NicheTab::ReviewGate`). `Input` gained `disabled`. Icons: LayoutGrid, ScrollText, ShieldAlert. Utility
   `bg-gradient-gate-autopilot`. SSR doesn't render `bind:value`, so smoke tests check the serialized resource.
 
+## Motion Clips, Video Budget estimate, Downgrade (from #26)
+
+- Migration `0018_motion_clips.sql`: `niches.video_model` (NULL = Animated Stills only; default Kling 2.1 Standard),
+  `scenes.downgraded`, `scenes.visual_kind_chosen` (Operator switched it), `scenes.clip_assets TEXT[]` (clip keys in
+  playing order), `productions.first_estimate_micros` (estimate before Downgrade; NULL = visuals not planned). Next free: 0020 (0019 is #18).
+- Providers: `providers::video` (`VideoGenerator::{generate, quote(model, duration), longest_clip(model)}`, `VideoRequest`
+  with the first frame as `Media`), `Providers.video`, `Capability::Video`. Real `video::FalVideo` (per-model clip lengths
+  and per-second list prices in `video/fal.rs`; still sent as a data URI). The fal.ai queue protocol is shared in
+  `providers/src/fal.rs` (`FalQueue::run/download`); `FalImages` uses it too. `StandInVideo` (needs ffmpeg) makes a real
+  MP4 from the first frame with a 1 kHz tone track, whole seconds up to `set_longest_clip` (default 5 s); quote = script cost
+  per clip. Test `Providers { .. }` literals need `video:`.
+- Studio: `NicheStyle.video_model`, `VIDEO_MODELS`, `NicheStyleProblem::UnknownVideoModel`. `Storyboard` gained
+  `motion_clips_available`, `downgrade: Option<DowngradeNotice{first_estimate, scenes}>`, `spent_by: Vec<(Capability, Cost)>`;
+  `StoryboardScene.{downgraded, motion_clip_cost}`; `estimated_cost` = planned Motion Clips. `switch_visual_kind(id, scene,
+  VisualKind)` → `StoryboardGateError::NoVideoModel` too.
+- Pipeline (`pipeline/visuals.rs`): `plan` runs once at the end of the Storyboard step (before the gate): all Scenes Motion
+  Clips, then `ledger::downgrade(budget, committed, planned_least_important_first)`. Importance: Hook > payoff (first Scene
+  of the last required beat) > first Scene of other required beats > repeat Scenes of a beat > optional beats; Operator
+  choices last. The Visuals step runs the estimate again (Scenes with clips are committed), then makes clips: Scene split
+  into `longest_clip` pieces, piece k>0 starts from `Compositor::last_frame` of piece k-1; each piece stored + charged in
+  one tx (`clip_assets` append guarded by cardinality). Storyboard Gate on Autopilot holds (`"Autopilot menahan Storyboard Gate: N Scene di-Downgrade …"`) when any Scene is
+  Downgraded (`visuals::downgraded`, checked in `gates::review`). **#27: `visuals::over_budget` is the hook where the budget pause
+  must return `Wait` (even under Autopilot); today it only logs.** #28 Quality Check: Downgrade = set `visual_kind =
+  'animated_still', downgraded = true`.
+- Compositor: `Visual::MotionClip { clips }` (scaled+cropped to the frame at the Timeline fps, concatenated, last frame held
+  if short, trimmed to the Scene; clip audio never mapped). `Compositor::last_frame(video, png)`.
+- Web: `web::storyboard` `switch_visual_kind` (`/api/storyboard/visual-kind`, form `production, scene, motion`),
+  `TileView.{visual: TileVisual, cost, motion_cost}`, `StoryboardView.{visual_summary, over_budget, downgrade, breakdown}`.
+  Tile action = switch button (`uefQ1`), the ellipsis button opens *Ulangi*. Budget card `hjpn4` (`#rincian-biaya`).
+  Icons: ArrowDown, ArrowDownWideNarrow. Spending page DOWNGRADE column = `ProductionSpending.downgraded`.
+
 ## Idea Backlog (from #18)
 
 - Migration `0019_idea_backlog.sql`: `ideas.backlog_from/backlog_until`, idea states `started` (produced from the backlog)

@@ -104,14 +104,20 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     }
     assert!(html.contains(r#"aria-pressed="true""#));
     assert!(html.contains("FLUX 1.1 Pro"));
-    // The video model arrives with Slice 4.
-    assert!(html.contains("tersedia di Slice 4"));
+    // The video model for Motion Clips can be chosen.
     let video_model = html
         .split("<select")
         .find(|tag| tag.contains(r#"name="video_model""#))
         .and_then(|tag| tag.split('>').next())
         .expect("a video model select");
-    assert!(video_model.contains("disabled"), "{video_model}");
+    assert!(
+        !video_model
+            .split_whitespace()
+            .any(|attribute| attribute == "disabled" || attribute.starts_with("disabled=")),
+        "{video_model}"
+    );
+    assert!(html.contains("Kling 2.1 Standard"));
+    assert!(html.contains("Tanpa Motion Clip"));
     // Captions on, Karaoke style.
     assert!(html.contains(r#"data-pencil-id="wq3uo""#));
     assert!(html.contains(r#"role="switch""#));
@@ -226,6 +232,7 @@ async fn saving_the_style_tab_reaches_studio() {
         "captions": false,
         "caption_style": "minimal",
         "music_folder": library.0.display().to_string(),
+        "video_model": "fal-ai/minimax/hailuo-02/standard/image-to-video",
     });
 
     let saved = save(&app, &session, id, &style).await;
@@ -240,6 +247,10 @@ async fn saving_the_style_tab_reaches_studio() {
     assert!(!stored.captions);
     assert_eq!(stored.caption_style, CaptionStyle::Minimal);
     assert_eq!(stored.music_folder, Some(library.0.clone()));
+    assert_eq!(
+        stored.video_model.as_deref(),
+        Some("fal-ai/minimax/hailuo-02/standard/image-to-video")
+    );
 
     style["music_folder"] = json!("/tidak/ada/musik");
     let refused = save(&app, &session, id, &style).await;

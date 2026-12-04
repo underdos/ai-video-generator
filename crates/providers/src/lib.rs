@@ -1,8 +1,8 @@
 //! Provider traits, real adapters, and stand-ins.
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
-//! [`image`], [`music`], [`research`]; video, sound effects, Quality Check,
-//! and the notifier join later the same way). Each trait has a real HTTP adapter
+//! [`image`], [`video`], [`music`], [`research`]; sound effects, Quality
+//! Check, and the notifier join later the same way). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -18,10 +18,12 @@ pub mod music;
 pub mod research;
 pub mod speech;
 pub mod stand_in;
+pub mod video;
 pub mod voices;
 pub mod writer;
 
 mod cost;
+mod fal;
 mod media;
 
 use std::sync::Arc;
@@ -40,6 +42,8 @@ pub enum Capability {
     Speech,
     /// Generating stills and Character References.
     Image,
+    /// Generating Motion Clips.
+    Video,
     /// Background Music.
     Music,
     /// Trend research: web search and trend signals.
@@ -47,10 +51,11 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Capability; 5] = [
+    pub const ALL: [Capability; 6] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
+        Capability::Video,
         Capability::Music,
         Capability::Research,
     ];
@@ -61,6 +66,7 @@ impl Capability {
             Capability::Writing => "writing",
             Capability::Speech => "speech",
             Capability::Image => "image",
+            Capability::Video => "video",
             Capability::Music => "music",
             Capability::Research => "research",
         }
@@ -119,6 +125,7 @@ pub struct Providers {
     pub writer: Arc<dyn writer::Writer>,
     pub speech: Arc<dyn speech::Speech>,
     pub images: Arc<dyn image::ImageGenerator>,
+    pub video: Arc<dyn video::VideoGenerator>,
     pub music: Arc<dyn music::MusicSource>,
     /// Where trend research looks, in order.
     pub trends: Vec<Arc<dyn research::TrendSource>>,
@@ -131,6 +138,7 @@ impl Providers {
             writer: Arc::new(stand_in::StandInWriter::new()),
             speech: Arc::new(stand_in::StandInSpeech::new()),
             images: Arc::new(stand_in::StandInImages::new()),
+            video: Arc::new(stand_in::StandInVideo::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
             trends: vec![
                 Arc::new(stand_in::StandInTrends::web_search()),
@@ -148,6 +156,7 @@ impl Providers {
             writer: unavailable.clone(),
             speech: unavailable.clone(),
             images: unavailable.clone(),
+            video: unavailable.clone(),
             music: unavailable,
             trends: Vec::new(),
         }

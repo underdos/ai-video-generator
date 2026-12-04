@@ -63,12 +63,14 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         style,
         visual_styles,
         image_models,
+        video_models,
         caption_styles,
         music_library,
     } = data;
 
     let visual_style = RwSignal::new(style.visual_style);
     let image_model = RwSignal::new(style.image_model);
+    let video_model = RwSignal::new(style.video_model);
     let voice = RwSignal::new(style.narrator_voice);
     let captions = RwSignal::new(style.captions);
     let caption_style = RwSignal::new(style.caption_style);
@@ -82,6 +84,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         captions: captions.get(),
         caption_style: caption_style.get(),
         music_folder: music_folder.get(),
+        video_model: video_model.get(),
     };
 
     let save = ServerAction::<SaveNicheStyle>::new();
@@ -133,6 +136,11 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
             .with(|e| e.contains(&NicheStyleFieldError::ImageModel))
             .then(|| "Pilih salah satu model gambar yang tersedia.".to_owned())
     });
+    let video_model_error = Signal::derive(move || {
+        errors
+            .with(|e| e.contains(&NicheStyleFieldError::VideoModel))
+            .then(|| "Pilih salah satu model video yang tersedia.".to_owned())
+    });
     let music_error = Signal::derive(move || {
         errors.with(|errors| {
             errors.iter().find_map(|error| match error {
@@ -160,7 +168,16 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
             >
                 <NicheTabs id=Some(id) active=NicheTab::Style />
                 {status}
-                <VisualStyleCard visual_style visual_styles image_model image_models image_model_error />
+                <VisualStyleCard
+                    visual_style
+                    visual_styles
+                    image_model
+                    image_models
+                    image_model_error
+                    video_model
+                    video_models
+                    video_model_error
+                />
                 <div data-pencil-id="jHdhM" class="flex w-full flex-wrap gap-[var(--space-5)]">
                     <NarratorCard language voice />
                     <CaptionsCard captions caption_style caption_styles />
@@ -179,6 +196,9 @@ fn VisualStyleCard(
     image_model: RwSignal<String>,
     image_models: Vec<(String, String)>,
     image_model_error: Signal<Option<String>>,
+    video_model: RwSignal<String>,
+    video_models: Vec<(String, String)>,
+    video_model_error: Signal<Option<String>>,
 ) -> impl IntoView {
     let preset = move |(slug, name): (String, String)| {
         let this = slug.clone();
@@ -240,14 +260,16 @@ fn VisualStyleCard(
                         {move || image_model_error.get()}
                     </p>
                 </div>
-                <div class="flex min-w-[240px] flex-1 flex-col">
+                <div class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]">
                     <Select
                         label="Model video (fal.ai)"
                         name="video_model"
-                        value=RwSignal::new("kling".to_owned())
-                        options=vec![("kling".to_owned(), "Kling 2.x · tersedia di Slice 4".to_owned())]
-                        disabled=true
+                        value=video_model
+                        options=video_models
                     />
+                    <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
+                        {move || video_model_error.get()}
+                    </p>
                 </div>
             </div>
         </Card>
