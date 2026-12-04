@@ -15,6 +15,10 @@ use crate::productions::{
     ProductionView, RetryProduction, SceneThumbView, StepView, load_production, status_label,
     step_title, storyboard_path,
 };
+use crate::quality_check::{
+    DecideQualityCheck, QualityAnswer, QualityCheckView, QualityChoice, QualityTone,
+    SceneQualityView,
+};
 use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
@@ -23,7 +27,9 @@ use crate::story_gate::story_gate_path;
 /// and spending. A Dry Run shows the S1-15 banner (`OgKVQ`); a failed
 /// Production shows S1-16 (`LUMK3`): the failing step, the error, and
 /// *Coba lagi dari langkah ini*. A Production paused for a budget decision
-/// shows S4-02 (`d8OqL`): the numbers and the three options. The page
+/// shows S4-02 (`d8OqL`): the numbers and the three options. From the
+/// Visuals step on, the Quality Check per Scene shows S4-03 (`X0x1s`), with
+/// the Operator's options when an Animated Still failed it. The page
 /// reloads whenever this Production changes (US 91).
 #[component]
 pub fn ProductionDetail() -> impl IntoView {
@@ -447,6 +453,163 @@ fn BudgetDecisionCard(id: i64, pause: BudgetPauseView, version: RwSignal<u32>) -
     }
 }
 
+fn quality_tone(tone: QualityTone) -> BadgeTone {
+    match tone {
+        QualityTone::Success => BadgeTone::Success,
+        QualityTone::Info => BadgeTone::Info,
+        QualityTone::Warning => BadgeTone::Warning,
+        QualityTone::Danger => BadgeTone::Danger,
+        QualityTone::Neutral => BadgeTone::Neutral,
+    }
+}
+
+/// One Scene's row of the Quality Check card (S4-03 `iLOXg`, ...).
+fn quality_row(scene: &SceneQualityView) -> impl IntoView + use<> {
+    let thumb_class = if scene.tone == QualityTone::Info {
+        "relative h-[64px] w-[40px] shrink-0 overflow-hidden rounded-[var(--radius-xs)] bg-gradient-image-placeholder border border-[color:var(--accent)]"
+    } else {
+        "relative h-[64px] w-[40px] shrink-0 overflow-hidden rounded-[var(--radius-xs)] bg-gradient-image-placeholder border border-[color:var(--border)]"
+    };
+    let still = scene.still.clone().map(|src| {
+        view! { <img src=src alt="" loading="lazy" class="absolute inset-0 size-full object-cover" /> }
+    });
+    let why_class = if scene.downgraded {
+        "text-[length:var(--text-xs)] text-[color:var(--warning)]"
+    } else {
+        "text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+    };
+    let why = scene
+        .why
+        .clone()
+        .map(|why| view! { <span class=why_class>{why}</span> });
+    view! {
+        <li class="flex w-full items-center gap-[14px] py-[12px] border-t border-[color:var(--border)]">
+            <span class=thumb_class aria-hidden="true">
+                {still}
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
+                <span class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                    {scene.title.clone()}
+                </span>
+                {why}
+            </span>
+            <Badge tone=quality_tone(scene.tone) label=scene.badge.clone() />
+        </li>
+    }
+}
+
+/// S4-03 `yghNi`: the Quality Check of each Scene, then the pause rule
+/// (`S35XT3`). When an Animated Still failed too, the Operator has the
+/// still made again, uses it anyway, or cancels (US 75; the design has no
+/// node for these options).
+#[component]
+fn QualityCheckCard(id: i64, quality: QualityCheckView, version: RwSignal<u32>) -> impl IntoView {
+    let decide = ServerAction::<DecideQualityCheck>::new();
+    let refused = RwSignal::new(None::<&'static str>);
+    Effect::new(move |_| match decide.value().get() {
+        Some(Ok(QualityAnswer::Decided)) => version.update(|v| *v += 1),
+        Some(Ok(QualityAnswer::NotPaused)) => refused.set(Some(
+            "Produksi ini tidak lagi menunggu Quality Check. Muat ulang halaman.",
+        )),
+        Some(Err(_)) => refused.set(Some("Terjadi kesalahan di server. Coba lagi.")),
+        None => {}
+    });
+    let answer = move |choice: QualityChoice| {
+        refused.set(None);
+        decide.dispatch(DecideQualityCheck { id, choice });
+    };
+    let rows = quality.scenes.iter().map(quality_row).collect_view();
+    let decision = quality.pause.clone().map(|pause| {
+        view! {
+            <section
+                aria-labelledby="quality-pause-title"
+                class="flex w-full flex-col gap-[var(--space-3)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]"
+            >
+                <div class="flex w-full items-center gap-[10px]">
+                    <Icon name=IconName::ShieldAlert size=20 class="shrink-0 text-[color:var(--danger)]" />
+                    <h2
+                        id="quality-pause-title"
+                        class="flex-1 text-[18px] font-normal text-[color:var(--text-primary)]"
+                    >
+                        {format!("Scene {} gagal Quality Check, juga sebagai Animated Still", pause.scene)}
+                    </h2>
+                </div>
+                <p class="text-[length:var(--text-sm)] leading-[1.55] text-[color:var(--text-secondary)]">
+                    {format!(
+                        "Temuan terakhir: {}. Produksi dijeda sampai Anda memutuskan, meski Autopilot aktif.",
+                        pause.reason,
+                    )}
+                </p>
+                <div class="flex flex-wrap gap-[var(--space-2)]">
+                    <Button
+                        icon=IconName::RefreshCw
+                        disabled=decide.pending()
+                        on:click=move |_| answer(QualityChoice::RegenerateStill)
+                    >
+                        "Buat ulang still"
+                    </Button>
+                    <Button
+                        kind=ButtonKind::Secondary
+                        icon=IconName::Check
+                        disabled=decide.pending()
+                        on:click=move |_| answer(QualityChoice::Accept)
+                    >
+                        "Pakai apa adanya"
+                    </Button>
+                    <Button
+                        kind=ButtonKind::Danger
+                        icon=IconName::CircleStop
+                        disabled=decide.pending()
+                        on:click=move |_| answer(QualityChoice::Cancel)
+                    >
+                        "Batalkan Produksi"
+                    </Button>
+                </div>
+                {move || {
+                    refused
+                        .get()
+                        .map(|message| {
+                            view! {
+                                <p role="alert" class="text-[length:var(--text-sm)] text-[color:var(--danger)]">
+                                    {message}
+                                </p>
+                            }
+                        })
+                }}
+            </section>
+        }
+    });
+    let rule = quality.pause.is_none().then(|| {
+        view! {
+            <Alert
+                tone=AlertTone::Info
+                title="Jika Animated Still juga gagal QC, Produksi dijeda untuk Anda"
+                description="Quality Check bisa dimatikan per Niche untuk menghemat biaya."
+            />
+        }
+    });
+    view! {
+        {decision}
+        <section
+            data-pencil-id="yghNi"
+            aria-labelledby="quality-title"
+            class="flex w-full flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--accent-border)]"
+        >
+            <div class="flex w-full items-center justify-between gap-[var(--space-3)] pb-[12px]">
+                <h2 id="quality-title" class="text-[15px] font-medium text-[color:var(--text-primary)]">
+                    "Quality Check per Scene"
+                </h2>
+                <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                    {quality.meta.clone()}
+                </span>
+            </div>
+            <ul class="flex w-full flex-col">{rows}</ul>
+        </section>
+        {rule}
+    }
+    .into_any()
+}
+
 /// S4-02 `bsuOw`: cancels the Production paused for a budget decision.
 #[component]
 fn CancelProductionButton(id: i64, version: RwSignal<u32>) -> impl IntoView {
@@ -579,6 +742,10 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
             </A>
         }
     });
+    let quality_paused = production
+        .quality_check
+        .as_ref()
+        .is_some_and(|quality| quality.pause.is_some());
     let steps = production
         .steps
         .iter()
@@ -594,6 +761,12 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                     "Menunggu Anda · Autopilot dijeda".to_owned(),
                 ),
                 Some(_) => ("Keputusan biaya", "Menunggu Anda".to_owned()),
+                None if quality_paused
+                    && step.slug == production.current_step
+                    && step.state == "waiting" =>
+                {
+                    ("Quality Check gagal", "Menunggu keputusan Anda".to_owned())
+                }
                 None => (step_title(&step.slug, &step.state), step_meta(step)),
             };
             view! { <PipelineStep state=step_state(&step.state) title=title meta=meta /> }
@@ -679,7 +852,14 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         .budget_pause
         .is_some()
         .then(|| view! { <CancelProductionButton id=production.id version /> }.into_any());
-    let now_card = (production.status != "failed" && production.budget_pause.is_none()).then(move || {
+    let quality_card = production
+        .quality_check
+        .clone()
+        .map(|quality| view! { <QualityCheckCard id=production.id quality version /> }.into_any());
+    let now_card = (production.status != "failed"
+        && production.budget_pause.is_none()
+        && !quality_paused)
+        .then(move || {
         view! {
             <section
                 data-pencil-id="YQfxQ"
@@ -736,6 +916,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                     </section>
                     <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
                         {budget_card}
+                        {quality_card}
                         {now_card}
                         <section
                             id="aktivitas"
@@ -763,6 +944,9 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                                     .into_any()
                             } else if production.budget_pause.is_some() {
                                 view! { <Badge tone=BadgeTone::Warning label="Dijeda · biaya" /> }
+                                    .into_any()
+                            } else if quality_paused {
+                                view! { <Badge tone=BadgeTone::Warning label="Dijeda · QC" /> }
                                     .into_any()
                             } else {
                                 view! {

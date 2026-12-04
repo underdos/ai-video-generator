@@ -16,6 +16,9 @@
 //! words they share with the Niche's past videos.
 
 mod encode;
+mod quality;
+
+pub use quality::{PASSED_SUMMARY, StandInQuality};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};

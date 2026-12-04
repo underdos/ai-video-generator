@@ -30,6 +30,7 @@ fn priced() -> Providers {
         speech: Arc::new(speech),
         images: Arc::new(images),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
+        quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(music),
         trends: Vec::new(),
     }

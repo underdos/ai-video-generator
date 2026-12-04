@@ -452,3 +452,96 @@ async fn a_production_paused_for_a_budget_decision_shows_the_numbers_and_takes_a
     assert_eq!(production.video_budget, Usd::from_cents(50));
     assert_eq!(production.budget_pause, None);
 }
+
+#[tokio::test]
+async fn a_failed_quality_check_shows_each_scene_and_takes_the_operators_answer() {
+    use providers::stand_in::StandInQuality;
+    use studio::{NicheStyle, QualityCheckSettings};
+
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    // The Hook's Motion Clip and then its Animated Still find defects.
+    let quality = StandInQuality::new();
+    quality.find_defects_next(2, &["tangan cacat"]);
+    let assets = std::env::temp_dir().join(format!("quality-page-{}", uuid::Uuid::new_v4()));
+    let studio = studio(&test_db.url)
+        .await
+        .with_assets(AssetStore::new(&assets))
+        .with_providers(Providers {
+            quality: Arc::new(quality),
+            ..Providers::stand_ins()
+        });
+    let niche = short_niche(&studio).await;
+    studio
+        .edit_niche_style(
+            niche,
+            NicheStyle {
+                quality_check: QualityCheckSettings {
+                    enabled: true,
+                    max_attempts: 1,
+                },
+                ..NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_storyboard(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let path = format!("/produksi/{}", id.get());
+
+    let paused = request(&app, "GET", &path, Some(&session), &[]).await.body;
+    let accepted = request_json(
+        &app,
+        "/api/production/quality",
+        &session,
+        &json!({ "id": id.get(), "choice": "Accept" }),
+    )
+    .await;
+    let again = request_json(
+        &app,
+        "/api/production/quality",
+        &session,
+        &json!({ "id": id.get(), "choice": "Accept" }),
+    )
+    .await;
+    let production = studio.production(id).await.unwrap().unwrap();
+
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(&assets);
+    assert!(paused.contains(r#"data-pencil-id="yghNi""#), "{paused}");
+    assert!(paused.contains("Quality Check per Scene"), "{paused}");
+    assert!(
+        paused.contains("Claude vision · maks 1 percobaan"),
+        "{paused}"
+    );
+    assert!(paused.contains("S1 · Animated Still"), "{paused}");
+    assert!(
+        paused.contains("#1 tangan cacat · #2 tangan cacat"),
+        "{paused}"
+    );
+    assert!(paused.contains("Menunggu"), "{paused}");
+    assert!(
+        paused.contains("Scene 1 gagal Quality Check, juga sebagai Animated Still"),
+        "{paused}"
+    );
+    assert!(paused.contains("Buat ulang still"), "{paused}");
+    assert!(paused.contains("Dijeda · QC"), "{paused}");
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    assert_eq!(accepted.body, r#""Decided""#);
+    assert_eq!(again.body, r#""NotPaused""#);
+    assert_eq!(production.status, ProductionStatus::Running, "back to work");
+}

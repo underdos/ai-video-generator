@@ -708,3 +708,26 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `{id, choice: BudgetChoice}`) → `BudgetAnswer`. Detail page shows `BudgetDecisionCard` (jZt6w) instead of the Now card,
   badge "Dijeda · biaya", step "Keputusan biaya", and the Info column cancel button (bsuOw). Icons: Scale, Scissors, CircleStop.
   Utility `bg-gradient-budget-decision`.
+
+## Quality Check with retry and Downgrade (from #28)
+
+- Migration `0028_quality_check.sql` (0027 left for #30): `niches.quality_check` (default on), `niches.quality_check_attempts`
+  (1–5, default 3), `scenes.quality_status` (NULL / `passed` / `downgraded` / `failed` / `accepted`), `scenes.quality_attempts`,
+  `scenes.quality_reasons TEXT[]`, `scenes.quality_note`; Telegram notification kind `quality` (gate toggle).
+- Providers: `providers::quality` (`QualityChecker::check(QualityRequest{subject: Still|MotionClip, visual_description, style,
+  frames}) -> Billed<Verdict{passed, summary, defects}>`), `Providers.quality`, `Capability::Quality` ("Quality Check").
+  Real `claude::ClaudeQualityCheck` (Sonnet 5.5, images as base64 blocks, structured output); Seam 2 `providers/tests/quality_check.rs`.
+  `stand_in::StandInQuality` passes by default; `.find_defects_next(n, &[..])` / `.pass_next(n)`, `.requests()`. Test
+  `Providers { .. }` literals need `quality:`. `Compositor::inspection_frame(input, at, jpg)` = one frame ≤1024 px.
+- Studio: `NicheStyle.quality_check: QualityCheckSettings{enabled, max_attempts}` (`NicheStyleProblem::QualityCheckAttemptsOutOfRange`).
+  `quality_check(id) -> Option<QualityCheckReport{max_attempts, scenes: Vec<SceneQuality{status: QualityStatus, reasons, note, ..}>,
+  pause}>` (None before Visuals, or check off and nothing checked); `decide_quality_check(id, QualityDecision::{Accept,
+  RegenerateStill, Cancel})` → `QualityDecisionError::{ProductionNotFound, NotPaused, Studio}`.
+- Pipeline (`pipeline/quality.rs`, called from `visuals::run` per Scene when on): Motion Clip made → middle frame of each clip
+  judged → fail = reason appended, `clip_assets` cleared, attempt+1, in one tx with the charge; after `max_attempts` or when the
+  Video Budget can't pay another attempt → Downgrade (`visual_kind='animated_still', downgraded=true`). Animated Still judged by
+  its still (never regenerated automatically); fail → `StepOutcome::QualityPause{scene}` (step `waiting` "Quality Check gagal",
+  status `waiting`; not a gate, ignores Autopilot). RegenerateStill reuses `storyboard::regenerate` via `still_regenerating`.
+- Web: `web::quality_check` (`QualityCheckView`, server fn `decide_quality_check` `/api/production/quality`, Json `{id, choice}`),
+  `ProductionView.quality_check`. Detail page renders `QualityCheckCard` (`yghNi` + pause rule alert) from Visuals on; on a pause,
+  a decision block (no design node), badge "Dijeda · QC", Now card hidden. Gaya & Suara tab: Quality Check card (no design node).

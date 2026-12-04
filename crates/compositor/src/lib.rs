@@ -27,6 +27,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// The long side of a frame from [`Compositor::inspection_frame`], in
+/// pixels.
+pub const INSPECTION_SIDE: u32 = 1024;
+
 /// Runs `ffmpeg` and `ffprobe`.
 #[derive(Debug, Clone)]
 pub struct Compositor {
@@ -256,6 +260,40 @@ impl Compositor {
         // Every frame of the last half second goes through; `-update`
         // keeps overwriting the image, so the last one stays.
         args.push(["-an", "-update", "1", "-f", "image2", "-c:v", "png"]);
+        args.path(&partial);
+        let result = run(&self.ffmpeg, args.0).await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&partial).await;
+        }
+        result?;
+        tokio::fs::rename(&partial, output).await?;
+        Ok(())
+    }
+
+    /// One frame of `input` (an image, or a video at `at`) as a JPEG at
+    /// most [`INSPECTION_SIDE`] pixels on its long side, for a vision
+    /// model to look at.
+    pub async fn inspection_frame(
+        &self,
+        input: &Path,
+        at: Option<Duration>,
+        output: &Path,
+    ) -> Result<(), CompositorError> {
+        let partial = output.with_extension("partial.jpg");
+        let mut args = Args::default();
+        args.push(["-y", "-hide_banner", "-loglevel", "error"]);
+        if let Some(at) = at {
+            let at = format!("{:.3}", at.as_secs_f64());
+            args.push(["-ss", at.as_str()]);
+        }
+        args.push(["-i"]);
+        args.path(input);
+        let scale = format!(
+            "scale={INSPECTION_SIDE}:{INSPECTION_SIDE}:force_original_aspect_ratio=decrease"
+        );
+        args.push(["-an", "-frames:v", "1", "-vf"]);
+        args.push([scale.as_str()]);
+        args.push(["-q:v", "3", "-f", "image2", "-c:v", "mjpeg"]);
         args.path(&partial);
         let result = run(&self.ffmpeg, args.0).await;
         if result.is_err() {

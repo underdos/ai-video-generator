@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use providers::Providers;
-use providers::claude::{ClaudeWebSearch, ClaudeWriter};
+use providers::claude::{ClaudeQualityCheck, ClaudeWebSearch, ClaudeWriter};
 use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::music::ElevenLabsMusic;
@@ -102,6 +102,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         video: Arc::new(FalVideo::new(
+            &config.provider_endpoints,
+            studio.key_store(),
+        )),
+        quality: Arc::new(ClaudeQualityCheck::new(
             &config.provider_endpoints,
             studio.key_store(),
         )),

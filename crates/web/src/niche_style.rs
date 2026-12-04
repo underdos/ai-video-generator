@@ -32,6 +32,20 @@ pub struct NicheStyleForm {
     /// fal.ai endpoint id of the video model; empty for Animated Stills
     /// only.
     pub video_model: String,
+    /// Quality Check each Scene visual.
+    #[serde(default = "quality_check_on")]
+    pub quality_check: bool,
+    /// Motion Clip attempts before a Downgrade, 1–5.
+    #[serde(default = "default_quality_check_attempts")]
+    pub quality_check_attempts: u8,
+}
+
+fn quality_check_on() -> bool {
+    true
+}
+
+fn default_quality_check_attempts() -> u8 {
+    3
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +157,7 @@ pub enum NicheStyleFieldError {
     VideoModel,
     CaptionStyle,
     MusicFolder(MusicFolderProblem),
+    QualityCheckAttempts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,7 +287,7 @@ pub(crate) mod convert {
 
     use studio::{
         CaptionStyle, MusicLibrary, MusicLibraryProblem, NarratorVoice, NicheStyle,
-        NicheStyleProblem, VisualStyle,
+        NicheStyleProblem, QualityCheckSettings, VisualStyle,
     };
 
     use super::{
@@ -295,6 +310,8 @@ pub(crate) mod convert {
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default(),
             video_model: style.video_model.unwrap_or_default(),
+            quality_check: style.quality_check.enabled,
+            quality_check_attempts: style.quality_check.max_attempts,
         }
     }
 
@@ -329,6 +346,10 @@ pub(crate) mod convert {
             caption_style,
             music_folder: (!music_folder.is_empty()).then(|| PathBuf::from(music_folder)),
             video_model: (!video_model.is_empty()).then(|| video_model.to_owned()),
+            quality_check: QualityCheckSettings {
+                enabled: form.quality_check,
+                max_attempts: form.quality_check_attempts,
+            },
         })
     }
 
@@ -360,6 +381,9 @@ pub(crate) mod convert {
         match problem {
             NicheStyleProblem::UnknownImageModel => NicheStyleFieldError::ImageModel,
             NicheStyleProblem::UnknownVideoModel => NicheStyleFieldError::VideoModel,
+            NicheStyleProblem::QualityCheckAttemptsOutOfRange => {
+                NicheStyleFieldError::QualityCheckAttempts
+            }
             NicheStyleProblem::MusicFolder(problem) => {
                 NicheStyleFieldError::MusicFolder(music_problem(problem))
             }

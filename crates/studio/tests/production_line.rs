@@ -143,6 +143,7 @@ async fn a_failed_production_gives_its_place_to_the_next_in_line() {
         speech: Arc::new(StandInSpeech::new()),
         images: Arc::new(StandInImages::new()),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
+        quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
         trends: Vec::new(),
     })

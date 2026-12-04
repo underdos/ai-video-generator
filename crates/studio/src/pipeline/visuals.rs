@@ -17,6 +17,11 @@
 //! Animated Stills cost nothing here; the Compositor makes them at
 //! assembly.
 //!
+//! With the Niche's Quality Check on, each Scene is made and checked in
+//! turn (`pipeline::quality`, US 73–75): a failing Motion Clip is made again
+//! or Downgraded, and a failing Animated Still ends the step in a pause for
+//! the Operator ([`StepOutcome::QualityPause`]).
+//!
 //! When even Downgrading everything leaves the estimate over the Video
 //! Budget, the step ends in a budget decision pause
 //! ([`StepOutcome::BudgetPause`], US 67) instead, even under Autopilot; the
@@ -50,6 +55,13 @@ pub(crate) struct PlannedScene {
     pub still: Option<String>,
     /// Asset keys of the Motion Clip files made so far.
     pub clips: Vec<String>,
+    /// Its Quality Check's outcome, once there is one (`passed`,
+    /// `downgraded`, `failed`, `accepted`).
+    pub quality_status: Option<String>,
+    /// Failed Quality Checks of its Motion Clip.
+    pub quality_attempts: u32,
+    /// The Operator asked for its still to be made again.
+    pub still_regenerating: bool,
 }
 
 /// The Scenes of `production`, in Story order.
@@ -59,7 +71,8 @@ pub(crate) async fn planned_scenes(
 ) -> Result<Vec<PlannedScene>, Error> {
     let rows = sqlx::query(
         "SELECT id, position, visual_kind, duration_ms, visual_description, beat, \
-         visual_kind_chosen, still_asset, clip_assets \
+         visual_kind_chosen, still_asset, clip_assets, quality_status, quality_attempts, \
+         still_regenerating \
          FROM scenes WHERE production_id = $1 ORDER BY position",
     )
     .bind(production.get())
@@ -82,6 +95,10 @@ pub(crate) async fn planned_scenes(
                 chosen: row.try_get("visual_kind_chosen")?,
                 still: row.try_get("still_asset")?,
                 clips: row.try_get("clip_assets")?,
+                quality_status: row.try_get("quality_status")?,
+                quality_attempts: u32::try_from(row.try_get::<i32, _>("quality_attempts")?)
+                    .unwrap_or(0),
+                still_regenerating: row.try_get("still_regenerating")?,
             })
         })
         .collect()
@@ -335,17 +352,30 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     }
     tx.commit().await?;
 
-    let motion: Vec<&PlannedScene> = scenes
-        .iter()
-        .filter(|scene| scene.kind == VisualKind::MotionClip)
-        .collect();
-    if let Some(model) = &model {
-        for scene in &motion {
+    let check = ctx.production.niche.style.quality_check;
+    if check.enabled {
+        for index in 0..scenes.len() {
+            if let Some(scene) =
+                super::quality::check_scene(ctx, &mut scenes, index, model.as_deref(), check)
+                    .await?
+            {
+                return Ok(StepOutcome::QualityPause { scene });
+            }
+        }
+    } else if let Some(model) = &model {
+        for scene in scenes
+            .iter()
+            .filter(|scene| scene.kind == VisualKind::MotionClip)
+        {
             make_motion_clip(ctx, scene, model).await?;
         }
     }
-    let stills = scenes.len() - motion.len();
-    let detail = match (motion.len(), stills) {
+    let motion = scenes
+        .iter()
+        .filter(|scene| scene.kind == VisualKind::MotionClip)
+        .count();
+    let stills = scenes.len() - motion;
+    let detail = match (motion, stills) {
         (0, stills) => format!("{stills} Animated Still"),
         (motion, 0) => format!("{motion} Motion Clip"),
         (motion, stills) => format!("{motion} Motion Clip · {stills} Animated Still"),
@@ -355,12 +385,13 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
 }
 
 /// Makes the clips of `scene` not made yet: the first from the Scene's
-/// still, each next one from the last frame of the one before.
-async fn make_motion_clip(
+/// still, each next one from the last frame of the one before. Returns the
+/// asset keys of all its clips, in playing order.
+pub(super) async fn make_motion_clip(
     ctx: &StepContext<'_>,
     scene: &PlannedScene,
     model: &str,
-) -> Result<(), StepError> {
+) -> Result<Vec<String>, StepError> {
     let video = ctx.providers().video.as_ref();
     let lengths = clip_lengths(scene.duration, video.longest_clip(model));
     let count = lengths.len();
@@ -443,7 +474,7 @@ async fn make_motion_clip(
             .await?;
         clips.push(key);
     }
-    Ok(())
+    Ok(clips)
 }
 
 /// What the video model is asked for one clip of a Scene.
@@ -456,7 +487,7 @@ fn motion_prompt(visual_description: &str, continued: bool) -> String {
     format!("{visual_description}\n\n{motion}")
 }
 
-fn image_extension(key: &str) -> &'static str {
+pub(super) fn image_extension(key: &str) -> &'static str {
     match key.rsplit('.').next() {
         Some("jpg" | "jpeg") => "jpg",
         Some("webp") => "webp",

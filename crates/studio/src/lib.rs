@@ -23,6 +23,7 @@ mod niches;
 mod operator_access;
 mod pipeline;
 mod productions;
+mod quality_check;
 mod recurring_characters;
 mod retry;
 mod review_gates;
@@ -64,7 +65,8 @@ pub use niche_music::{
     generated_music_cost,
 };
 pub use niche_style::{
-    CaptionStyle, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
+    CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, IMAGE_MODELS, ImageModel, NarratorVoice,
+    NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS, QualityCheckSettings,
     SaveNicheStyleError, VIDEO_MODELS, VideoModel, VisualStyle,
 };
 pub use niches::{
@@ -85,6 +87,10 @@ pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
+pub use quality_check::{
+    QualityCheckReport, QualityDecision, QualityDecisionError, QualityPause, QualityStatus,
+    SceneQuality,
+};
 pub use queue::RetryPolicy;
 pub use recurring_characters::{
     CharacterError, CharacterId, CharacterProblem, CharacterReference, CharacterSettings,

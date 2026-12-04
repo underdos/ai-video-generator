@@ -94,6 +94,7 @@ impl Priced {
             speech: Arc::new(self.speech.clone()),
             images: Arc::new(self.images.clone()),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
+            quality: Arc::new(providers::stand_in::StandInQuality::new()),
             music: Arc::new(self.music.clone()),
             trends: Vec::new(),
         }

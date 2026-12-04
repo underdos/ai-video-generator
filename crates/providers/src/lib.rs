@@ -1,8 +1,8 @@
 //! Provider traits, real adapters, and stand-ins.
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
-//! [`image`], [`video`], [`music`], [`research`]; sound effects, Quality
-//! Check join later the same way; the notifier is [`telegram`]). Each trait has a real HTTP adapter
+//! [`image`], [`video`], [`music`], [`research`], [`quality`]; sound effects
+//! join later the same way; the notifier is [`telegram`]). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -15,6 +15,7 @@ pub mod claude;
 pub mod image;
 pub mod keys;
 pub mod music;
+pub mod quality;
 pub mod research;
 pub mod speech;
 pub mod stand_in;
@@ -49,16 +50,19 @@ pub enum Capability {
     Music,
     /// Trend research: web search and trend signals.
     Research,
+    /// Quality Checks of generated Scene visuals.
+    Quality,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 6] = [
+    pub const ALL: [Capability; 7] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
         Capability::Video,
         Capability::Music,
         Capability::Research,
+        Capability::Quality,
     ];
 
     /// Stable identifier, used in the database.
@@ -70,6 +74,7 @@ impl Capability {
             Capability::Video => "video",
             Capability::Music => "music",
             Capability::Research => "research",
+            Capability::Quality => "quality",
         }
     }
 
@@ -127,6 +132,7 @@ pub struct Providers {
     pub speech: Arc<dyn speech::Speech>,
     pub images: Arc<dyn image::ImageGenerator>,
     pub video: Arc<dyn video::VideoGenerator>,
+    pub quality: Arc<dyn quality::QualityChecker>,
     pub music: Arc<dyn music::MusicSource>,
     /// Where trend research looks, in order.
     pub trends: Vec<Arc<dyn research::TrendSource>>,
@@ -140,6 +146,7 @@ impl Providers {
             speech: Arc::new(stand_in::StandInSpeech::new()),
             images: Arc::new(stand_in::StandInImages::new()),
             video: Arc::new(stand_in::StandInVideo::new()),
+            quality: Arc::new(stand_in::StandInQuality::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
             trends: vec![
                 Arc::new(stand_in::StandInTrends::web_search()),
@@ -158,6 +165,7 @@ impl Providers {
             speech: unavailable.clone(),
             images: unavailable.clone(),
             video: unavailable.clone(),
+            quality: unavailable.clone(),
             music: unavailable,
             trends: Vec::new(),
         }

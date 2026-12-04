@@ -110,6 +110,8 @@ pub struct ProductionView {
     pub scenes: Vec<SceneThumbView>,
     /// The budget decision it waits for (S4-02 `jZt6w`).
     pub budget_pause: Option<BudgetPauseView>,
+    /// The Quality Check per Scene (S4-03 `yghNi`), from the Visuals step.
+    pub quality_check: Option<crate::quality_check::QualityCheckView>,
 }
 
 /// The budget decision card (S4-02 `jZt6w`): the numbers and the three
@@ -552,6 +554,11 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
     view.scenes = storyboard
         .map(|storyboard| convert::scene_thumbs(id, &view, &storyboard))
         .unwrap_or_default();
+    view.quality_check = studio
+        .quality_check(id.into())
+        .await
+        .map_err(internal)?
+        .map(|report| crate::quality_check::convert::view(id, report));
     Ok(Some(view))
 }
 
@@ -712,6 +719,7 @@ mod convert {
             Capability::Video => "Motion Clip",
             Capability::Music => "Musik",
             Capability::Research => "Riset",
+            Capability::Quality => "Quality Check",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
@@ -801,6 +809,7 @@ mod convert {
             voicing: None,
             scenes: Vec::new(),
             budget_pause: None,
+            quality_check: None,
         }
     }
 

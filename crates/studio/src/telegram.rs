@@ -189,6 +189,9 @@ pub(crate) enum NotificationEvent {
     AutopilotPassed(Gate),
     /// The Production paused for a budget decision (US 67).
     BudgetPause,
+    /// The Production paused: an Animated Still failed its Quality Check
+    /// (US 75).
+    QualityPause,
 }
 
 /// Records `event` of `production` for delivery, within the caller's
@@ -207,6 +210,7 @@ pub(crate) async fn notify(
         NotificationEvent::FinalVideo => ("final_video", "notify_final_video", None, None),
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
         NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
+        NotificationEvent::QualityPause => ("quality", "notify_gate", None, None),
         NotificationEvent::AutopilotPassed(gate) => (
             "autopilot",
             "notify_autopilot",
@@ -823,6 +827,32 @@ impl Studio {
                 }
                 Message {
                     title: "⚖️ Keputusan biaya menunggu".into(),
+                    lines,
+                    buttons: open.map(|b| vec![b]).into_iter().collect(),
+                }
+            }
+            "quality" => {
+                let pause = self
+                    .quality_check(id)
+                    .await?
+                    .and_then(|report| report.pause);
+                let Some(pause) = pause else {
+                    return Ok(None);
+                };
+                let open = link("Putuskan di web ↗", paths::production(id.get()));
+                let mut lines = vec![
+                    format!("{niche} · “{title}”"),
+                    format!(
+                        "Scene {} gagal Quality Check, juga sebagai Animated Still: {}",
+                        pause.scene,
+                        pause.reasons.last().cloned().unwrap_or_default()
+                    ),
+                ];
+                if open.is_none() {
+                    lines.push("Buka Produksi ini di web UI untuk memutuskan.".into());
+                }
+                Message {
+                    title: "🔍 Quality Check menunggu keputusan".into(),
                     lines,
                     buttons: open.map(|b| vec![b]).into_iter().collect(),
                 }

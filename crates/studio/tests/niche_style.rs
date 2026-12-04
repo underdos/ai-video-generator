@@ -5,7 +5,8 @@
 use db::testing::TestDb;
 use studio::{
     CaptionStyle, IMAGE_MODELS, NarratorVoice, NicheId, NicheSettings, NicheStyle,
-    NicheStyleProblem, SaveNicheStyleError, Studio, VIDEO_MODELS, VisualStyle,
+    NicheStyleProblem, QualityCheckSettings, SaveNicheStyleError, Studio, VIDEO_MODELS,
+    VisualStyle,
 };
 
 async fn studio() -> (TestDb, Studio) {
@@ -59,6 +60,10 @@ async fn the_style_of_a_niche_is_stored_per_niche() {
         caption_style: CaptionStyle::Karaoke,
         music_folder: None,
         video_model: Some(VIDEO_MODELS[2].id.into()),
+        quality_check: QualityCheckSettings {
+            enabled: false,
+            max_attempts: 2,
+        },
     };
 
     studio
@@ -181,4 +186,59 @@ async fn a_niche_makes_motion_clips_with_an_offered_video_model_or_none() {
         }
         other => panic!("expected the video model to be refused, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_new_niche_quality_checks_its_scenes_with_three_attempts_and_the_operator_can_change_it()
+{
+    let (_db, studio) = studio().await;
+    let id = studio.create_niche(horror()).await.unwrap();
+    assert_eq!(
+        studio.niche(id).await.unwrap().unwrap().style.quality_check,
+        QualityCheckSettings {
+            enabled: true,
+            max_attempts: 3
+        }
+    );
+
+    for max_attempts in [0, 6] {
+        let result = studio
+            .edit_niche_style(
+                id,
+                NicheStyle {
+                    quality_check: QualityCheckSettings {
+                        enabled: true,
+                        max_attempts,
+                    },
+                    ..NicheStyle::default()
+                },
+            )
+            .await;
+        match result {
+            Err(SaveNicheStyleError::Invalid(problems)) => assert_eq!(
+                problems,
+                vec![NicheStyleProblem::QualityCheckAttemptsOutOfRange]
+            ),
+            other => panic!("expected {max_attempts} attempts to be refused, got {other:?}"),
+        }
+    }
+
+    let off = QualityCheckSettings {
+        enabled: false,
+        max_attempts: 5,
+    };
+    studio
+        .edit_niche_style(
+            id,
+            NicheStyle {
+                quality_check: off,
+                ..NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        studio.niche(id).await.unwrap().unwrap().style.quality_check,
+        off
+    );
 }

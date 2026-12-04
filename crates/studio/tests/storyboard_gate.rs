@@ -33,6 +33,7 @@ async fn setup() -> Setup {
         speech: Arc::new(StandInSpeech::new()),
         images: Arc::new(images.clone()),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
+        quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
         trends: Vec::new(),
     })

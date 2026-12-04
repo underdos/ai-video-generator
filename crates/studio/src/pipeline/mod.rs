@@ -20,6 +20,7 @@ mod idea;
 mod music;
 mod places;
 mod publish_kit;
+mod quality;
 mod references;
 mod story;
 mod storyboard;
@@ -144,6 +145,9 @@ pub(crate) enum StepOutcome {
     /// Scene Downgraded, `estimate` is over the Video Budget. Autopilot
     /// never passes it.
     BudgetPause { estimate: Cost },
+    /// Pause for the Operator: Scene number `scene`'s Animated Still failed
+    /// its Quality Check (US 75). Autopilot never passes it.
+    QualityPause { scene: u32 },
 }
 
 /// Why a step did not finish.
@@ -528,6 +532,9 @@ impl Studio {
             }
             StepOutcome::BudgetPause { estimate } => {
                 crate::budget_pause::pause(&mut tx, production, step, estimate, now).await?;
+            }
+            StepOutcome::QualityPause { scene } => {
+                crate::quality_check::pause(&mut tx, production, step, scene, now).await?;
             }
         }
         if Queue::complete(&mut tx, job, now).await? {

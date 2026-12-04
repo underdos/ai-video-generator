@@ -15,6 +15,7 @@ pub mod operator_access;
 pub mod pages;
 pub mod password_strength;
 pub mod productions;
+pub mod quality_check;
 pub mod recurring_characters;
 pub mod review_gates;
 pub mod schedules;

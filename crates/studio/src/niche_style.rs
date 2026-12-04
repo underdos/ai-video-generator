@@ -1,13 +1,39 @@
 //! A Niche's style and voice: the Niche Editor's *Gaya & Suara* tab
 //! (spec #1, US 12, 13, 18, 19, 80). Visual style preset, image and video
-//! models, Narrator voice, Captions, and the local music library folder.
+//! models, Narrator voice, Captions, the local music library folder, and
+//! the Quality Check (US 19, 73–75).
 
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
 use crate::{Error, MusicLibraryProblem, NicheId, Studio};
+
+/// How many Motion Clip attempts a Niche may give a Scene.
+pub const QUALITY_CHECK_ATTEMPTS: RangeInclusive<u8> = 1..=5;
+/// The Motion Clip attempts of a new Niche.
+pub const DEFAULT_QUALITY_CHECK_ATTEMPTS: u8 = 3;
+
+/// The Quality Check of a Niche's Scene visuals (US 19, 73–75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QualityCheckSettings {
+    /// Each Scene visual is Quality Checked; off, none is.
+    pub enabled: bool,
+    /// How many times a Scene's Motion Clip is made before a failing one
+    /// is Downgraded to an Animated Still, one of [`QUALITY_CHECK_ATTEMPTS`].
+    pub max_attempts: u8,
+}
+
+impl Default for QualityCheckSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_attempts: DEFAULT_QUALITY_CHECK_ATTEMPTS,
+        }
+    }
+}
 
 /// The look every still, Character Reference, and Motion Clip of a Niche
 /// shares (US 12).
@@ -200,6 +226,8 @@ pub struct NicheStyle {
     /// fal.ai endpoint id of the video model, one of [`VIDEO_MODELS`];
     /// `None` makes every Scene an Animated Still.
     pub video_model: Option<String>,
+    /// Whether and how hard each Scene visual is Quality Checked.
+    pub quality_check: QualityCheckSettings,
 }
 
 impl Default for NicheStyle {
@@ -215,6 +243,7 @@ impl Default for NicheStyle {
             caption_style: CaptionStyle::default(),
             music_folder: None,
             video_model: Some(VIDEO_MODELS[0].id.to_owned()),
+            quality_check: QualityCheckSettings::default(),
         }
     }
 }
@@ -229,6 +258,9 @@ pub enum NicheStyleProblem {
     UnknownVideoModel,
     /// The music library folder is not usable.
     MusicFolder(MusicLibraryProblem),
+    /// The Quality Check's Motion Clip attempts are outside
+    /// [`QUALITY_CHECK_ATTEMPTS`].
+    QualityCheckAttemptsOutOfRange,
 }
 
 /// Why a Niche's style was not saved.
@@ -250,7 +282,8 @@ impl From<sqlx::Error> for SaveNicheStyleError {
 
 /// The `niches` columns [`style_from_row`] reads.
 pub(crate) const STYLE_COLUMNS: &str = "visual_style, image_model, narrator_voice_id, \
-     narrator_voice_name, captions, caption_style, music_folder, video_model";
+     narrator_voice_name, captions, caption_style, music_folder, video_model, quality_check, \
+     quality_check_attempts";
 
 impl Studio {
     /// Replaces the style and voice settings of the Niche `id`.
@@ -263,7 +296,8 @@ impl Studio {
         let updated = sqlx::query(
             "UPDATE niches SET visual_style = $2, image_model = $3, narrator_voice_id = $4, \
              narrator_voice_name = $5, captions = $6, caption_style = $7, music_folder = $8, \
-             updated_at = $9, video_model = $10 WHERE id = $1",
+             updated_at = $9, video_model = $10, quality_check = $11, \
+             quality_check_attempts = $12 WHERE id = $1",
         )
         .bind(id.get())
         .bind(style.visual_style.slug())
@@ -280,6 +314,8 @@ impl Studio {
         )
         .bind(self.clock.now())
         .bind(&style.video_model)
+        .bind(style.quality_check.enabled)
+        .bind(i16::from(style.quality_check.max_attempts))
         .execute(&self.pool)
         .await?
         .rows_affected();
@@ -308,6 +344,9 @@ impl Studio {
         {
             problems.push(NicheStyleProblem::MusicFolder(problem));
         }
+        if !QUALITY_CHECK_ATTEMPTS.contains(&style.quality_check.max_attempts) {
+            problems.push(NicheStyleProblem::QualityCheckAttemptsOutOfRange);
+        }
         if problems.is_empty() {
             Ok(style)
         } else {
@@ -334,5 +373,10 @@ pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {
             .ok_or_else(|| Error::Internal(format!("unknown caption style {caption_style:?}")))?,
         music_folder: music_folder.map(PathBuf::from),
         video_model: row.try_get("video_model")?,
+        quality_check: QualityCheckSettings {
+            enabled: row.try_get("quality_check")?,
+            max_attempts: u8::try_from(row.try_get::<i16, _>("quality_check_attempts")?)
+                .unwrap_or(DEFAULT_QUALITY_CHECK_ATTEMPTS),
+        },
     })
 }

@@ -76,6 +76,8 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
     let caption_style = RwSignal::new(style.caption_style);
     let music_folder = RwSignal::new(style.music_folder);
     let music_check = RwSignal::new(music_library);
+    let quality_check = RwSignal::new(style.quality_check);
+    let quality_attempts = RwSignal::new(style.quality_check_attempts.to_string());
 
     let form = move || NicheStyleForm {
         visual_style: visual_style.get(),
@@ -85,6 +87,8 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         caption_style: caption_style.get(),
         music_folder: music_folder.get(),
         video_model: video_model.get(),
+        quality_check: quality_check.get(),
+        quality_check_attempts: quality_attempts.get().parse().unwrap_or(3),
     };
 
     let save = ServerAction::<SaveNicheStyle>::new();
@@ -182,6 +186,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
                     <NarratorCard language voice />
                     <CaptionsCard captions caption_style caption_styles />
                 </div>
+                <QualityCheckCard enabled=quality_check attempts=quality_attempts />
                 <MusicCard music_folder music_check save_error=music_error />
             </main>
         </form>
@@ -518,6 +523,44 @@ fn CaptionsCard(
             </div>
         </section>
     }
+}
+
+/// Quality Check of each Scene visual (US 19, 73–75): on/off and how many
+/// Motion Clip attempts a Scene gets before its Downgrade. The design has
+/// no node for it; it follows the Captions card (`KubqP`).
+#[component]
+fn QualityCheckCard(enabled: RwSignal<bool>, attempts: RwSignal<String>) -> impl IntoView {
+    let options: Vec<(String, String)> = (1..=5)
+        .map(|n: u8| (n.to_string(), format!("{n} percobaan")))
+        .collect();
+    view! {
+        <section class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]">
+            <div class="flex flex-col gap-[var(--space-1)]">
+                <h2 class="text-[16px] font-medium text-[color:var(--text-primary)]">
+                    "Quality Check"
+                </h2>
+                <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                    "Claude vision memeriksa setiap visual Scene terhadap deskripsinya dan cacat yang terlihat."
+                </p>
+            </div>
+            <ToggleRow
+                id="quality-check"
+                title="Aktifkan Quality Check"
+                description="Motion Clip yang gagal dibuat ulang, lalu di-Downgrade ke Animated Still. Jika Animated Still juga gagal, Produksi dijeda untuk Anda."
+                checked=enabled
+            />
+            <div class="w-full max-w-[280px]">
+                <Select
+                    label="Maks percobaan Motion Clip"
+                    name="quality_check_attempts"
+                    value=attempts
+                    options=options
+                    disabled=Signal::derive(move || !enabled.get())
+                />
+            </div>
+        </section>
+    }
+    .into_any()
 }
 
 /// S1-08 `cSJNW` · Background Music: the local music library folder, its

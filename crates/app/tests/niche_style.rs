@@ -12,7 +12,10 @@ use common::{request, request_json, signed_in_cookie, start_serve, start_serve_w
 use db::testing::TestDb;
 use providers::keys::{ProviderEndpoints, StandInKeyValidator};
 use serde_json::json;
-use studio::{CaptionStyle, NicheId, NicheSettings, NicheStyle, Provider, Studio, VisualStyle};
+use studio::{
+    CaptionStyle, NicheId, NicheSettings, NicheStyle, Provider, QualityCheckSettings, Studio,
+    VisualStyle,
+};
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -123,6 +126,8 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     assert!(html.contains(r#"role="switch""#));
     assert!(html.contains(r#"aria-checked="true""#));
     assert!(html.contains("Karaoke"));
+    assert!(html.contains("Aktifkan Quality Check"), "{html}");
+    assert!(html.contains("Maks percobaan Motion Clip"), "{html}");
     // The music library with its track count and moods.
     assert!(html.contains(&library.0.display().to_string()));
     assert!(html.contains("3 track · mood: sedih 1, tegang 2"), "{html}");
@@ -233,6 +238,8 @@ async fn saving_the_style_tab_reaches_studio() {
         "caption_style": "minimal",
         "music_folder": library.0.display().to_string(),
         "video_model": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+        "quality_check": false,
+        "quality_check_attempts": 2,
     });
 
     let saved = save(&app, &session, id, &style).await;
@@ -250,6 +257,13 @@ async fn saving_the_style_tab_reaches_studio() {
     assert_eq!(
         stored.video_model.as_deref(),
         Some("fal-ai/minimax/hailuo-02/standard/image-to-video")
+    );
+    assert_eq!(
+        stored.quality_check,
+        QualityCheckSettings {
+            enabled: false,
+            max_attempts: 2
+        }
     );
 
     style["music_folder"] = json!("/tidak/ada/musik");

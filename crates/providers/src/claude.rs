@@ -26,8 +26,10 @@ use crate::writer::{
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
 
+mod quality;
 mod web_search;
 
+pub use quality::ClaudeQualityCheck;
 pub use web_search::ClaudeWebSearch;
 
 /// The API version this adapter speaks.
