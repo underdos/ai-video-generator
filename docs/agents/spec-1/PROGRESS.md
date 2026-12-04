@@ -3,7 +3,7 @@
 Last updated 2026-12-04, on the second server (see ENV.md).
 
 ## How the work is run
-- Skill: `implement-spec`, vendored in `.claude/skills/`. The issue tracker closes work with `gh issue close`, so there's no draft PR. At the end, comment on and close each ticket, then report the integration branch.
+- Skill: `implement-spec`, vendored in `.claude/skills/`. The issue tracker closes work with `gh issue close`, so tickets get no PRs. Draft PR #32 (integration branch → `main`) exists only so CI and Security run on every push; don't merge it until the spec is done. At the end, comment on and close each ticket, then report the integration branch.
 - Integration branch: `spec/1-ai-video-generator` (pushed to origin). Check it out in the primary checkout.
 - One implementer subagent per ticket, in its own worktree (`isolation: worktree`), briefed with `docs/agents/spec-1/IMPLEMENTER.md`.
 - Merging: if the implementer's branch already contains the integration tip and all its checks passed, fast-forward it directly. Otherwise use a merger subagent briefed with `docs/agents/spec-1/MERGER.md`.
