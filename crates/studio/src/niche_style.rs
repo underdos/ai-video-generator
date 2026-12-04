@@ -1,6 +1,6 @@
 //! A Niche's style and voice: the Niche Editor's *Gaya & Suara* tab
-//! (spec #1, US 12, 13, 18, 19, 80). Visual style preset, image model,
-//! Narrator voice, Captions, and the local music library folder.
+//! (spec #1, US 12, 13, 18, 19, 80). Visual style preset, image and video
+//! models, Narrator voice, Captions, and the local music library folder.
 
 use std::path::PathBuf;
 
@@ -148,6 +148,31 @@ pub const IMAGE_MODELS: [ImageModel; 4] = [
     },
 ];
 
+/// A fal.ai video model a Niche can make Motion Clips with (US 18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoModel {
+    /// fal.ai endpoint id, e.g. `fal-ai/kling-video/v2.1/standard/image-to-video`.
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+/// The video models the editor offers, the default first. Prices and clip
+/// lengths come from the fal.ai adapter, not from here.
+pub const VIDEO_MODELS: [VideoModel; 3] = [
+    VideoModel {
+        id: "fal-ai/kling-video/v2.1/standard/image-to-video",
+        name: "Kling 2.1 Standard",
+    },
+    VideoModel {
+        id: "fal-ai/kling-video/v2.1/pro/image-to-video",
+        name: "Kling 2.1 Pro",
+    },
+    VideoModel {
+        id: "fal-ai/minimax/hailuo-02/standard/image-to-video",
+        name: "Hailuo 02 Standard · paling murah",
+    },
+];
+
 /// The ElevenLabs voice that speaks a Niche's Narrator Lines (US 13).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NarratorVoice {
@@ -172,11 +197,15 @@ pub struct NicheStyle {
     pub caption_style: CaptionStyle,
     /// The local, mood-tagged music library Background Music is picked from.
     pub music_folder: Option<PathBuf>,
+    /// fal.ai endpoint id of the video model, one of [`VIDEO_MODELS`];
+    /// `None` makes every Scene an Animated Still.
+    pub video_model: Option<String>,
 }
 
 impl Default for NicheStyle {
-    /// Sinematik Gelap on FLUX 1.1 Pro, no Narrator voice yet, Bold Pop
-    /// Captions on, and no music library.
+    /// Sinematik Gelap on FLUX 1.1 Pro with Motion Clips by Kling 2.1
+    /// Standard, no Narrator voice yet, Bold Pop Captions on, and no music
+    /// library.
     fn default() -> Self {
         Self {
             visual_style: VisualStyle::default(),
@@ -185,6 +214,7 @@ impl Default for NicheStyle {
             captions: true,
             caption_style: CaptionStyle::default(),
             music_folder: None,
+            video_model: Some(VIDEO_MODELS[0].id.to_owned()),
         }
     }
 }
@@ -195,6 +225,8 @@ impl Default for NicheStyle {
 pub enum NicheStyleProblem {
     /// The image model is not one of [`IMAGE_MODELS`].
     UnknownImageModel,
+    /// The video model is not one of [`VIDEO_MODELS`].
+    UnknownVideoModel,
     /// The music library folder is not usable.
     MusicFolder(MusicLibraryProblem),
 }
@@ -218,7 +250,7 @@ impl From<sqlx::Error> for SaveNicheStyleError {
 
 /// The `niches` columns [`style_from_row`] reads.
 pub(crate) const STYLE_COLUMNS: &str = "visual_style, image_model, narrator_voice_id, \
-     narrator_voice_name, captions, caption_style, music_folder";
+     narrator_voice_name, captions, caption_style, music_folder, video_model";
 
 impl Studio {
     /// Replaces the style and voice settings of the Niche `id`.
@@ -231,7 +263,7 @@ impl Studio {
         let updated = sqlx::query(
             "UPDATE niches SET visual_style = $2, image_model = $3, narrator_voice_id = $4, \
              narrator_voice_name = $5, captions = $6, caption_style = $7, music_folder = $8, \
-             updated_at = $9 WHERE id = $1",
+             updated_at = $9, video_model = $10 WHERE id = $1",
         )
         .bind(id.get())
         .bind(style.visual_style.slug())
@@ -247,6 +279,7 @@ impl Studio {
                 .map(|folder| folder.to_string_lossy().into_owned()),
         )
         .bind(self.clock.now())
+        .bind(&style.video_model)
         .execute(&self.pool)
         .await?
         .rows_affected();
@@ -264,6 +297,11 @@ impl Studio {
             .any(|model| model.id == style.image_model)
         {
             problems.push(NicheStyleProblem::UnknownImageModel);
+        }
+        if let Some(video_model) = &style.video_model
+            && !VIDEO_MODELS.iter().any(|model| model.id == video_model)
+        {
+            problems.push(NicheStyleProblem::UnknownVideoModel);
         }
         if let Some(folder) = &style.music_folder
             && let Err(problem) = self.music_library(folder).await
@@ -295,5 +333,6 @@ pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {
         caption_style: CaptionStyle::from_slug(&caption_style)
             .ok_or_else(|| Error::Internal(format!("unknown caption style {caption_style:?}")))?,
         music_folder: music_folder.map(PathBuf::from),
+        video_model: row.try_get("video_model")?,
     })
 }

@@ -29,6 +29,9 @@ pub struct NicheStyleForm {
     pub caption_style: String,
     /// Absolute path on the server; empty for none.
     pub music_folder: String,
+    /// fal.ai endpoint id of the video model; empty for Animated Stills
+    /// only.
+    pub video_model: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +51,8 @@ pub struct NicheStyleEditorData {
     pub visual_styles: Vec<(String, String)>,
     /// `(id, name)` of every image model.
     pub image_models: Vec<(String, String)>,
+    /// `(id, name)` of every video model, after `("", ..)` for none.
+    pub video_models: Vec<(String, String)>,
     /// `(slug, name)` of every caption style.
     pub caption_styles: Vec<(String, String)>,
     /// The saved music folder as it is now, if one is saved.
@@ -135,6 +140,7 @@ pub enum NarratorVoicesOutcome {
 pub enum NicheStyleFieldError {
     VisualStyle,
     ImageModel,
+    VideoModel,
     CaptionStyle,
     MusicFolder(MusicFolderProblem),
 }
@@ -150,7 +156,7 @@ pub enum SaveNicheStyleOutcome {
 /// `id` does not exist.
 #[server(endpoint = "niche/style/load")]
 pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, ServerFnError> {
-    use studio::{CaptionStyle, IMAGE_MODELS, VisualStyle};
+    use studio::{CaptionStyle, IMAGE_MODELS, VIDEO_MODELS, VisualStyle};
 
     let studio = studio()?;
     let Some(niche) = studio.niche(id.into()).await.map_err(internal)? else {
@@ -172,6 +178,16 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
             .into_iter()
             .map(|model| (model.id.to_owned(), model.name.to_owned()))
             .collect(),
+        video_models: std::iter::once((
+            String::new(),
+            "Tanpa Motion Clip · Animated Still saja".to_owned(),
+        ))
+        .chain(
+            VIDEO_MODELS
+                .into_iter()
+                .map(|model| (model.id.to_owned(), model.name.to_owned())),
+        )
+        .collect(),
         caption_styles: CaptionStyle::ALL
             .into_iter()
             .map(|style| (style.slug().to_owned(), style.name().to_owned()))
@@ -278,6 +294,7 @@ mod convert {
                 .music_folder
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default(),
+            video_model: style.video_model.unwrap_or_default(),
         }
     }
 
@@ -297,6 +314,7 @@ mod convert {
             return Err(errors);
         };
         let music_folder = form.music_folder.trim();
+        let video_model = form.video_model.trim();
         Ok(NicheStyle {
             visual_style,
             image_model: form.image_model,
@@ -310,6 +328,7 @@ mod convert {
             captions: form.captions,
             caption_style,
             music_folder: (!music_folder.is_empty()).then(|| PathBuf::from(music_folder)),
+            video_model: (!video_model.is_empty()).then(|| video_model.to_owned()),
         })
     }
 
@@ -340,6 +359,7 @@ mod convert {
     pub fn field_error(problem: NicheStyleProblem) -> NicheStyleFieldError {
         match problem {
             NicheStyleProblem::UnknownImageModel => NicheStyleFieldError::ImageModel,
+            NicheStyleProblem::UnknownVideoModel => NicheStyleFieldError::VideoModel,
             NicheStyleProblem::MusicFolder(problem) => {
                 NicheStyleFieldError::MusicFolder(music_problem(problem))
             }

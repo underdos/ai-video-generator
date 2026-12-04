@@ -1,5 +1,5 @@
-//! The Storyboard Gate screen (S1-13 `f2QOiI`) and the Production files it
-//! plays and shows reach Studio. Gate behaviour itself is tested at the
+//! The Storyboard Gate screen (S1-13 `f2QOiI`, S4-01 `TxMyE`) and the
+//! Production files it plays and shows reach Studio. Gate behaviour itself is tested at the
 //! Studio seam.
 
 mod common;
@@ -9,6 +9,7 @@ use common::{request, signed_in_cookie, start_serve_with};
 use db::testing::TestDb;
 use studio::{
     AssetStore, NicheSettings, ProductionId, ProductionStatus, StartProduction, Step, Studio,
+    VisualKind,
 };
 
 /// The app (`serve` only) and a Studio sharing its database and files, with
@@ -101,7 +102,9 @@ async fn the_storyboard_gate_shows_a_tile_per_scene_and_the_decision_bar() {
         "Durasi suara",
         "Perkiraan biaya",
         "Sisa budget",
-        "Animated Still",
+        "Motion Clip",
+        "Jadikan Still",
+        "Perkiraan biaya Produksi",
         "Setujui Storyboard",
         "Putar semua",
     ] {
@@ -109,6 +112,47 @@ async fn the_storyboard_gate_shows_a_tile_per_scene_and_the_decision_bar() {
     }
     let still = storyboard.scenes[0].still.clone().unwrap();
     assert!(html.contains(&format!("/media/produksi/{}/{still}", gate.id.get())));
+    assert!(
+        html.contains(r#"data-pencil-id="hjpn4""#),
+        "the budget breakdown"
+    );
+    gate.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn switching_a_scenes_visual_kind_from_the_screen_reaches_studio() {
+    let gate = at_gate().await;
+    let scene = gate
+        .studio
+        .storyboard(gate.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .scenes[1]
+        .id;
+
+    let reply = request(
+        &gate.app,
+        "POST",
+        "/api/storyboard/visual-kind",
+        Some(&gate.session),
+        &[
+            ("production", &gate.id.get().to_string()),
+            ("scene", &scene.get().to_string()),
+            ("motion", "false"),
+        ],
+    )
+    .await;
+
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert!(reply.body.contains("Accepted"), "{}", reply.body);
+    let storyboard = gate.studio.storyboard(gate.id).await.unwrap().unwrap();
+    assert_eq!(storyboard.scenes[1].visual_kind, VisualKind::AnimatedStill);
+    let path = format!("/produksi/{}/storyboard", gate.id.get());
+    let html = request(&gate.app, "GET", &path, Some(&gate.session), &[])
+        .await
+        .body;
+    assert!(html.contains("Jadikan Motion"), "{html}");
     gate.app.shutdown().await;
 }
 

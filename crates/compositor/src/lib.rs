@@ -7,13 +7,15 @@
 //! one `ffmpeg` call that encodes H.264/AAC at the Timeline's size and frame
 //! rate.
 //!
-//! Animated Stills get camera motion ([`Motion`], in `motion`), Captions are
-//! burned in from the word timestamps ([`Captions`], in `captions`), and the
-//! music is ducked under the voices with a sidechain compressor.
+//! Animated Stills get camera motion ([`Motion`], in `motion`); Motion Clips
+//! are played back to back, trimmed (or held on their last frame) to the
+//! Scene's duration, scaled to the frame, and their own audio is never used
+//! (US 70, 72, 82). Captions are burned in from the word timestamps
+//! ([`Captions`], in `captions`), and the music is ducked under the voices
+//! with a sidechain compressor.
 //!
-//! Extension points for later work: Motion Clips are a new [`Visual`]
-//! variant; Sound Effects a new [`Timeline`] field handled in
-//! `filter_graph`.
+//! Extension point for later work: Sound Effects are a new [`Timeline`]
+//! field handled in `filter_graph`.
 
 mod captions;
 mod motion;
@@ -75,6 +77,11 @@ pub enum Visual {
     /// An Animated Still: one image, scaled and cropped to fill the frame,
     /// with `motion` spread over the Scene's duration.
     AnimatedStill { image: PathBuf, motion: Motion },
+    /// A Motion Clip: video files from a video model, played back to back,
+    /// then cut at the Scene's duration (or held on the last frame when
+    /// they are shorter). Each is scaled and cropped to fill the frame at
+    /// the Timeline's frame rate; any audio track they have is discarded.
+    MotionClip { clips: Vec<PathBuf> },
 }
 
 /// An audio file starting `start` after the beginning of the video.
@@ -99,6 +106,8 @@ pub struct Probe {
 pub enum CompositorError {
     #[error("the timeline has no Scenes")]
     EmptyTimeline,
+    #[error("a Motion Clip Scene has no clips")]
+    NoClips,
     #[error("could not run {program}: {source}")]
     Spawn {
         program: String,
@@ -138,6 +147,13 @@ impl Compositor {
         if timeline.scenes.is_empty() {
             return Err(CompositorError::EmptyTimeline);
         }
+        if timeline
+            .scenes
+            .iter()
+            .any(|scene| matches!(&scene.visual, Visual::MotionClip { clips } if clips.is_empty()))
+        {
+            return Err(CompositorError::NoClips);
+        }
         let partial = output.with_extension("partial.mp4");
         let captions = match &timeline.captions {
             Some(captions) => {
@@ -175,6 +191,35 @@ impl Compositor {
     ) -> Result<(), CompositorError> {
         let partial = output.with_extension("partial.m4a");
         let result = run(&self.ffmpeg, audio_arguments(voices, length, &partial)).await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&partial).await;
+        }
+        result?;
+        tokio::fs::rename(&partial, output).await?;
+        Ok(())
+    }
+
+    /// Writes the last frame of `video` as the image `output` (PNG), e.g.
+    /// to start the next clip of a long Motion Clip Scene where the last
+    /// one ended. The file appears only once complete.
+    pub async fn last_frame(&self, video: &Path, output: &Path) -> Result<(), CompositorError> {
+        let partial = output.with_extension("partial.png");
+        let mut args = Args::default();
+        args.push([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-sseof",
+            "-0.5",
+            "-i",
+        ]);
+        args.path(video);
+        // Every frame of the last half second goes through; `-update`
+        // keeps overwriting the image, so the last one stays.
+        args.push(["-an", "-update", "1", "-f", "image2", "-c:v", "png"]);
+        args.path(&partial);
+        let result = run(&self.ffmpeg, args.0).await;
         if result.is_err() {
             let _ = tokio::fs::remove_file(&partial).await;
         }
@@ -286,6 +331,12 @@ fn arguments(timeline: &Timeline, captions: Option<&Path>, output: &Path) -> Vec
                 args.push(["-i"]);
                 args.path(image);
             }
+            Visual::MotionClip { clips } => {
+                for clip in clips {
+                    args.push(["-i"]);
+                    args.path(clip);
+                }
+            }
         }
     }
     let silence = format!("anullsrc=r={AUDIO_RATE}:cl=stereo");
@@ -364,15 +415,32 @@ fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
     let (width, height, fps) = (timeline.width, timeline.height, timeline.fps);
     let scenes = timeline.scenes.len();
     let mut graph = Vec::new();
+    // The next input of a Scene visual, in the order `arguments` adds them.
+    let mut input = 0;
     for (index, scene) in timeline.scenes.iter().enumerate() {
+        let frames = frames(scene.duration, fps);
         match &scene.visual {
-            Visual::AnimatedStill { motion, .. } => graph.push(motion::scene_filter(
-                index,
-                index,
-                *motion,
-                frames(scene.duration, fps),
-                (width, height, fps),
-            )),
+            Visual::AnimatedStill { motion, .. } => {
+                graph.push(motion::scene_filter(
+                    input,
+                    index,
+                    *motion,
+                    frames,
+                    (width, height, fps),
+                ));
+                input += 1;
+            }
+            Visual::MotionClip { clips } => {
+                graph.push(clip_filter(
+                    input,
+                    clips.len(),
+                    index,
+                    frames,
+                    scene.duration,
+                    (width, height, fps),
+                ));
+                input += clips.len();
+            }
         }
     }
     let labels: String = (0..scenes).map(|index| format!("[v{index}]")).collect();
@@ -387,7 +455,7 @@ fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
         None => graph.push(format!("{labels}concat=n={scenes}:v=1:a=0[v]")),
     }
 
-    let base = scenes;
+    let base = input;
     let mut mix = vec![format!("[{base}:a]")];
     for (offset, voice) in timeline.voices.iter().enumerate() {
         let input = base + 1 + offset;
@@ -428,6 +496,38 @@ fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
         }
     }
     graph.join(";")
+}
+
+/// The filter chain that turns inputs `first..first + clips` (the video
+/// streams of one Motion Clip's files; their audio is never used) into
+/// exactly `frames` frames at `width` × `height`, labelled `[v{index}]`:
+/// each clip is scaled up (or down) and cropped to fill the frame at `fps`,
+/// the clips play back to back, the last frame is held when they are
+/// shorter than `duration`, and the rest is cut off.
+fn clip_filter(
+    first: usize,
+    clips: usize,
+    index: usize,
+    frames: u32,
+    duration: Duration,
+    (width, height, fps): (u32, u32, u32),
+) -> String {
+    let mut chain = Vec::with_capacity(clips + 1);
+    let mut labels = String::new();
+    for offset in 0..clips {
+        chain.push(format!(
+            "[{}:v]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,\
+             crop={width}:{height},setsar=1,fps={fps},format=yuv420p[c{index}_{offset}]",
+            first + offset
+        ));
+        labels.push_str(&format!("[c{index}_{offset}]"));
+    }
+    chain.push(format!(
+        "{labels}concat=n={clips}:v=1:a=0,tpad=stop_mode=clone:stop_duration={},\
+         trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v{index}]",
+        seconds(duration)
+    ));
+    chain.join(";")
 }
 
 /// `value` with a backslash before each of `special`, as `ffmpeg` filter

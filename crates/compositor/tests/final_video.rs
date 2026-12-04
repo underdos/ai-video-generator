@@ -336,3 +336,167 @@ async fn captions_are_burned_in_word_by_word() {
     compositor.render(&plain, &output).await.expect("renders");
     assert_eq!(white_pixels(&frame(&output, 1.7, width, height)), 0);
 }
+
+/// A Motion Clip as a video model returns it: `size`, 24 fps, `seconds`
+/// long, a plain `colour` picture, and a loud 1 kHz tone on its own audio
+/// track.
+fn clip(dir: &TempDir, name: &str, colour: &str, size: &str, seconds: f64) -> PathBuf {
+    let file = dir.join(name);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        &format!("color=c={colour}:s={size}:r=24:d={seconds}"),
+        "-f",
+        "lavfi",
+        "-i",
+        &format!("sine=f=1000:d={seconds}"),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        path(&file),
+    ]);
+    file
+}
+
+fn clip_scene(clips: Vec<PathBuf>, seconds: f64) -> SceneVisual {
+    SceneVisual {
+        visual: Visual::MotionClip { clips },
+        duration: Duration::from_secs_f64(seconds),
+    }
+}
+
+/// The mean colour of an RGB frame.
+fn mean_colour(rgb: &[u8]) -> [f64; 3] {
+    let pixels = (rgb.len() / 3) as f64;
+    let mut sum = [0.0; 3];
+    for pixel in rgb.chunks(3) {
+        for (channel, value) in pixel.iter().enumerate() {
+            sum[channel] += f64::from(*value);
+        }
+    }
+    sum.map(|total| total / pixels)
+}
+
+#[tokio::test]
+async fn a_motion_clip_is_trimmed_to_its_scene_upscaled_and_its_audio_discarded() {
+    let dir = TempDir::new();
+    let still = black_still(&dir);
+    // Low resolution, 24 fps, longer than its Scene, with a loud tone.
+    let green = clip(&dir, "green.mp4", "green", "90x160", 3.0);
+    let output = dir.join("clip.mp4");
+    let timeline = timeline(
+        360,
+        640,
+        vec![
+            clip_scene(vec![green], 1.5),
+            still_scene(&still, Motion::ZoomIn, 1.0),
+        ],
+    );
+
+    let compositor = Compositor::default();
+    compositor
+        .render(&timeline, &output)
+        .await
+        .expect("renders");
+
+    let probe = compositor.probe(&output).await.unwrap();
+    assert_eq!(
+        (probe.width, probe.height),
+        (360, 640),
+        "upscaled to the frame"
+    );
+    assert!((probe.fps - 30.0).abs() < 0.01, "fps {}", probe.fps);
+    assert!(
+        (probe.duration.as_secs_f64() - 2.5).abs() < 0.1,
+        "the clip is trimmed to its 1.5 s Scene: {:?}",
+        probe.duration
+    );
+    let [_, g, _] = mean_colour(&frame(&output, 0.7, 36, 64));
+    assert!(g > 80.0, "the clip plays in its Scene (green {g:.0})");
+    let [_, g, _] = mean_colour(&frame(&output, 2.0, 36, 64));
+    assert!(
+        g < 30.0,
+        "the next Scene follows after 1.5 s (green {g:.0})"
+    );
+    assert!(probe.has_audio);
+    let level = band_level(&output, 0.2, 1000);
+    assert!(
+        level < -60.0,
+        "the clip's own audio is heard ({level:.1} dB)"
+    );
+}
+
+#[tokio::test]
+async fn a_scene_longer_than_one_clip_plays_its_clips_back_to_back() {
+    let dir = TempDir::new();
+    let red = clip(&dir, "red.mp4", "red", "160x284", 1.0);
+    let blue = clip(&dir, "blue.mp4", "blue", "160x284", 1.0);
+    let output = dir.join("split.mp4");
+    // Two 1 s clips for a 2.5 s Scene: the last frame holds to the end.
+    let timeline = timeline(160, 284, vec![clip_scene(vec![red, blue], 2.5)]);
+
+    let compositor = Compositor::default();
+    compositor
+        .render(&timeline, &output)
+        .await
+        .expect("renders");
+
+    let probe = compositor.probe(&output).await.unwrap();
+    assert!(
+        (probe.duration.as_secs_f64() - 2.5).abs() < 0.1,
+        "duration {:?}",
+        probe.duration
+    );
+    let [r, _, b] = mean_colour(&frame(&output, 0.5, 32, 56));
+    assert!(r > 150.0 && b < 60.0, "first clip first ({r:.0}, {b:.0})");
+    let [r, _, b] = mean_colour(&frame(&output, 1.5, 32, 56));
+    assert!(b > 150.0 && r < 60.0, "then the second ({r:.0}, {b:.0})");
+    let [r, _, b] = mean_colour(&frame(&output, 2.3, 32, 56));
+    assert!(
+        b > 150.0 && r < 60.0,
+        "its last frame holds ({r:.0}, {b:.0})"
+    );
+}
+
+#[tokio::test]
+async fn the_last_frame_of_a_clip_can_start_the_next() {
+    let dir = TempDir::new();
+    let red = clip(&dir, "red.mp4", "red", "160x284", 0.5);
+    let blue = clip(&dir, "blue.mp4", "blue", "160x284", 0.5);
+    let both = dir.join("both.mp4");
+    Compositor::default()
+        .render(
+            &timeline(160, 284, vec![clip_scene(vec![red, blue], 1.0)]),
+            &both,
+        )
+        .await
+        .expect("renders");
+    let last = dir.join("last.png");
+
+    Compositor::default()
+        .last_frame(&both, &last)
+        .await
+        .expect("extracts");
+
+    let (pixels, _) = ffmpeg(&[
+        "-i",
+        path(&last),
+        "-vf",
+        "scale=16:28",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]);
+    let [r, _, b] = mean_colour(&pixels);
+    assert!(
+        b > 150.0 && r < 60.0,
+        "the last frame is blue ({r:.0}, {b:.0})"
+    );
+}

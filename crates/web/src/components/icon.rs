@@ -4,6 +4,8 @@ use leptos::prelude::*;
 /// `currentColor`, so colour them with a `text-[color:var(--token)]` class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconName {
+    ArrowDown,
+    ArrowDownWideNarrow,
     ArrowRight,
     AudioLines,
     Bell,
@@ -76,6 +78,19 @@ pub fn Icon(
     #[prop(optional, into)] class: String,
 ) -> impl IntoView {
     let paths = match name {
+        IconName::ArrowDown => view! {
+            <path d="M12 5v14" />
+            <path d="m19 12-7 7-7-7" />
+        }
+        .into_any(),
+        IconName::ArrowDownWideNarrow => view! {
+            <path d="m3 16 4 4 4-4" />
+            <path d="M7 20V4" />
+            <path d="M11 4h10" />
+            <path d="M11 8h7" />
+            <path d="M11 12h4" />
+        }
+        .into_any(),
         IconName::ArrowRight => view! {
             <path d="M5 12h14" />
             <path d="m12 5 7 7-7 7" />

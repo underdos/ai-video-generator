@@ -278,9 +278,8 @@ fn ProductionTable(rows: Vec<ProductionSpendingView>) -> impl IntoView {
                     <span class="w-[120px] shrink-0 font-[family-name:var(--font-mono)] text-[length:var(--text-sm)] text-[color:var(--text-primary)]">
                         {row.spent}
                     </span>
-                    // Downgrades arrive with the Video Budget (Slice 4).
                     <span class="w-[120px] shrink-0 text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                        "—"
+                        {row.downgraded}
                     </span>
                 </a>
             }

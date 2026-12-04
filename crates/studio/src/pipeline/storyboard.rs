@@ -60,6 +60,9 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         ctx.log(format!("Scene {number} · still dibuat")).await?;
     }
     mix_scene_audio(ctx).await?;
+    // The Storyboard Gate shows which Scenes become Motion Clips and what
+    // they cost, so the visuals are planned before it.
+    super::visuals::plan(ctx).await?;
     gates::review(ctx, Gate::Storyboard, format!("{} still", scenes.len())).await
 }
 
