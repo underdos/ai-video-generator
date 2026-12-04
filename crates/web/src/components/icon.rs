@@ -8,6 +8,7 @@ pub enum IconName {
     ArrowDownWideNarrow,
     ArrowRight,
     AudioLines,
+    AudioWaveform,
     Bell,
     Brain,
     CalendarClock,
@@ -111,6 +112,10 @@ pub fn Icon(
             <path d="M14 8v7" />
             <path d="M18 5v13" />
             <path d="M22 10v3" />
+        }
+        .into_any(),
+        IconName::AudioWaveform => view! {
+            <path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" />
         }
         .into_any(),
         IconName::Brain => view! {

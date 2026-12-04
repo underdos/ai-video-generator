@@ -46,7 +46,7 @@ pub fn Toggle(
 #[component]
 pub fn ToggleRow(
     title: &'static str,
-    description: &'static str,
+    #[prop(into)] description: String,
     checked: RwSignal<bool>,
     /// Prefix for the ids that tie the switch to its text; unique per page.
     id: &'static str,

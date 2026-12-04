@@ -23,6 +23,7 @@ use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
+use providers::sound_effects::ElevenLabsSoundEffects;
 use providers::speech::ElevenLabsSpeech;
 use providers::telegram::HttpTelegram;
 use providers::video::FalVideo;
@@ -106,6 +107,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         music: Arc::new(ElevenLabsMusic::new(
+            &config.provider_endpoints.elevenlabs,
+            studio.key_store(),
+        )),
+        sound_effects: Arc::new(ElevenLabsSoundEffects::new(
             &config.provider_endpoints.elevenlabs,
             studio.key_store(),
         )),

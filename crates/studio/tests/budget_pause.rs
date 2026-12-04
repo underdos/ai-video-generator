@@ -40,6 +40,7 @@ async fn setup() -> Setup {
         images: Arc::new(images),
         video: Arc::new(video.clone()),
         music: Arc::new(StandInMusic::new()),
+        sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
         trends: Vec::new(),
     })
     .await;

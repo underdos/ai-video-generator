@@ -2,7 +2,8 @@
 //! Scenes' visuals (Motion Clips, trimmed or joined to the Scene's length
 //! with their own audio discarded, and Animated Stills, each with its own
 //! camera motion), the
-//! voiced Lines at their places, the music ducked under them, and the
+//! voiced Lines at their places, the music ducked under them, the Sound
+//! Effects at their moments (unless the Niche turned them off), and the
 //! word-by-word Captions when the Niche has them on, at 1080p30 in the
 //! Production's Format.
 
@@ -121,6 +122,19 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         scene_start += duration;
     }
 
+    let mut sound_effects = Vec::new();
+    if ctx.production.niche.sound_effects {
+        let mut conn = ctx.pool().acquire().await?;
+        for effect in crate::sound_effects::placed(&mut conn, ctx.production.id).await? {
+            if let (Some(audio), Some(start)) = (effect.audio, effect.at) {
+                sound_effects.push(PlacedAudio {
+                    path: ctx.asset_path(&audio),
+                    start,
+                });
+            }
+        }
+    }
+
     let (width, height) = ctx.production.format.aspect_ratio.frame_size();
     let style = &ctx.production.niche.style;
     Ok(Timeline {
@@ -131,6 +145,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         voices,
         music: music.map(|key| ctx.asset_path(&key)),
         ducking: ctx.production.niche.music.ducking,
+        sound_effects,
         captions: style.captions.then(|| Captions {
             style: caption_style(style.caption_style),
             lines: captions,

@@ -116,6 +116,7 @@ async fn brief(
             .collect(),
         avoid: settings.avoid_list.clone(),
         characters,
+        sound_effects: ctx.production.niche.sound_effects,
         revision,
     })
 }

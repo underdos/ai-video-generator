@@ -34,6 +34,7 @@ async fn setup() -> Setup {
         images: Arc::new(images.clone()),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
         music: Arc::new(StandInMusic::new()),
+        sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
         trends: Vec::new(),
     })
     .await;

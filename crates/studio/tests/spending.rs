@@ -39,6 +39,7 @@ fn priced() -> Priced {
             images: Arc::new(images),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             music: Arc::new(music),
+            sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
             trends: Vec::new(),
         },
     }

@@ -1,12 +1,17 @@
 //! Step 6, sound: Background Music for the Story's mood, as long as the
-//! voiced Story. Sound Effects join this step in Slice 5.
+//! voiced Story, and the Sound Effects the Story marks.
 //!
 //! Where the music comes from follows the Niche's [`MusicMode`]: generated
 //! for the mood (US 76) and charged to the ledger, picked by mood from the
 //! Niche's local music library for nothing (US 77), or generated with the
 //! library as the fallback when generation is unavailable or refuses.
+//!
+//! Each Sound Effect is generated once (US 79) and charged to the ledger,
+//! unless the Niche turned Sound Effects off. One the provider refuses is
+//! left out of the video (logged) instead of failing the Production.
 
 use providers::music::MusicRequest;
+use providers::sound_effects::SoundEffectRequest;
 use providers::{Capability, ProviderError};
 use sqlx::Row;
 
@@ -16,6 +21,85 @@ use crate::niche_music::{MusicMode, MusicOrigin, origin_slug};
 use crate::{AssetKind, Error};
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    let mut detail = background_music(ctx).await?;
+    if ctx.production.niche.sound_effects {
+        let made = sound_effects(ctx).await?;
+        if made > 0 {
+            detail.push_str(&format!(" · {made} Sound Effect"));
+        }
+    }
+    Ok(StepOutcome::Advance { detail })
+}
+
+/// Generates every Sound Effect of the Story not made (or refused) yet.
+/// Returns how many the Production has.
+async fn sound_effects(ctx: &StepContext<'_>) -> Result<i64, StepError> {
+    let production = ctx.production.id.get();
+    let pending = sqlx::query(
+        "SELECT e.id, e.scene_id, e.description, e.duration_ms FROM sound_effects e \
+         JOIN scenes s ON s.id = e.scene_id \
+         WHERE s.production_id = $1 AND e.asset IS NULL AND e.error IS NULL \
+         ORDER BY s.position, e.position",
+    )
+    .bind(production)
+    .fetch_all(ctx.pool())
+    .await?;
+    for effect in &pending {
+        let id: i64 = effect.try_get("id")?;
+        let scene: i64 = effect.try_get("scene_id")?;
+        let description: String = effect.try_get("description")?;
+        let request = SoundEffectRequest {
+            description: description.clone(),
+            duration_ms: u32::try_from(effect.try_get::<i32, _>("duration_ms")?).unwrap_or(1),
+        };
+        match ctx.providers().sound_effects.sound_effect(&request).await {
+            Ok(billed) => {
+                let key = format!("scene-{scene}/sfx-{id}.{}", billed.value.extension);
+                let mut tx = ctx.begin().await?;
+                ctx.store_asset(&mut tx, &key, AssetKind::Working, &billed.value.bytes)
+                    .await?;
+                sqlx::query("UPDATE sound_effects SET asset = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(&key)
+                    .execute(&mut *tx)
+                    .await?;
+                ctx.charge(
+                    &mut tx,
+                    Capability::SoundEffects,
+                    &billed,
+                    &format!("Sound Effect · {description}"),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            Err(error) if !error.retryable => {
+                sqlx::query("UPDATE sound_effects SET error = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(&error.message)
+                    .execute(ctx.pool())
+                    .await?;
+                ctx.log(format!("Sound Effect dilewati · {description}: {error}"))
+                    .await?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let made: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sound_effects e JOIN scenes s ON s.id = e.scene_id \
+         WHERE s.production_id = $1 AND e.asset IS NOT NULL",
+    )
+    .bind(production)
+    .fetch_one(ctx.pool())
+    .await?;
+    if !pending.is_empty() && made > 0 {
+        ctx.log(format!("{made} Sound Effect dibuat")).await?;
+    }
+    Ok(made)
+}
+
+/// Background Music for the Story, unless it has some. Returns the step's
+/// detail.
+async fn background_music(ctx: &StepContext<'_>) -> Result<String, StepError> {
     let production = ctx.production.id.get();
     let story = sqlx::query(
         "SELECT mood, music_asset, \
@@ -29,12 +113,11 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     let mood: String = story.try_get("mood")?;
     let mut detail = format!("Mood: {mood}");
     if story.try_get::<Option<String>, _>("music_asset")?.is_some() {
-        return Ok(StepOutcome::Advance { detail });
+        return Ok(detail);
     }
     let mode = ctx.production.niche.music.source;
     if mode == MusicMode::Library {
-        detail = from_library(ctx, &mood, None).await?;
-        return Ok(StepOutcome::Advance { detail });
+        return from_library(ctx, &mood, None).await;
     }
     let duration_ms: i64 = story.try_get("duration_ms")?;
     let request = MusicRequest {
@@ -64,7 +147,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         }
         Err(error) => return Err(error.into()),
     }
-    Ok(StepOutcome::Advance { detail })
+    Ok(detail)
 }
 
 /// Copies a track for `mood` from the Niche's music library into the
