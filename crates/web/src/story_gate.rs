@@ -58,6 +58,10 @@ pub struct StoryGateView {
     /// Narration speed of the Niche's language, for estimating durations.
     pub ms_per_word: u32,
     pub narrator: Option<String>,
+    /// Who speaks: Recurring Characters, new Characters, then the Narrator.
+    pub cast: Vec<CastView>,
+    /// How many distinct voices speak the Story.
+    pub voices: u32,
     pub scenes: Vec<SceneView>,
     pub story_template: CheckView,
     pub content_rules: CheckView,
@@ -82,7 +86,28 @@ pub struct LineView {
     pub id: i64,
     /// `Narator` or the Character's name.
     pub speaker: String,
+    pub kind: SpeakerKind,
     pub text: String,
+}
+
+/// Who speaks a Line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpeakerKind {
+    Narrator,
+    /// One of the Niche's Recurring Characters.
+    Recurring,
+    /// A Character new to this Story.
+    New,
+}
+
+/// A member of the Cast panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CastView {
+    pub kind: SpeakerKind,
+    /// `Narator` or the Character's name.
+    pub name: String,
+    /// The voice's name; `None` when the provider's default voice speaks.
+    pub voice: Option<String>,
 }
 
 /// The Operator's answer at the gate.
@@ -210,9 +235,35 @@ fn internal(error: studio::Error) -> ServerFnError {
 /// Between Studio's Story Gate types and the browser's.
 #[cfg(feature = "ssr")]
 mod convert {
-    use studio::{StoryGateState, StoryReview};
+    use studio::{CastMember, CastRole, StoryGateState, StoryReview};
 
-    use super::{CheckTone, CheckView, GateStateView, LineView, SceneView, StoryGateView};
+    use super::{
+        CastView, CheckTone, CheckView, GateStateView, LineView, SceneView, SpeakerKind,
+        StoryGateView,
+    };
+
+    fn kind(member: &CastMember) -> SpeakerKind {
+        match member.role {
+            CastRole::Narrator => SpeakerKind::Narrator,
+            CastRole::Recurring(_) => SpeakerKind::Recurring,
+            CastRole::New => SpeakerKind::New,
+        }
+    }
+
+    /// Who speaks a Line of `character` (`None` for the Narrator).
+    fn speaker_kind(cast: &[CastMember], character: Option<&str>) -> SpeakerKind {
+        let Some(name) = character else {
+            return SpeakerKind::Narrator;
+        };
+        cast.iter()
+            .find(|member| {
+                member
+                    .name
+                    .as_deref()
+                    .is_some_and(|other| other.trim().eq_ignore_ascii_case(name.trim()))
+            })
+            .map_or(SpeakerKind::New, kind)
+    }
 
     pub fn view(review: StoryReview) -> StoryGateView {
         let checks = &review.checks;
@@ -322,6 +373,25 @@ mod convert {
             word_budget: checks.word_budget.budget,
             ms_per_word: 60_000 / review.language.words_per_minute().max(1),
             narrator: review.narrator,
+            voices: {
+                let mut voices: Vec<Option<&str>> = review
+                    .cast
+                    .iter()
+                    .map(|member| member.voice.as_ref().map(|voice| voice.id.as_str()))
+                    .collect();
+                voices.sort_unstable();
+                voices.dedup();
+                u32::try_from(voices.len()).unwrap_or(u32::MAX)
+            },
+            cast: review
+                .cast
+                .iter()
+                .map(|member| CastView {
+                    kind: kind(member),
+                    name: member.name.clone().unwrap_or_else(|| "Narator".to_owned()),
+                    voice: member.voice.as_ref().map(|voice| voice.name.clone()),
+                })
+                .collect(),
             scenes: review
                 .scenes
                 .into_iter()
@@ -339,6 +409,7 @@ mod convert {
                         .into_iter()
                         .map(|line| LineView {
                             id: line.id.get(),
+                            kind: speaker_kind(&review.cast, line.character.as_deref()),
                             speaker: line.character.unwrap_or_else(|| "Narator".to_owned()),
                             text: line.text,
                         })

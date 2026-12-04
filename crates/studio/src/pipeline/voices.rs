@@ -1,4 +1,6 @@
-//! Step 3, voicing: every Line is voiced with the Niche's Narrator, then
+//! Step 3, voicing: every Line is voiced with its speaker's voice (the
+//! Niche's Narrator, a Recurring Character's Niche voice, or the voice a new
+//! Character was given; see `cast.rs`), then
 //! each Scene's duration is set from its voiced Lines (audio-first
 //! timeline, ADR-0004). When the voiced total misses the Format's duration
 //! by more than ±10%, the writer trims or extends the Story and only the
@@ -10,7 +12,7 @@ use providers::{Capability, ProviderError};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome, clock_time};
-use crate::AssetKind;
+use crate::{AssetKind, cast};
 
 /// Silence after each Line before the next one starts.
 const LINE_GAP_MS: i32 = 150;
@@ -54,7 +56,7 @@ fn within_tolerance(total_ms: i64, target_ms: i64) -> bool {
 /// Story has.
 async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
     let lines = sqlx::query(
-        "SELECT l.id, l.text, l.voice_asset IS NOT NULL AS voiced \
+        "SELECT l.id, l.character, l.text, l.voice_asset IS NOT NULL AS voiced \
          FROM lines l JOIN scenes s ON s.id = l.scene_id \
          WHERE s.production_id = $1 ORDER BY s.position, l.position",
     )
@@ -62,14 +64,12 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
     .fetch_all(ctx.pool())
     .await?;
     let language = ctx.production.niche.settings.language.code();
-    let narrator = ctx
-        .production
-        .niche
-        .style
-        .narrator_voice
-        .as_ref()
-        .map(|voice| voice.id.clone())
-        .unwrap_or_default();
+    let (production, niche) = (ctx.production.id, &ctx.production.niche);
+    // A duration fit may bring in a new Character; it needs a voice too.
+    cast::cast_new_characters(ctx.studio, production, niche, ctx.production.dry_run).await?;
+    let mut conn = ctx.pool().acquire().await?;
+    let cast = cast::cast(&mut conn, production, niche).await?;
+    drop(conn);
     let mut voiced_count = lines
         .iter()
         .filter(|line| line.try_get::<bool, _>("voiced").unwrap_or(false))
@@ -79,9 +79,13 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
             continue;
         }
         let id: i64 = line.try_get("id")?;
+        let speaker: Option<String> = line.try_get("character")?;
+        let voice = cast::voice_for(&cast, speaker.as_deref()).ok_or_else(|| {
+            crate::Error::Internal(format!("no voice for the speaker {speaker:?}"))
+        })?;
         let request = SpeechRequest {
             text: line.try_get("text")?,
-            voice: narrator.clone(),
+            voice,
             language: language.to_owned(),
         };
         let billed = ctx.providers().speech.speak(&request).await?;

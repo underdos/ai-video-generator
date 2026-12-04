@@ -1,12 +1,19 @@
-//! The Story Gate screens (S1-11 `gycBB`, S1-12 `YdxI8`) reach Studio. The
-//! gate's behaviour itself is tested at the Studio seam.
+//! The Story Gate screens (S1-11 `gycBB`, S1-12 `YdxI8`, S3-02 `TrwIz`)
+//! reach Studio. The gate's behaviour itself is tested at the Studio seam.
 
 mod common;
 
+use std::sync::Arc;
+
 use common::{request, request_json, signed_in_cookie, start_serve};
 use db::testing::TestDb;
+use providers::Providers;
+use providers::stand_in::StandInWriter;
 use serde_json::json;
-use studio::{NicheSettings, ProductionId, ProductionStatus, StartProduction, Step, Studio};
+use studio::{
+    AssetStore, CharacterSettings, CharacterVoice, NicheSettings, ProductionId, ProductionStatus,
+    StartProduction, Step, Studio,
+};
 
 /// A Dry Run written up to its Story Gate by a worker in the test.
 async fn at_story_gate(url: &str) -> (Studio, ProductionId) {
@@ -61,6 +68,75 @@ async fn the_story_gate_shows_the_scenes_checks_and_decision() {
     assert!(html.contains("Hook · Build · Payoff · CTA"));
     assert!(html.contains("Tidak ada pelanggaran"));
     app.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_dialogue_story_shows_its_cast_with_voices() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let writer = StandInWriter::new();
+    writer.set_speakers(vec![
+        None,
+        Some("Mbah Sarmi".into()),
+        Some("Penumpang".into()),
+    ]);
+    // Files (the Recurring Character's reference) go to a fresh temp dir.
+    let data_dir = app::Config::for_tests(&test_db.url).data_dir;
+    let studio = Studio::new(db::connect(&test_db.url).await.expect("connect"))
+        .with_assets(AssetStore::new(data_dir.clone()))
+        .with_providers(Providers {
+            writer: Arc::new(writer),
+            ..Providers::stand_ins()
+        });
+    let mut settings = NicheSettings {
+        name: "Horor Urban Legend".into(),
+        content_direction: "Kisah horor dan urban legend Indonesia.".into(),
+        ..NicheSettings::default()
+    };
+    settings.format.duration_seconds = 15;
+    let niche = studio.create_niche(settings).await.unwrap();
+    studio
+        .create_recurring_character(
+            niche,
+            CharacterSettings {
+                name: "Mbah Sarmi".into(),
+                look: "Nenek Jawa 70-an, kebaya cokelat pudar.".into(),
+                role: String::new(),
+                voice: Some(CharacterVoice {
+                    id: "voice-ratna".into(),
+                    name: "Ratna".into(),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Bus hantu jurusan Bekasi".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    let path = format!("/produksi/{}/story", id.get());
+    let reply = request(&app, "GET", &path, Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    assert!(html.contains(r#"data-pencil-id="TrwIz""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="O3b0p""#), "{html}");
+    assert!(html.contains("Pemeran"));
+    assert!(html.contains("Recurring Character"));
+    assert!(html.contains("Character baru · Story ini"));
+    assert!(html.contains("Ratna"));
+    assert!(html.contains("3 suara"), "Narrator, Mbah Sarmi, Penumpang");
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(data_dir);
 }
 
 #[tokio::test]

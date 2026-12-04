@@ -3,12 +3,15 @@
 //! the Story is re-checked against the Content Rules; then it waits at the
 //! Story Gate. A revision the Operator asks for there re-runs this step.
 
-use providers::writer::{BeatBrief, StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision};
+use providers::writer::{
+    BeatBrief, CharacterBrief, StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision,
+};
 use providers::{Billed, Capability, ProviderError};
 use sqlx::Row;
 
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome};
+use crate::cast;
 use crate::story_gate::{self, claims_from_json, claims_to_json};
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
@@ -21,11 +24,19 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         let billed = ctx
             .providers()
             .writer
-            .write_story(&brief(ctx, None))
+            .write_story(&brief(ctx, None).await?)
             .await?;
         usable(&billed.value)?;
         save(ctx, &billed).await?;
     }
+    // New Characters get their voices before the gate shows the Cast.
+    cast::cast_new_characters(
+        ctx.studio,
+        ctx.production.id,
+        &ctx.production.niche,
+        ctx.production.dry_run,
+    )
+    .await?;
     if !is_checked(ctx).await? {
         check(ctx).await?;
     }
@@ -72,9 +83,23 @@ pub(super) async fn passes_content_rules(
     Ok(violations == 0 && unsupported == 0)
 }
 
-fn brief(ctx: &StepContext<'_>, revision: Option<StoryRevision>) -> StoryBrief {
+async fn brief(
+    ctx: &StepContext<'_>,
+    revision: Option<StoryRevision>,
+) -> Result<StoryBrief, crate::Error> {
     let settings = &ctx.production.niche.settings;
-    StoryBrief {
+    let characters = ctx
+        .studio
+        .recurring_characters(ctx.production.niche.id)
+        .await?
+        .into_iter()
+        .map(|character| CharacterBrief {
+            name: character.name,
+            look: character.look,
+            role: character.role,
+        })
+        .collect();
+    Ok(StoryBrief {
         idea: ctx.production.idea.clone(),
         content_direction: settings.content_direction.clone(),
         language: settings.language.code().to_owned(),
@@ -90,8 +115,9 @@ fn brief(ctx: &StepContext<'_>, revision: Option<StoryRevision>) -> StoryBrief {
             })
             .collect(),
         avoid: settings.avoid_list.clone(),
+        characters,
         revision,
-    }
+    })
 }
 
 /// A Story the pipeline can produce: at least one Scene, each with Lines.
@@ -177,7 +203,7 @@ async fn revise(ctx: &StepContext<'_>, number: i32, feedback: String) -> Result<
     let billed = ctx
         .providers()
         .writer
-        .write_story(&brief(ctx, Some(revision)))
+        .write_story(&brief(ctx, Some(revision)).await?)
         .await?;
     usable(&billed.value)?;
 

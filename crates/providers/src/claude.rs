@@ -326,7 +326,10 @@ fn story_json(story: &StoryDraft) -> Value {
             "beat": scene.beat,
             "title": scene.title,
             "visual_description": scene.visual_description,
-            "lines": scene.lines.iter().map(|line| json!({ "text": line.text })).collect::<Vec<_>>(),
+            "lines": scene.lines.iter().map(|line| json!({
+                "speaker": line.character.as_deref().unwrap_or_default(),
+                "text": line.text,
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }
@@ -359,8 +362,11 @@ fn story_schema(beats: &[String]) -> Value {
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["text"],
-                                "properties": { "text": { "type": "string" } },
+                                "required": ["speaker", "text"],
+                                "properties": {
+                                    "speaker": { "type": "string" },
+                                    "text": { "type": "string" },
+                                },
                             },
                         },
                     },
@@ -371,14 +377,17 @@ fn story_schema(beats: &[String]) -> Value {
 }
 
 fn story_system() -> String {
-    "You write Stories for short faceless videos: a Narrator speaks over a sequence of \
-     Scenes, each shown as one generated image. A Story is a list of Scenes; each Scene has \
-     a visual description (what the image shows, concrete and filmable, no text overlays) \
-     and the Lines the Narrator speaks over it. Hook the viewer within the first three \
-     seconds. Follow the Story Template beats in order and tag each Scene with the beat it \
-     plays. Write every Line to be read aloud: short sentences, no stage directions, no \
-     speaker names. Stay within the Word Budget: the spoken words of all Lines together \
-     must land within 10% of it. Obey the Content Rules strictly."
+    "You write Stories for short faceless videos: a Narrator, and sometimes Characters, \
+     speak over a sequence of Scenes, each shown as one generated image. A Story is a list \
+     of Scenes; each Scene has a visual description (what the image shows, concrete and \
+     filmable, no text overlays) and the Lines spoken over it. Each Line has a speaker: an \
+     empty string for the Narrator, else the Character's name, spelled the same in every \
+     Line. Characters are voiced with their own voices but never lip-synced, so they need \
+     no visible mouth movement. Hook the viewer within the first three seconds. Follow the \
+     Story Template beats in order and tag each Scene with the beat it plays. Write every \
+     Line to be read aloud: short sentences, no stage directions, no speaker names in the \
+     text. Stay within the Word Budget: the spoken words of all Lines together must land \
+     within 10% of it. Obey the Content Rules strictly."
         .to_owned()
 }
 
@@ -399,14 +408,16 @@ fn story_prompt(brief: &StoryBrief) -> String {
          Word Budget: {budget} spoken words in total\n\n\
          Story Template beats, in order:\n{beats}\n\
          Content Rules:\n{rules}\n\
-         Every Line is spoken by the Narrator. Give each Scene a title of a few words and a \
-         one- or two-word mood for the whole Story (it picks the music).",
+         {cast}\
+         Give each Scene a title of a few words and a one- or two-word mood for the whole \
+         Story (it picks the music).",
         idea = brief.idea,
         direction = brief.content_direction,
         language = language_name(&brief.language),
         duration = brief.duration_seconds,
         budget = brief.word_budget,
         rules = content_rules(&brief.avoid),
+        cast = cast_prompt(brief),
     );
     if let Some(revision) = &brief.revision {
         prompt.push_str(&format!(
@@ -419,6 +430,52 @@ fn story_prompt(brief: &StoryBrief) -> String {
         ));
     }
     prompt
+}
+
+/// Who may speak: the Narrator, the Niche's Recurring Characters, and new
+/// Characters the Story invents.
+fn cast_prompt(brief: &StoryBrief) -> String {
+    let mut cast = String::from(
+        "Speakers: the Narrator tells the Story. Characters may speak Lines of dialogue \
+         where it serves the Story; keep their number small (at most four).\n",
+    );
+    let recurring: Vec<_> = brief
+        .characters
+        .iter()
+        .filter(|character| !character.name.trim().is_empty())
+        .collect();
+    if recurring.is_empty() {
+        cast.push_str("Any Character is new to this Story: give each a short invented name.\n");
+    } else {
+        cast.push_str(
+            "The channel's Recurring Characters, who may appear (use their names exactly):\n",
+        );
+        for character in recurring {
+            cast.push_str(&format!(
+                "- {}: {}",
+                character.name.trim(),
+                character.look.trim()
+            ));
+            if !character.role.trim().is_empty() {
+                cast.push_str(&format!(" Role: {}", character.role.trim()));
+            }
+            cast.push('\n');
+        }
+        cast.push_str(
+            "Any other Character is new to this Story: give it a short invented name that \
+             differs from these.\n",
+        );
+    }
+    cast
+}
+
+/// The Character a Line's `speaker` names; `None` for the Narrator.
+fn speaker(value: Option<&str>) -> Option<String> {
+    let name = value.map(str::trim).unwrap_or_default();
+    let narrator = name.is_empty()
+        || name.eq_ignore_ascii_case("narrator")
+        || name.eq_ignore_ascii_case("narator");
+    (!narrator).then(|| name.to_owned())
 }
 
 /// The duration-fit request (ADR-0004): the voiced Story missed its target
@@ -444,6 +501,7 @@ fn fit_prompt(brief: &FitBrief) -> String {
          Keep every Scene, in the same order, with the same beat, title, and visual \
          description. Change as few Lines as possible; copy every Line you do not change \
          exactly, character for character, because only changed Lines are voiced again. \
+         Every Line keeps its speaker; a new Line is spoken by someone already in the Story. \
          Keep the language ({language}), the hook, and the tone.",
         voiced = f64::from(brief.voiced_ms) / 1000.0,
         target = brief.duration_seconds,
@@ -478,7 +536,7 @@ fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
                     .iter()
                     .map(|line| {
                         Ok(LineDraft {
-                            character: None,
+                            character: speaker(line.get("speaker").and_then(Value::as_str)),
                             text: text(line, "text").ok_or_else(malformed)?,
                         })
                     })

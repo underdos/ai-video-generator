@@ -7,8 +7,8 @@ use std::sync::Arc;
 use providers::claude::ClaudeWriter;
 use providers::keys::ProviderEndpoints;
 use providers::writer::{
-    BeatBrief, FactualClaim, FitBrief, LineDraft, PublishKitBrief, SceneDraft, StoryBrief,
-    StoryCheckBrief, StoryDraft, StoryRevision, Writer,
+    BeatBrief, CharacterBrief, FactualClaim, FitBrief, LineDraft, PublishKitBrief, SceneDraft,
+    StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision, Writer,
 };
 use providers::{BoxFuture, Cost, KeyStore, Provider, ProviderError};
 use wiremock::matchers::{body_partial_json, body_string_contains, header, method, path};
@@ -59,8 +59,115 @@ fn brief() -> StoryBrief {
             beat("CTA", true),
         ],
         avoid: vec!["politik".into()],
+        characters: Vec::new(),
         revision: None,
     }
+}
+
+/// The Story in `recorded/anthropic/story_dialogue_ok.json`.
+fn recorded_dialogue() -> StoryDraft {
+    let line = |speaker: Option<&str>, text: &str| LineDraft {
+        character: speaker.map(str::to_owned),
+        text: text.into(),
+    };
+    let scene = |beat: &str, title: &str, visual: &str, lines: Vec<LineDraft>| SceneDraft {
+        beat: Some(beat.into()),
+        title: title.into(),
+        visual_description: visual.into(),
+        lines,
+    };
+    StoryDraft {
+        title: "Bus hantu jurusan Bekasi".into(),
+        mood: "mencekam".into(),
+        scenes: vec![
+            scene(
+                "Hook",
+                "Bus terakhir",
+                "Interior bus malam kosong, lampu neon merah berkedip, Pak Darto menyetir.",
+                vec![
+                    line(
+                        Some("Mbah Sarmi"),
+                        "Kowe percoyo ora? Bus empat puluh enam itu tidak pernah kosong.",
+                    ),
+                    line(None, "Pak Darto menyetir rute terakhir, jam sebelas malam."),
+                ],
+            ),
+            scene(
+                "Build",
+                "Penumpang naik",
+                "Pintu bus terbuka di halte gelap. Perempuan berkerudung putih naik tanpa suara.",
+                vec![
+                    line(Some("Penumpang"), "Bekasi, Pak. Turun di ujung."),
+                    line(Some("Pak Darto"), "Sudah malam, Neng. Sendirian saja?"),
+                ],
+            ),
+            scene(
+                "Payoff",
+                "Kaca spion",
+                "Spion tengah: kursi penumpang kosong, uang kertas tertinggal di kursi.",
+                // "Narrator" is the Narrator, not a Character of that name.
+                vec![line(None, "Ia melirik spion. Kursi itu kosong.")],
+            ),
+        ],
+    }
+}
+
+#[tokio::test]
+async fn a_story_casts_the_niches_recurring_characters_and_attributes_each_line_to_its_speaker() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        // The Recurring Characters reach the writer, and each Line of the
+        // answer names its speaker.
+        .and(body_string_contains("Mbah Sarmi"))
+        .and(body_string_contains("kebaya cokelat pudar"))
+        .and(body_string_contains(r#""required":["speaker","text"]"#))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_dialogue_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let brief = StoryBrief {
+        characters: vec![CharacterBrief {
+            name: "Mbah Sarmi".into(),
+            look: "Nenek Jawa 70-an, kebaya cokelat pudar.".into(),
+            role: "Membuka setiap cerita dengan bisikan.".into(),
+        }],
+        ..brief()
+    };
+
+    let billed = writer(&server).write_story(&brief).await.unwrap();
+
+    assert_eq!(billed.value, recorded_dialogue());
+}
+
+#[tokio::test]
+async fn a_duration_fit_sends_each_lines_speaker() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains(r#"\"speaker\":\"Penumpang\""#))
+        .and(body_string_contains(r#"\"speaker\":\"\""#))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_dialogue_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let brief = FitBrief {
+        story: recorded_dialogue(),
+        language: "id".into(),
+        duration_seconds: 15,
+        voiced_ms: 19_000,
+        word_target: 30,
+    };
+
+    let billed = writer(&server).fit_story(&brief).await.unwrap();
+
+    assert_eq!(billed.value, recorded_dialogue());
 }
 
 /// The Story in `recorded/anthropic/story_ok.json`.
