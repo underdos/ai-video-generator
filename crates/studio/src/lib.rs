@@ -8,6 +8,7 @@
 mod api_keys;
 mod assets;
 mod cast;
+mod character_references;
 mod clock;
 mod dashboard;
 mod final_video;
@@ -40,6 +41,7 @@ use db::PgPool;
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
 pub use assets::{AssetKind, AssetStore};
 pub use cast::{CHARACTER_VOICES, CastMember, CastRole};
+pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};

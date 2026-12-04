@@ -63,7 +63,7 @@ pub const CHARACTER_VOICES: &[(&str, &str)] = &[
 ];
 
 /// How speaker names compare: trimmed, case-insensitive.
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 

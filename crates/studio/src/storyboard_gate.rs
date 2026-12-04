@@ -13,7 +13,9 @@ use queue::Queue;
 use sqlx::Row;
 
 use crate::pipeline::{self, Gate, Step};
-use crate::{Capability, Cost, Error, ProductionId, ProductionStatus, Studio, Usd};
+use crate::{
+    Capability, Cost, Error, ProductionId, ProductionStatus, StoryboardCharacter, Studio, Usd,
+};
 
 /// Identifies a Scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,6 +68,9 @@ pub struct Storyboard {
     pub idea: String,
     /// The Production waits at the Storyboard Gate.
     pub at_gate: bool,
+    /// The Character References the stills are drawn from, in Cast order
+    /// (Recurring Characters, then new ones).
+    pub characters: Vec<StoryboardCharacter>,
     /// In Story order.
     pub scenes: Vec<StoryboardScene>,
     /// Every voiced Line on one track (asset key), once mixed.
@@ -137,6 +142,8 @@ pub enum StoryboardGateError {
     Regenerating,
     #[error("the Niche has no video model for Motion Clips")]
     NoVideoModel,
+    #[error("the Character is not a new Character of this Production")]
+    CharacterNotFound,
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -167,6 +174,7 @@ impl Studio {
                 .bind(id.get())
                 .fetch_one(&mut *conn)
                 .await?;
+        let characters = pipeline::cast_references(&mut conn, id, &record.niche).await?;
         drop(conn);
         let providers = if record.dry_run {
             &self.dry_run_providers
@@ -203,11 +211,26 @@ impl Studio {
         let sample = scenes
             .first()
             .map_or("", |scene| scene.visual_description.as_str());
+        // A still with Character References may be priced differently;
+        // the price needs no reference image, only that there is one.
+        let sample_references: Vec<pipeline::Reference> = characters
+            .iter()
+            .find(|character| character.reference.is_some())
+            .map(|character| pipeline::Reference {
+                name: character.name.clone(),
+                image: providers::Media {
+                    bytes: Vec::new(),
+                    extension: "png",
+                },
+            })
+            .into_iter()
+            .collect();
         let still_price = providers.images.quote(&pipeline::still_request(
             &record.niche,
             record.format,
             sample,
             None,
+            &sample_references,
         ));
         let downgraded: Vec<u32> = scenes
             .iter()
@@ -248,6 +271,7 @@ impl Studio {
             video_budget: record.video_budget,
             spent: entries.iter().map(|entry| entry.charge.cost).sum(),
             spent_by,
+            characters,
             scenes,
         }))
     }
@@ -356,7 +380,9 @@ impl Studio {
         let mut tx = self.pool.begin().await?;
         self.lock_at_gate(&mut tx, production).await?;
         let regenerating: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM scenes WHERE production_id = $1 AND still_regenerating)",
+            "SELECT EXISTS (SELECT 1 FROM scenes WHERE production_id = $1 AND still_regenerating) \
+             OR EXISTS (SELECT 1 FROM production_characters \
+             WHERE production_id = $1 AND reference_regenerating)",
         )
         .bind(production.get())
         .fetch_one(&mut *tx)
@@ -379,7 +405,7 @@ impl Studio {
 
     /// Locks the row of `production` in `tx`, if it waits at the
     /// Storyboard Gate.
-    async fn lock_at_gate(
+    pub(crate) async fn lock_at_gate(
         &self,
         tx: &mut sqlx::PgConnection,
         production: ProductionId,

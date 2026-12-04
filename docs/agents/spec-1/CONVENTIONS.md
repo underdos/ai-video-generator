@@ -647,9 +647,30 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   on change; polls every 3 s while waiting for `/start`). Icon `Send`. The Jadwal gate reminder says "(notifikasi Telegram)" when
   a chat is linked.
 
+## Character References in the Storyboard (from #24)
+
+- Migration `0024_character_references.sql` (0023 left for #21): `production_characters.reference_asset/version/
+  regenerating/error` + a `production_updates` notify trigger on `production_characters`.
+- `ImageRequest.references: Vec<Media>` (test literals need it): reference images, in the order the prompt names them.
+  `FalImages` sends any request with references to `fal-ai/flux-pro/kontext/max/multi` (`image_urls` as data URIs,
+  aspect ratio, $0.08/image; `quote` follows). `crate::fal::data_uri(&Media)` (providers-internal) builds them.
+- Pipeline (`pipeline/references.rs`): the Storyboard step first makes a reference for every new Cast Character without one
+  (asset `character-<id>/reference-<v>.<ext>`, Working; prompt from the Scenes that show it, via
+  `recurring_characters::reference_request`; charged Image "Character Reference · <name>"), then each still gets the
+  references of the Characters who speak in its Scene or whose name its visual description contains (whole word).
+  Recurring Characters reuse the Niche file (missing → logged, still made without it). `still_request(.., &[Reference])`.
+- Studio: `Storyboard.characters: Vec<StoryboardCharacter{name, kind: ReferenceKind::{Recurring(CharacterId),
+  New(NewCharacterId)}, reference, regenerating, error}>`; `regenerate_new_character_reference(production,
+  NewCharacterId)` → `StoryboardGateError` (new `CharacterNotFound`); job `storyboard.regenerate_reference` stores the new
+  reference and, in the same tx, flags + enqueues `regenerate_still` for every Scene showing the Character. Approve
+  refuses (`Regenerating`) while a reference is being made. `Studio::lock_at_gate` is `pub(crate)`.
+- Web: `StoryboardView.characters: Vec<CharacterReferenceView>`, server fn `regenerate_reference`
+  (`/api/storyboard/reference`, form `production, character`), strip `DI74m` on the Storyboard Gate (only when a
+  Character speaks); page polls while a reference regenerates.
+
 ## Generated Background Music, music source, ducking (from #29)
 
-- Migration `0025_niche_music.sql` (0024 left for #24): `niches.music_source` (`generated_or_library`/`generated`/`library`),
+- Migration `0025_niche_music.sql` (0024 is #24): `niches.music_source` (`generated_or_library`/`generated`/`library`),
   `niches.music_ducking_db` (6–30, default 18), `stories.music_source` (`generated`/`library`, where the music came from).
 - Real music: `providers::music::ElevenLabsMusic::new(base_url, keys)` (`POST /v1/music`, `music_v1`, `force_instrumental`,
   prompt from the Story's mood, `music_length_ms` clamped to 3 s–10 min; answer = raw MP3; cost = length × `PRICE_PER_MINUTE`

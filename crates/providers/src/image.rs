@@ -33,6 +33,9 @@ pub struct ImageRequest {
     pub model: String,
     pub width: u32,
     pub height: u32,
+    /// Character References the image must keep the Characters' looks
+    /// from, in the order the prompt names them; empty for none.
+    pub references: Vec<Media>,
 }
 
 impl ImageRequest {

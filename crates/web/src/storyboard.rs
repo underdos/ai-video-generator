@@ -1,4 +1,4 @@
-//! The Storyboard Gate from the browser (S1-13, S4-01): the server
+//! The Storyboard Gate from the browser (S1-13, S3-03, S4-01): the server
 //! functions that load a Production's Storyboard and answer the gate, and
 //! the plain data they exchange. Studio decides; this module only
 //! translates.
@@ -17,6 +17,8 @@ pub struct StoryboardView {
     pub pipeline: Vec<(String, String)>,
     /// `9:16` or `16:9`: the shape of every still.
     pub aspect_ratio: String,
+    /// The Character References strip; empty when no Character speaks.
+    pub characters: Vec<CharacterReferenceView>,
     pub tiles: Vec<TileView>,
     /// Every voiced Line on one track, for *Putar semua*.
     pub voice_track_url: Option<String>,
@@ -77,6 +79,20 @@ pub enum BudgetPart {
     StillsAndMusic,
 }
 
+/// One Character Reference on the strip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterReferenceView {
+    pub name: String,
+    /// The new Character's id, which *Ulangi referensi* sends; `None` for a
+    /// Recurring Character, whose reference is locked.
+    pub new_character: Option<i64>,
+    pub image_url: Option<String>,
+    /// A new reference is being made.
+    pub regenerating: bool,
+    /// Why the latest attempt failed.
+    pub error: Option<String>,
+}
+
 /// How a Scene's visual is made, as its tile shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TileVisual {
@@ -118,9 +134,9 @@ pub enum GateAnswer {
     Accepted,
     /// The Production is not (or no longer) waiting at the gate.
     NotAtGate,
-    /// A still is still being made again.
+    /// A still or Character Reference is still being made again.
     Regenerating,
-    /// No such Production or Scene.
+    /// No such Production, Scene, or Character.
     NotFound,
     /// The Niche has no video model, so no Scene can be a Motion Clip.
     NoVideoModel,
@@ -132,8 +148,10 @@ impl GateAnswer {
         match self {
             GateAnswer::Accepted => None,
             GateAnswer::NotAtGate => Some("Produksi ini tidak sedang menunggu di Storyboard Gate."),
-            GateAnswer::Regenerating => Some("Tunggu sampai still selesai dibuat ulang."),
-            GateAnswer::NotFound => Some("Scene atau Produksi ini tidak ditemukan."),
+            GateAnswer::Regenerating => {
+                Some("Tunggu sampai still dan Character Reference selesai dibuat ulang.")
+            }
+            GateAnswer::NotFound => Some("Scene, tokoh, atau Produksi ini tidak ditemukan."),
             GateAnswer::NoVideoModel => {
                 Some("Niche ini belum punya model video. Pilih model video di tab Gaya & Suara.")
             }
@@ -165,6 +183,20 @@ pub async fn regenerate_still(
 ) -> Result<GateAnswer, ServerFnError> {
     let result = studio()?
         .regenerate_still(production.into(), scene.into(), Some(feedback))
+        .await;
+    convert::answer(result)
+}
+
+/// *Ulangi referensi*: `POST /api/storyboard/reference`. Makes the
+/// Character Reference of the new Character `character` again; the stills
+/// it is in follow.
+#[server(endpoint = "storyboard/reference")]
+pub async fn regenerate_reference(
+    production: i64,
+    character: i64,
+) -> Result<GateAnswer, ServerFnError> {
+    let result = studio()?
+        .regenerate_new_character_reference(production.into(), character.into())
         .await;
     convert::answer(result)
 }
@@ -210,15 +242,16 @@ fn internal(error: studio::Error) -> ServerFnError {
 #[cfg(feature = "ssr")]
 mod convert {
     use studio::{
-        Capability, Cost, DowngradeNotice, Production, Storyboard, StoryboardGateError,
-        StoryboardScene, Usd, VisualKind,
+        Capability, Cost, DowngradeNotice, Production, ReferenceKind, Storyboard,
+        StoryboardCharacter, StoryboardGateError, StoryboardScene, Usd, VisualKind,
     };
 
     use super::{
-        BudgetBreakdownView, BudgetPart, BudgetSegment, DowngradeView, GateAnswer, ServerFnError,
-        StoryboardView, TileView, TileVisual, internal,
+        BudgetBreakdownView, BudgetPart, BudgetSegment, CharacterReferenceView, DowngradeView,
+        GateAnswer, ServerFnError, StoryboardView, TileView, TileVisual, internal,
     };
     use crate::productions::media_url;
+    use crate::recurring_characters::reference_url;
 
     pub fn answer(result: Result<(), StoryboardGateError>) -> Result<GateAnswer, ServerFnError> {
         match result {
@@ -226,10 +259,38 @@ mod convert {
             Err(StoryboardGateError::NotAtGate) => Ok(GateAnswer::NotAtGate),
             Err(StoryboardGateError::Regenerating) => Ok(GateAnswer::Regenerating),
             Err(StoryboardGateError::NoVideoModel) => Ok(GateAnswer::NoVideoModel),
-            Err(StoryboardGateError::ProductionNotFound | StoryboardGateError::SceneNotFound) => {
-                Ok(GateAnswer::NotFound)
-            }
+            Err(
+                StoryboardGateError::ProductionNotFound
+                | StoryboardGateError::SceneNotFound
+                | StoryboardGateError::CharacterNotFound,
+            ) => Ok(GateAnswer::NotFound),
             Err(StoryboardGateError::Studio(error)) => Err(internal(error)),
+        }
+    }
+
+    fn character(production: i64, character: &StoryboardCharacter) -> CharacterReferenceView {
+        let (new_character, image_url) = match character.kind {
+            ReferenceKind::Recurring(id) => (
+                None,
+                character
+                    .reference
+                    .as_ref()
+                    .map(|file| reference_url(id.get(), file)),
+            ),
+            ReferenceKind::New(id) => (
+                Some(id.get()),
+                character
+                    .reference
+                    .as_ref()
+                    .map(|key| media_url(production, key)),
+            ),
+        };
+        CharacterReferenceView {
+            name: character.name.clone(),
+            new_character,
+            image_url,
+            regenerating: character.regenerating,
+            error: character.error.clone(),
         }
     }
 
@@ -364,6 +425,11 @@ mod convert {
             at_gate: storyboard.at_gate,
             pipeline: crate::productions::pipeline_strip(production),
             aspect_ratio: production.format.aspect_ratio.to_string(),
+            characters: storyboard
+                .characters
+                .iter()
+                .map(|reference| character(id, reference))
+                .collect(),
             tiles: storyboard
                 .scenes
                 .iter()

@@ -20,6 +20,7 @@ mod idea;
 mod music;
 mod places;
 mod publish_kit;
+mod references;
 mod story;
 mod storyboard;
 mod visuals;
@@ -44,6 +45,9 @@ pub use places::MAX_RUNNING as MAX_RUNNING_PRODUCTIONS;
 pub(crate) use places::{admit, queue as queue_production};
 pub use publish_kit::AI_LABEL_REMINDER;
 pub(crate) use publish_kit::{PUBLISH_KIT_FILE, THUMBNAIL_PREFIX};
+pub(crate) use references::{
+    REGENERATE_REFERENCE, Reference, characters as cast_references, regenerate_reference_job,
+};
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
 pub(crate) use visuals::{motion_clip_cost, planned_scenes};
 
