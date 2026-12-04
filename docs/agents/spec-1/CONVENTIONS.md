@@ -550,3 +550,24 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Web: `web::idea_backlog` (`load_idea_backlog(niche)`, `produce_backlog_idea(id)`, `discard_backlog_idea(id)` →
   `BacklogOutcome`), route `/cadangan-ide` (`IDEA_BACKLOG_PATH`), page `pages::IdeaBacklog`. *Produksi Baru* reads
   `?riset=1&niche=<id>` (used by *Riset Sekarang*).
+
+## Schedules per Niche (from #20)
+
+- Migration `0021_schedules.sql`: `niche_schedules` (one row per Niche with a Schedule; no row = off). 0020 was left for #22.
+- `crates/scheduler` is the pure calendar (deps: `time` only): `Schedule{enabled, days: Days, start: Time, videos_per_day}`,
+  `Days` (weekday bitset, Monday = bit 0), `WEEK`, `SCHEDULE_OFFSET` (WIB, UTC+7; start times are WIB),
+  `runs_after(t)`, `upcoming(now, n)`, `due(since, now)` (latest run in `(since, now]`; older missed runs are not caught up).
+  Dependency direction is `studio → scheduler` (Studio re-exports `Days, Schedule, WEEK, SCHEDULE_OFFSET, Weekday`).
+  Idea Backlog expiry / Working Files cleanup (#31) can add their calendar bits here; their DB work stays in Studio.
+- Studio (`studio/src/schedules.rs`): `edit_schedule(niche, Schedule)` → `SaveScheduleError::{NotFound, Invalid(Vec<ScheduleProblem
+  ::{NoDays, VideosPerDayOutOfRange}>), Studio}` (1–`MAX_VIDEOS_PER_DAY`=5); `schedule(niche) -> Option<NicheSchedule{schedule,
+  upcoming}>` (`UPCOMING_RUNS`=4); `run_schedules() -> Vec<ScheduledRun::{Started{niche, at, productions}, Skipped{niche, at,
+  reason: SkipReason::MonthlySpendingLimit}}>` = the ticker. One tx: `FOR UPDATE SKIP LOCKED` on enabled schedules, due
+  since `GREATEST(updated_at, last_run_at)`, `ledger::limit_reached` → skip, else `insert_production` × videos per day (real,
+  research, Niche Format/budget; activity "Produksi dimulai · Jadwal HH:MM · riset tren"), `last_run_at = run`. Saving a
+  Schedule never fires a run whose time already passed. **Release row locks explicitly (`tx.rollback()`) on early return**: a
+  dropped tx rolls back later, and the next tick would SKIP the still-locked rows.
+- App: `app/src/schedules.rs` ticks `run_schedules` every 30 s in the `serve` role. #21 Telegram can notify from `ScheduledRun`.
+- Web: `web::schedules` (`load_schedule`, `save_schedule` Json `{id, form}` → `SaveScheduleOutcome::Saved(upcoming)`), route
+  `/niche/:id/jadwal` (`NicheTab::Schedule`), page `pages::EditNicheSchedule` (EEg8M). The gate reminder (Alert Accent) says how
+  far a scheduled Production gets from the Niche's Review Gate modes. Icon added: CalendarClock.

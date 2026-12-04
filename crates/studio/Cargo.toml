@@ -14,6 +14,7 @@ db.workspace = true
 ledger.workspace = true
 providers.workspace = true
 queue.workspace = true
+scheduler.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true

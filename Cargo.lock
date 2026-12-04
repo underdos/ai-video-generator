@@ -2681,6 +2681,9 @@ dependencies = [
 [[package]]
 name = "scheduler"
 version = "0.1.0"
+dependencies = [
+ "time",
+]
 
 [[package]]
 name = "scopeguard"
@@ -3198,6 +3201,7 @@ dependencies = [
  "ledger",
  "providers",
  "queue",
+ "scheduler",
  "serde_json",
  "sha2",
  "sqlx",

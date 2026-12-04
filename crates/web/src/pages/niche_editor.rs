@@ -16,6 +16,7 @@ use crate::niches::{
     niche_path,
 };
 use crate::review_gates::review_gates_path;
+use crate::schedules::schedule_path;
 
 /// `/niche/baru` · S1-07 Niche Editor · Umum (`i3anS`) for a new Niche.
 #[component]
@@ -301,6 +302,8 @@ pub(crate) enum NicheTab {
     Style,
     /// *Review Gate* (S2-04).
     ReviewGate,
+    /// *Jadwal* (S2-05).
+    Schedule,
 }
 
 /// The Niche Editor's tab row. A new Niche has only *Umum* until it is
@@ -321,7 +324,7 @@ pub(crate) fn NicheTabs(id: Option<i64>, active: NicheTab) -> impl IntoView {
             {tab(NicheTab::Style, "Gaya & Suara", niche_style_path)}
             {tab(NicheTab::ReviewGate, "Review Gate", review_gates_path)}
             <Tab label="Characters" />
-            <Tab label="Jadwal" />
+            {tab(NicheTab::Schedule, "Jadwal", schedule_path)}
             <Tab label="Musik & SFX" />
         </Tabs>
     }

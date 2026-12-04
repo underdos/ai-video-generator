@@ -10,6 +10,7 @@ pub enum IconName {
     AudioLines,
     Bell,
     Brain,
+    CalendarClock,
     Check,
     ChevronDown,
     ChevronRight,
@@ -114,6 +115,15 @@ pub fn Icon(
             <path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517" />
             <path d="M6 18a4 4 0 0 1-2-7.464" />
             <path d="M6.003 5.125a4 4 0 0 0-2.526 5.77" />
+        }
+        .into_any(),
+        IconName::CalendarClock => view! {
+            <path d="M16 14v2.2l1.6 1" />
+            <path d="M16 2v4" />
+            <path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5" />
+            <path d="M3 10h5" />
+            <path d="M8 2v4" />
+            <circle cx="16" cy="16" r="6" />
         }
         .into_any(),
         IconName::Check => view! { <path d="M20 6 9 17l-5-5" /> }.into_any(),
