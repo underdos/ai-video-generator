@@ -272,6 +272,17 @@ pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<(), StepError> {
     Ok(())
 }
 
+/// How many of the Production's Scenes are Downgraded: a budget decision
+/// the Operator makes, even with the Storyboard Gate on Autopilot.
+pub(super) async fn downgraded(ctx: &StepContext<'_>) -> Result<i64, StepError> {
+    let count =
+        sqlx::query_scalar("SELECT count(*) FROM scenes WHERE production_id = $1 AND downgraded")
+            .bind(ctx.production.id.get())
+            .fetch_one(ctx.pool())
+            .await?;
+    Ok(count)
+}
+
 /// Even with every Motion Clip Downgraded, the estimate is over the Video
 /// Budget. The budget decision pause (#27) goes here.
 async fn over_budget(ctx: &StepContext<'_>, tx: &mut PgConnection) -> Result<(), StepError> {

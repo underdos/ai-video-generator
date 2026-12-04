@@ -18,8 +18,8 @@ use providers::stand_in::{
 };
 use providers::{Cost, ProviderError, Providers};
 use studio::{
-    Capability, NicheId, ProductionId, ProductionStatus, StartProduction, StoryboardGateError, Usd,
-    VisualKind,
+    Capability, GateMode, NicheId, ProductionId, ProductionStatus, ReviewGateSettings,
+    StartProduction, Step, StoryboardGateError, Usd, VisualKind,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -280,6 +280,66 @@ async fn the_estimate_runs_again_before_any_motion_clip_and_keeps_the_operators_
     assert_eq!(setup.video.requests().len(), 2);
     let spent = studio.production(id).await.unwrap().unwrap().spent;
     assert!(spent <= Cost::from_cents(250), "spent {spent}");
+}
+
+/// The Storyboard Gate on Autopilot, the Video Budget `budget`: where the
+/// Production stops, and its activity log.
+async fn on_autopilot(setup: &Setup, budget: Usd) -> (ProductionId, Vec<String>) {
+    let studio = setup.studio();
+    let autopilot = ReviewGateSettings {
+        storyboard: GateMode::Autopilot,
+        ..ReviewGateSettings::default()
+    };
+    studio
+        .edit_review_gates(setup.niche, autopilot)
+        .await
+        .unwrap();
+    let id = setup.at_gate(Some(budget)).await;
+    let log = studio
+        .production_activity(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|event| event.message)
+        .collect();
+    (id, log)
+}
+
+#[tokio::test]
+async fn a_downgrade_holds_the_storyboard_gate_even_on_autopilot() {
+    let setup = setup(Cost::from_cents(100)).await;
+
+    let (id, log) = on_autopilot(&setup, Usd::from_cents(250)).await;
+
+    let production = setup.studio().production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Storyboard),
+        "a budget decision waits for the Operator: {log:?}"
+    );
+    assert!(
+        log.iter().any(
+            |message| message.starts_with("Autopilot menahan Storyboard Gate")
+                && message.contains("di-Downgrade")
+        ),
+        "{log:?}"
+    );
+    assert!(setup.video.requests().is_empty(), "no Motion Clip yet");
+}
+
+#[tokio::test]
+async fn within_the_video_budget_the_storyboard_gate_on_autopilot_passes() {
+    let setup = setup(Cost::from_cents(10)).await;
+
+    let (id, log) = on_autopilot(&setup, Usd::from_cents(300)).await;
+
+    let production = setup.studio().production(id).await.unwrap().unwrap();
+    assert_eq!(production.status, ProductionStatus::Done, "{log:?}");
+    assert!(
+        log.iter()
+            .any(|message| message.contains("Storyboard Gate lolos otomatis")),
+        "{log:?}"
+    );
 }
 
 #[tokio::test]

@@ -523,7 +523,8 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   of the last required beat) > first Scene of other required beats > repeat Scenes of a beat > optional beats; Operator
   choices last. The Visuals step runs the estimate again (Scenes with clips are committed), then makes clips: Scene split
   into `longest_clip` pieces, piece k>0 starts from `Compositor::last_frame` of piece k-1; each piece stored + charged in
-  one tx (`clip_assets` append guarded by cardinality). **#27: `visuals::over_budget` is the hook where the budget pause
+  one tx (`clip_assets` append guarded by cardinality). Storyboard Gate on Autopilot holds (`"Autopilot menahan Storyboard Gate: N Scene di-Downgrade …"`) when any Scene is
+  Downgraded (`visuals::downgraded`, checked in `gates::review`). **#27: `visuals::over_budget` is the hook where the budget pause
   must return `Wait` (even under Autopilot); today it only logs.** #28 Quality Check: Downgrade = set `visual_kind =
   'animated_still', downgraded = true`.
 - Compositor: `Visual::MotionClip { clips }` (scaled+cropped to the frame at the Timeline fps, concatenated, last frame held
