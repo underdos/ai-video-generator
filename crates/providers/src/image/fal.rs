@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{ImageGenerator, ImageRequest};
-use crate::fal::{FalQueue, aspect_ratio};
+use crate::fal::{FalQueue, aspect_ratio, data_uri};
 use crate::keys::ProviderEndpoints;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
@@ -66,12 +66,29 @@ const MODELS: [Model; 4] = [
     },
 ];
 
+/// The model that makes an image from Character References: whatever the
+/// Niche's image model, a still with references is made by FLUX.1 Kontext
+/// [max] multi, which takes several reference images (`image_urls`).
+const REFERENCE_MODEL: Model = Model {
+    id: "fal-ai/flux-pro/kontext/max/multi",
+    sizing: Sizing::AspectRatio,
+    price: Price::PerImage(Cost::from_cents(8)),
+};
+
 /// Any other model is sized in pixels and priced on the safe side.
 const OTHER_MODEL: Model = Model {
     id: "",
     sizing: Sizing::Pixels,
     price: Price::PerMegapixel(Cost::from_cents(5)),
 };
+
+fn model_for(request: &ImageRequest) -> &'static Model {
+    if request.references.is_empty() {
+        model(model_id(request))
+    } else {
+        &REFERENCE_MODEL
+    }
+}
 
 fn model(id: &str) -> &'static Model {
     MODELS
@@ -107,14 +124,22 @@ impl FalImages {
     }
 
     async fn run(&self, request: &ImageRequest) -> Result<Billed<Media>, ProviderError> {
-        let model_id = model_id(request);
+        let model = model_for(request);
+        let model_id = if request.references.is_empty() {
+            model_id(request)
+        } else {
+            model.id
+        };
         let mut body = json!({
             "prompt": request.styled_prompt(),
             "num_images": 1,
             "output_format": "png",
             "enable_safety_checker": true,
         });
-        match model(model_id).sizing {
+        if !request.references.is_empty() {
+            body["image_urls"] = request.references.iter().map(data_uri).collect();
+        }
+        match model.sizing {
             Sizing::Pixels => {
                 body["image_size"] = json!({ "width": request.width, "height": request.height });
             }
@@ -140,7 +165,7 @@ impl FalImages {
                 extension: extension(image.content_type.as_deref()),
             },
             provider: Provider::Fal,
-            cost: price(model_id, request),
+            cost: price(model, request),
         })
     }
 }
@@ -154,7 +179,7 @@ impl ImageGenerator for FalImages {
     }
 
     fn quote(&self, request: &ImageRequest) -> Cost {
-        price(model_id(request), request)
+        price(model_for(request), request)
     }
 }
 
@@ -166,8 +191,8 @@ fn model_id(request: &ImageRequest) -> &str {
     }
 }
 
-fn price(model_id: &str, request: &ImageRequest) -> Cost {
-    match model(model_id).price {
+fn price(model: &Model, request: &ImageRequest) -> Cost {
+    match model.price {
         Price::PerImage(cost) => cost,
         Price::PerMegapixel(cost) => {
             let pixels = u64::from(request.width) * u64::from(request.height);

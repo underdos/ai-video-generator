@@ -484,7 +484,7 @@ impl Studio {
 /// What the image model is asked for a Character Reference: the
 /// Character's look as one full-body figure on a plain background, in the
 /// Niche's visual style, on the Niche's image model.
-fn reference_request(niche: &Niche, name: &str, look: &str) -> ImageRequest {
+pub(crate) fn reference_request(niche: &Niche, name: &str, look: &str) -> ImageRequest {
     let (width, height) = REFERENCE_SIZE;
     ImageRequest {
         prompt: format!(
@@ -495,6 +495,7 @@ fn reference_request(niche: &Niche, name: &str, look: &str) -> ImageRequest {
         model: niche.style.image_model.clone(),
         width,
         height,
+        references: Vec::new(),
     }
 }
 

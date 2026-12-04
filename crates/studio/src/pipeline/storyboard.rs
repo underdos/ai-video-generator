@@ -1,5 +1,6 @@
-//! Step 4, Storyboard: one still per Scene in the Niche's visual style
-//! (Character References join here in Slice 3), plus each Scene's voiced
+//! Step 4, Storyboard: Character References first (`references`), then one
+//! still per Scene in the Niche's visual style, drawn from the references
+//! of the Characters in the Scene, plus each Scene's voiced
 //! Lines mixed into one audio file for playback next to its still, ending
 //! at the Storyboard Gate. While the gate waits, the Operator can have a
 //! single Scene's still made again ([`regenerate`]).
@@ -12,6 +13,7 @@ use providers::image::ImageRequest;
 use sqlx::Row;
 
 use super::gates::{self, Gate};
+use super::references::{self, Reference};
 use super::{StepContext, StepError, StepOutcome};
 use crate::{AssetKind, Format, Niche};
 
@@ -27,6 +29,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     .bind(ctx.production.id.get())
     .fetch_all(ctx.pool())
     .await?;
+    let references = references::prepare(ctx).await?;
     for scene in &scenes {
         if scene.try_get::<bool, _>("drawn")? {
             continue;
@@ -38,6 +41,10 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
             ctx.production.format,
             &scene.try_get::<String, _>("visual_description")?,
             None,
+            references
+                .iter()
+                .find(|(scene, _)| *scene == id)
+                .map_or(&[][..], |(_, references)| references.as_slice()),
         );
         let billed = ctx.providers().images.generate(&request).await?;
         let key = format!("scene-{id}/still.{}", billed.value.extension);
@@ -68,19 +75,32 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
 
 /// What the image model is asked for one Scene's still: its visual
 /// description (and the Operator's feedback) in the Niche's visual style,
-/// on the Niche's image model, at the Format's frame size.
+/// on the Niche's image model, at the Format's frame size, drawn from the
+/// Character References of the Characters in the Scene.
 pub(crate) fn still_request(
     niche: &Niche,
     format: Format,
     visual_description: &str,
     feedback: Option<&str>,
+    references: &[Reference],
 ) -> ImageRequest {
-    let prompt = match feedback.map(str::trim) {
+    let mut prompt = match feedback.map(str::trim) {
         Some(feedback) if !feedback.is_empty() => {
             format!("{visual_description}\n\nArahan: {feedback}")
         }
         _ => visual_description.to_owned(),
     };
+    if !references.is_empty() {
+        let names: Vec<&str> = references
+            .iter()
+            .map(|reference| reference.name.as_str())
+            .collect();
+        prompt.push_str(&format!(
+            "\n\nCharacter References, in order: {}. Keep each Character's face, hair, \
+             body, and clothes exactly as their reference image shows.",
+            names.join(", ")
+        ));
+    }
     let (width, height) = format.aspect_ratio.frame_size();
     ImageRequest {
         prompt,
@@ -88,6 +108,10 @@ pub(crate) fn still_request(
         model: niche.style.image_model.clone(),
         width,
         height,
+        references: references
+            .iter()
+            .map(|reference| reference.image.clone())
+            .collect(),
     }
 }
 
@@ -188,11 +212,13 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, scene: i64) -> Result<(), 
     let old: Option<String> = row.try_get("still_asset")?;
     let feedback: Option<String> = row.try_get("still_feedback")?;
     let version = row.try_get::<i32, _>("still_version")? + 1;
+    let references = references::for_scene(ctx, scene).await?;
     let request = still_request(
         &ctx.production.niche,
         ctx.production.format,
         &row.try_get::<String, _>("visual_description")?,
         feedback.as_deref(),
+        &references,
     );
     let billed = ctx.providers().images.generate(&request).await?;
     let key = format!("scene-{scene}/still-{version}.{}", billed.value.extension);

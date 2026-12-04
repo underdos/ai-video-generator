@@ -207,6 +207,20 @@ fn request_failed(error: &reqwest::Error) -> ProviderError {
 }
 
 /// `9:16` for 1080×1920.
+/// `media` inline as a `data:` URI, the way fal.ai takes an input image.
+pub(crate) fn data_uri(media: &crate::Media) -> String {
+    use base64::Engine as _;
+    let mime = match media.extension {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        _ => "image/png",
+    };
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&media.bytes)
+    )
+}
+
 pub(crate) fn aspect_ratio(width: u32, height: u32) -> String {
     fn gcd(a: u32, b: u32) -> u32 {
         if b == 0 { a } else { gcd(b, a % b) }

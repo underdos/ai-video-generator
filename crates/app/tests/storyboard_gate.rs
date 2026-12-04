@@ -1,4 +1,4 @@
-//! The Storyboard Gate screen (S1-13 `f2QOiI`, S4-01 `TxMyE`) and the
+//! The Storyboard Gate screen (S1-13 `f2QOiI`, S3-03 `Tyvml`, S4-01 `TxMyE`) and the
 //! Production files it plays and shows reach Studio. Gate behaviour itself is tested at the
 //! Studio seam.
 
@@ -7,9 +7,13 @@ mod common;
 use app::Config;
 use common::{request, signed_in_cookie, start_serve_with};
 use db::testing::TestDb;
+use std::sync::Arc;
+
+use providers::Providers;
+use providers::stand_in::StandInWriter;
 use studio::{
-    AssetStore, NicheSettings, ProductionId, ProductionStatus, StartProduction, Step, Studio,
-    VisualKind,
+    AssetStore, CharacterSettings, CharacterVoice, NicheSettings, ProductionId, ProductionStatus,
+    ReferenceKind, StartProduction, Step, Studio, VisualKind,
 };
 
 /// The app (`serve` only) and a Studio sharing its database and files, with
@@ -33,13 +37,32 @@ impl Drop for DataDir {
 }
 
 async fn at_gate() -> AtGate {
+    at_gate_with(None).await
+}
+
+/// [`at_gate`], or with `characters` a real Production on stand-in
+/// providers whose Story's Lines are spoken by the Narrator, the Recurring
+/// Character Mbah Sarmi, and the new Character Penumpang.
+async fn at_gate_with(characters: Option<StandInWriter>) -> AtGate {
     let test_db = TestDb::create().await;
     let config = Config::for_tests(&test_db.url);
     let data_dir = config.data_dir.clone();
     let app = start_serve_with(config).await;
     let session = signed_in_cookie(&test_db.url).await;
-    let studio = Studio::new(db::connect(&test_db.url).await.expect("connect"))
+    let dry_run = characters.is_none();
+    let mut studio = Studio::new(db::connect(&test_db.url).await.expect("connect"))
         .with_assets(AssetStore::new(data_dir.clone()));
+    if let Some(writer) = &characters {
+        writer.set_speakers(vec![
+            None,
+            Some("Mbah Sarmi".into()),
+            Some("Penumpang".into()),
+        ]);
+        studio = studio.with_providers(Providers {
+            writer: Arc::new(writer.clone()),
+            ..Providers::stand_ins()
+        });
+    }
     let mut settings = NicheSettings {
         name: "Horor Urban Legend".into(),
         content_direction: "Kisah horor dan urban legend Indonesia.".into(),
@@ -47,13 +70,30 @@ async fn at_gate() -> AtGate {
     };
     settings.format.duration_seconds = 15;
     let niche = studio.create_niche(settings).await.unwrap();
+    if characters.is_some() {
+        studio
+            .create_recurring_character(
+                niche,
+                CharacterSettings {
+                    name: "Mbah Sarmi".into(),
+                    look: "Nenek Jawa 70-an, kebaya cokelat pudar.".into(),
+                    role: String::new(),
+                    voice: Some(CharacterVoice {
+                        id: "voice-ratna".into(),
+                        name: "Ratna".into(),
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+    }
     let id = studio
         .start_production(StartProduction {
             niche,
             idea: "Penunggu Jembatan Ancol".into(),
             format: None,
             video_budget: None,
-            dry_run: true,
+            dry_run,
         })
         .await
         .unwrap();
@@ -257,5 +297,65 @@ async fn regenerating_and_approving_from_the_screen_reach_studio() {
     assert!(reply.body.contains("Accepted"), "{}", reply.body);
     let production = gate.studio.production(gate.id).await.unwrap().unwrap();
     assert_eq!(production.step, Step::Visuals);
+    gate.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_character_references_strip_shows_locked_recurring_and_regenerable_new_references() {
+    let gate = at_gate_with(Some(StandInWriter::new())).await;
+    let storyboard = gate.studio.storyboard(gate.id).await.unwrap().unwrap();
+    let id = gate.id.get();
+
+    let path = format!("/produksi/{id}/storyboard");
+    let html = request(&gate.app, "GET", &path, Some(&gate.session), &[])
+        .await
+        .body;
+
+    assert!(html.contains(r#"data-pencil-id="DI74m""#), "{html}");
+    for label in [
+        "Character References",
+        "Mbah Sarmi",
+        "Recurring · terkunci",
+        "Penumpang",
+        "Baru · bisa diulang",
+        "Ulangi referensi",
+    ] {
+        assert!(html.contains(label), "missing {label}");
+    }
+    let penumpang = storyboard
+        .characters
+        .iter()
+        .find(|character| character.name == "Penumpang")
+        .unwrap();
+    let key = penumpang.reference.clone().unwrap();
+    assert!(
+        html.contains(&format!("/media/produksi/{id}/{key}")),
+        "{html}"
+    );
+    let ReferenceKind::New(character) = penumpang.kind else {
+        panic!("Penumpang is new");
+    };
+
+    let reply = request(
+        &gate.app,
+        "POST",
+        "/api/storyboard/reference",
+        Some(&gate.session),
+        &[
+            ("production", &id.to_string()),
+            ("character", &character.get().to_string()),
+        ],
+    )
+    .await;
+
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert!(reply.body.contains("Accepted"), "{}", reply.body);
+    let storyboard = gate.studio.storyboard(gate.id).await.unwrap().unwrap();
+    assert!(
+        storyboard
+            .characters
+            .iter()
+            .any(|character| character.name == "Penumpang" && character.regenerating)
+    );
     gate.app.shutdown().await;
 }

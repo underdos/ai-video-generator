@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use providers::image::{FalImages, ImageGenerator, ImageRequest};
 use providers::keys::{BoxFuture, ProviderEndpoints};
-use providers::{Cost, KeyStore, Provider, ProviderError};
+use providers::{Cost, KeyStore, Media, Provider, ProviderError};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -48,6 +48,7 @@ fn still_request(model: &str) -> ImageRequest {
         model: model.into(),
         width: 1080,
         height: 1920,
+        references: Vec::new(),
     }
 }
 
@@ -185,6 +186,53 @@ async fn the_ultra_model_is_sized_by_aspect_ratio_and_billed_per_image() {
     let body = submitted_body(&server).await;
     assert_eq!(body["aspect_ratio"], "9:16");
     assert!(body.get("image_size").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn a_still_with_character_references_is_made_by_the_reference_model_from_them() {
+    let server = MockServer::start().await;
+    let submitted = include_str!("recorded/fal/queue_submitted.json");
+    mount_submit(
+        &server,
+        "fal-ai/flux-pro/kontext/max/multi",
+        recorded(&server, 200, submitted),
+    )
+    .await;
+    mount_status(&server).await;
+    let result = include_str!("recorded/fal/result_ok.json");
+    mount_result(&server, recorded(&server, 200, result)).await;
+    mount_file(&server).await;
+    let images = images(&server, Some(KEY));
+    let mut request = still_request("fal-ai/flux-pro/v1.1");
+    request.references = vec![
+        Media {
+            bytes: b"mbah-sarmi".to_vec(),
+            extension: "png",
+        },
+        Media {
+            bytes: b"penumpang".to_vec(),
+            extension: "jpg",
+        },
+    ];
+
+    let billed = images.generate(&request).await.unwrap();
+
+    assert_eq!(billed.value.bytes, STILL);
+    // FLUX.1 Kontext [max] multi: $0.08 per image, whatever the size.
+    assert_eq!(billed.cost, Cost::from_cents(8));
+    assert_eq!(images.quote(&request), Cost::from_cents(8));
+    let body = submitted_body(&server).await;
+    assert_eq!(
+        body["image_urls"],
+        json!([
+            "data:image/png;base64,bWJhaC1zYXJtaQ==",
+            "data:image/jpeg;base64,cGVudW1wYW5n",
+        ])
+    );
+    assert_eq!(body["aspect_ratio"], "9:16");
+    assert!(body.get("image_size").is_none(), "{body}");
+    let prompt = body["prompt"].as_str().unwrap();
+    assert!(prompt.contains("Jembatan tua berkabut"), "{prompt}");
 }
 
 #[tokio::test]
