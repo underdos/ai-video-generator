@@ -24,6 +24,9 @@ pub fn Input(
     #[prop(optional)] autofocus: bool,
     #[prop(optional)] help: Option<&'static str>,
     #[prop(optional, into)] error: Signal<Option<String>>,
+    /// State `disabled`: shown at half opacity and not editable.
+    #[prop(optional)]
+    disabled: bool,
 ) -> impl IntoView {
     let id = id.unwrap_or(name);
     let help_id = format!("{id}-help");
@@ -42,7 +45,14 @@ pub fn Input(
     };
     let help_text = move || error.get().or_else(|| help.map(str::to_owned));
     view! {
-        <div data-pencil-id="NaCvY" class="flex w-full flex-col gap-[6px]">
+        <div
+            data-pencil-id="NaCvY"
+            class=if disabled {
+                "flex w-full flex-col gap-[6px] opacity-50"
+            } else {
+                "flex w-full flex-col gap-[6px]"
+            }
+        >
             <label for=id class=label_class>
                 {label}
             </label>
@@ -54,6 +64,7 @@ pub fn Input(
                     placeholder=placeholder
                     autocomplete=autocomplete
                     autofocus=autofocus
+                    disabled=disabled
                     aria-invalid=move || has_error().to_string()
                     aria-describedby=help_id.clone()
                     bind:value=value

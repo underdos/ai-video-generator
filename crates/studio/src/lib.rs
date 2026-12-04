@@ -19,6 +19,7 @@ mod operator_access;
 mod pipeline;
 mod productions;
 mod retry;
+mod review_gates;
 mod secrets;
 mod spending;
 mod story_gate;
@@ -70,6 +71,10 @@ pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use queue::RetryPolicy;
 pub use retry::RetryProductionError;
+pub use review_gates::{
+    DEFAULT_IDEA_BACKLOG_DAYS, GateMode, MAX_IDEA_BACKLOG_DAYS, MIN_IDEA_BACKLOG_DAYS,
+    ReviewGateSettings,
+};
 pub use secrets::{MasterKey, MasterKeyError};
 pub use spending::{
     MonthlySpending, NicheSpending, ProductionSpending, SPENDING_WARNING_PERCENT,

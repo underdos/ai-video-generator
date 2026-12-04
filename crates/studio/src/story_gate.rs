@@ -790,7 +790,7 @@ pub(crate) fn claims_to_json(claims: &[FactualClaim]) -> serde_json::Value {
     )
 }
 
-fn claims_from_json(value: &serde_json::Value) -> Vec<FactualClaim> {
+pub(crate) fn claims_from_json(value: &serde_json::Value) -> Vec<FactualClaim> {
     value
         .as_array()
         .into_iter()

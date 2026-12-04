@@ -106,6 +106,8 @@ pub enum NicheFieldError {
     VideoBudget,
     /// Above 100 (set on the *Review Gate* tab).
     NoveltyThreshold,
+    /// Idea Backlog expiry out of range (set on the *Review Gate* tab).
+    IdeaBacklogDays,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,7 +218,7 @@ fn internal(error: studio::Error) -> ServerFnError {
 
 /// Between Studio's Niche types and the browser's forms.
 #[cfg(feature = "ssr")]
-mod convert {
+pub(crate) mod convert {
     use studio::{Format, Language, NicheProblem, NicheSettings, StoryBeat, Usd};
 
     use super::{NicheFieldError, NicheForm, StoryBeatForm};
@@ -294,6 +296,7 @@ mod convert {
             NicheProblem::StoryBeatNameMissing { index } => NicheFieldError::StoryBeatName(*index),
             NicheProblem::VideoBudgetNotPositive => NicheFieldError::VideoBudget,
             NicheProblem::NoveltyThresholdOutOfRange => NicheFieldError::NoveltyThreshold,
+            NicheProblem::IdeaBacklogDaysOutOfRange { .. } => NicheFieldError::IdeaBacklogDays,
         }
     }
 }

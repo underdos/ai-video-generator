@@ -9,7 +9,7 @@ use sqlx::Row;
 
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome};
-use crate::story_gate::{self, claims_to_json};
+use crate::story_gate::{self, claims_from_json, claims_to_json};
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     if has_story(ctx).await? {
@@ -33,6 +33,43 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     let detail =
         story_gate::summary_detail(story_gate::summary(&mut conn, ctx.production.id).await?);
     gates::review(ctx, Gate::Story, detail).await
+}
+
+/// Autopilot at the Story Gate: whether the checked Story passes the
+/// Content Rules (no rule broken, every factual claim backed by Trend
+/// Evidence). The activity log records the auto-approval, or why the gate
+/// waits for the Operator after all.
+pub(super) async fn passes_content_rules(
+    ctx: &StepContext<'_>,
+    gate_label: &str,
+) -> Result<bool, StepError> {
+    let row =
+        sqlx::query("SELECT rule_violations, factual_claims FROM stories WHERE production_id = $1")
+            .bind(ctx.production.id.get())
+            .fetch_one(ctx.pool())
+            .await?;
+    let violations = row
+        .try_get::<Option<Vec<String>>, _>("rule_violations")?
+        .unwrap_or_default()
+        .len();
+    let unsupported = row
+        .try_get::<Option<serde_json::Value>, _>("factual_claims")?
+        .as_ref()
+        .map(claims_from_json)
+        .unwrap_or_default()
+        .iter()
+        .filter(|claim| !claim.supported)
+        .count();
+    let message = match (violations, unsupported) {
+        (0, 0) => format!("{gate_label} lolos otomatis (Autopilot) · Content Rules terpenuhi"),
+        (0, claims) => format!(
+            "Autopilot menahan {gate_label}: {claims} klaim faktual tanpa Trend Evidence \
+             (Content Rules)"
+        ),
+        (rules, _) => format!("Autopilot menahan {gate_label}: {rules} pelanggaran Content Rules"),
+    };
+    ctx.log(message).await?;
+    Ok(violations == 0 && unsupported == 0)
 }
 
 fn brief(ctx: &StepContext<'_>, revision: Option<StoryRevision>) -> StoryBrief {
