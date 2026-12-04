@@ -42,6 +42,11 @@ The server needs exactly two values: `DATABASE_URL` and `MASTER_KEY` (64 hex cha
 provider API keys entered in the UI (ADR-0005); keep it stable and back it up separately from the database. Losing it
 loses no data, but every API key must be entered again.
 
+Optional: `DATA_DIR` (default `data`) holds Working Files and Final Videos. A step whose provider fails in a way worth
+retrying (timeout, rate limit, outage) is tried again up to `RETRY_MAX_ATTEMPTS` times in all (default 5), the first
+retry after `RETRY_BACKOFF_SECONDS` (default 10), doubling up to 10 minutes; then the Production fails and can be retried
+from that step. A worker that dies mid-step resumes it once its 10-minute job lease runs out.
+
 Tests create and drop their own throwaway databases on the `TEST_DATABASE_URL` server.
 
 With Docker: `export MASTER_KEY=$(openssl rand -hex 32)`, `docker compose up --build`, then open <http://localhost:3000> (health at `/health`).

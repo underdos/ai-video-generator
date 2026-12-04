@@ -91,7 +91,8 @@ pub struct ProductionView {
     /// The step the Production is at.
     pub current_step: String,
     pub steps: Vec<StepView>,
-    pub error: Option<String>,
+    /// Why and where the Production failed, while it is failed.
+    pub failure: Option<FailureView>,
     /// `$0.84`
     pub spent: String,
     /// `$3.00`
@@ -105,6 +106,30 @@ pub struct ProductionView {
     pub voicing: Option<VoicingView>,
     /// One thumbnail per Scene, once the Production has a Story.
     pub scenes: Vec<SceneThumbView>,
+}
+
+/// The failure card of a failed Production (S1-16 `qDEr3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailureView {
+    /// The failed step: `voices`, `assembly`, ...
+    pub step: String,
+    /// Its name: `Suara`, `Penggabungan`, ...
+    pub step_label: String,
+    pub error: String,
+    /// `HH:MM:SS` (UTC) it failed.
+    pub at: Option<String>,
+    /// Automatic retries before it gave up.
+    pub retries: u32,
+}
+
+impl FailureView {
+    /// `Penggabungan gagal setelah 2× percobaan otomatis`.
+    pub fn title(&self) -> String {
+        match self.retries {
+            0 => format!("{} gagal", self.step_label),
+            n => format!("{} gagal setelah {n}× percobaan otomatis", self.step_label),
+        }
+    }
 }
 
 /// A Scene's thumbnail on the detail page's live card.
@@ -261,6 +286,8 @@ pub struct StepView {
     pub detail: Option<String>,
     /// `HH:MM` (UTC) the step finished.
     pub finished_at: Option<String>,
+    /// Automatic retries after failures worth retrying.
+    pub retries: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,6 +472,22 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
     Ok(Some(view))
 }
 
+/// *Coba lagi dari langkah ini*: `POST /api/production/retry`. Puts the
+/// failed Production `id` back in line at its failed step; `false` when it
+/// does not exist or has not failed.
+#[server(endpoint = "production/retry")]
+pub async fn retry_production(id: i64) -> Result<bool, ServerFnError> {
+    use studio::RetryProductionError;
+
+    match studio()?.retry_production(id.into()).await {
+        Ok(()) => Ok(true),
+        Err(RetryProductionError::ProductionNotFound | RetryProductionError::NotFailed) => {
+            Ok(false)
+        }
+        Err(RetryProductionError::Studio(error)) => Err(internal(error)),
+    }
+}
+
 /// The Pipeline Strip (`k3tSzb`) of `production`: each step up to the Final
 /// Video, labelled, with its state (`done`, `waiting`, ...). The Publish
 /// Kit is not shown.
@@ -498,8 +541,8 @@ mod convert {
     };
 
     use super::{
-        ActivityView, ProductionFieldError, ProductionRowView, ProductionView, SceneThumbView,
-        StatsView, StepView, ago_label, gate_name, media_url, step_title,
+        ActivityView, FailureView, ProductionFieldError, ProductionRowView, ProductionView,
+        SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url, step_title,
     };
     use crate::niches::duration_label;
 
@@ -513,6 +556,10 @@ mod convert {
 
     fn hh_mm(at: time::OffsetDateTime) -> String {
         format!("{:02}:{:02}", at.hour(), at.minute())
+    }
+
+    fn hh_mm_ss(at: time::OffsetDateTime) -> String {
+        format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second())
     }
 
     fn status_code(status: ProductionStatus) -> &'static str {
@@ -566,6 +613,22 @@ mod convert {
                 None => totals.push((label, entry.charge.cost)),
             }
         }
+        let failure = (production.status == ProductionStatus::Failed).then(|| {
+            let step = production
+                .steps
+                .iter()
+                .find(|progress| progress.step == production.step);
+            FailureView {
+                step: production.step.slug().to_owned(),
+                step_label: production.step.label().to_owned(),
+                error: production
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "Terjadi kesalahan.".to_owned()),
+                at: step.and_then(|progress| progress.finished_at).map(hh_mm_ss),
+                retries: step.map_or(0, |progress| progress.retries),
+            }
+        });
         let budget_cents = production.video_budget.cents().max(1);
         let budget_percent = (production.spent.cents_rounded() * 100 / budget_cents).clamp(0, 100);
         ProductionView {
@@ -593,9 +656,10 @@ mod convert {
                     state: state_code(step.state).to_owned(),
                     detail: step.detail,
                     finished_at: step.finished_at.map(hh_mm),
+                    retries: step.retries,
                 })
                 .collect(),
-            error: production.error,
+            failure,
             spent: production.spent.to_string(),
             video_budget: production.video_budget.to_string(),
             budget_percent: u32::try_from(budget_percent).unwrap_or(0),
@@ -606,12 +670,7 @@ mod convert {
             activity: activity
                 .iter()
                 .map(|entry| ActivityView {
-                    time: format!(
-                        "{:02}:{:02}:{:02}",
-                        entry.at.hour(),
-                        entry.at.minute(),
-                        entry.at.second()
-                    ),
+                    time: hh_mm_ss(entry.at),
                     message: entry.message.clone(),
                 })
                 .collect(),

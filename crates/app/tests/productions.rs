@@ -312,3 +312,60 @@ async fn an_unknown_production_shows_not_found() {
     );
     app.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_failed_production_shows_its_failing_step_and_retries_from_it() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let speech = StandInSpeech::new();
+    speech
+        .script()
+        .fail_next(1, ProviderError::fatal("401: invalid API key"));
+    let assets = std::env::temp_dir().join(format!("failed-page-{}", uuid::Uuid::new_v4()));
+    let studio = studio(&test_db.url)
+        .await
+        .with_assets(AssetStore::new(&assets))
+        .with_providers(Providers {
+            speech: Arc::new(speech),
+            ..Providers::stand_ins()
+        });
+    let niche = short_niche(&studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let path = format!("/produksi/{}", id.get());
+
+    let failed = request(&app, "GET", &path, Some(&session), &[]).await.body;
+    let retried = request(
+        &app,
+        "POST",
+        "/api/production/retry",
+        Some(&session),
+        &[("id", &id.get().to_string())],
+    )
+    .await;
+    let production = studio.production(id).await.unwrap().unwrap();
+
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(&assets);
+    assert!(failed.contains(r#"data-pencil-id="qDEr3""#), "{failed}");
+    assert!(failed.contains("Suara gagal"), "{failed}");
+    assert!(failed.contains("401: invalid API key"), "{failed}");
+    assert!(failed.contains("langkah: voices"), "{failed}");
+    assert!(failed.contains("Coba lagi dari Suara"), "{failed}");
+    assert_eq!(retried.status, 200, "{}", retried.body);
+    assert_eq!(retried.body, "true");
+    assert_eq!(production.status, ProductionStatus::Running);
+    assert_eq!(production.step, Step::Voices);
+}

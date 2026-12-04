@@ -60,7 +60,11 @@ impl Studio {
         pipeline::log_event(&mut tx, id, step, &message, now).await?;
         pipeline::queue_production(&mut tx, id, step, now).await?;
         tx.commit().await?;
-        tracing::info!(production = id.get(), step = step.slug(), "Production retried");
+        tracing::info!(
+            production = id.get(),
+            step = step.slug(),
+            "Production retried"
+        );
         Ok(())
     }
 }

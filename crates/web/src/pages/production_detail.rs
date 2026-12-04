@@ -4,23 +4,25 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, Icon, IconName, PipelineStep, PipelineStepState, Progress,
-    TopBar,
+    Alert, AlertTone, Badge, BadgeTone, Button, Icon, IconName, PipelineStep, PipelineStepState,
+    Progress, TopBar,
 };
 use crate::final_video::final_video_path;
 use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::productions::{
-    PRODUCTIONS_PATH, ProductionView, SceneThumbView, StepView, load_production, status_label,
-    step_title, storyboard_path,
+    FailureView, PRODUCTIONS_PATH, ProductionView, RetryProduction, SceneThumbView, StepView,
+    load_production, status_label, step_title, storyboard_path,
 };
 use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
 /// pipeline steps and their status (with voicing progress, `Line 3 dari
 /// 14`, and the voiced duration), the Scene thumbnails, the activity log,
-/// and spending. A Dry Run shows the S1-15 banner (`OgKVQ`). The page
-/// reloads whenever this Production changes (US 91).
+/// and spending. A Dry Run shows the S1-15 banner (`OgKVQ`); a failed
+/// Production shows S1-16 (`LUMK3`): the failing step, the error, and
+/// *Coba lagi dari langkah ini*. The page reloads whenever this Production
+/// changes (US 91).
 #[component]
 pub fn ProductionDetail() -> impl IntoView {
     let params = use_params_map();
@@ -46,7 +48,7 @@ pub fn ProductionDetail() -> impl IntoView {
         <Transition fallback=|| view! { <TopBar crumbs=vec!["Produksi"] title="Produksi" /> }>
             {move || Suspend::new(async move {
                 match production.await {
-                    Ok(Some(production)) => view! { <Detail production /> }.into_any(),
+                    Ok(Some(production)) => view! { <Detail production version /> }.into_any(),
                     Ok(None) => view! { <NotFound /> }.into_any(),
                     Err(_) => {
                         view! {
@@ -103,7 +105,13 @@ fn step_meta(step: &StepView) -> String {
         },
         "running" => step.detail.clone().unwrap_or_else(|| "Berjalan".into()),
         "waiting" => "Menunggu review Anda".into(),
-        "failed" => step.detail.clone().unwrap_or_else(|| "Gagal".into()),
+        "failed" => {
+            let detail = step.detail.clone().unwrap_or_else(|| "Gagal".into());
+            match step.retries {
+                0 => detail,
+                n => format!("{detail} · {n}× retry"),
+            }
+        }
         _ => "Belum dimulai".into(),
     }
 }
@@ -155,8 +163,78 @@ fn status_tone(status: &str) -> BadgeTone {
     }
 }
 
+/// S1-16 `qDEr3`: what failed, the error, and the retry from that step.
+/// Retrying reloads the page.
 #[component]
-fn Detail(production: ProductionView) -> impl IntoView {
+fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl IntoView {
+    let retry = ServerAction::<RetryProduction>::new();
+    let refused = RwSignal::new(false);
+    Effect::new(move |_| match retry.value().get() {
+        Some(Ok(true)) => version.update(|v| *v += 1),
+        Some(_) => refused.set(true),
+        None => {}
+    });
+    let detail = match &failure.at {
+        Some(at) => format!("langkah: {} · {at}", failure.step),
+        None => format!("langkah: {}", failure.step),
+    };
+    view! {
+        <section
+            data-pencil-id="qDEr3"
+            aria-labelledby="failure-title"
+            class="flex w-full flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-failure-card border border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]"
+        >
+            <div data-pencil-id="kkEUq" class="flex w-full items-center gap-[10px]">
+                <Icon name=IconName::OctagonAlert size=20 class="text-[color:var(--danger)]" />
+                <h2
+                    id="failure-title"
+                    class="flex-1 text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]"
+                >
+                    {failure.title()}
+                </h2>
+            </div>
+            <pre
+                data-pencil-id="h3N113"
+                class="w-full whitespace-pre-wrap break-words p-[12px] rounded-[var(--radius-sm)] bg-[var(--bg)] border border-[color:var(--border)] font-[family-name:var(--font-mono)] text-[length:var(--text-xs)] leading-[1.6] text-[color:var(--text-secondary)]"
+            >
+                {format!("{}\n{detail}", failure.error)}
+            </pre>
+            <p
+                data-pencil-id="jHDng"
+                class="text-[length:var(--text-sm)] leading-[1.5] text-[color:var(--text-secondary)]"
+            >
+                "Coba lagi melanjutkan dari langkah ini. Suara, still, dan visual yang sudah jadi dipakai ulang — tidak dibuat atau ditagih dua kali."
+            </p>
+            <div data-pencil-id="rnM5R" class="flex flex-wrap gap-[var(--space-2)]">
+                <Button
+                    icon=IconName::RotateCcw
+                    disabled=retry.pending()
+                    on:click=move |_| {
+                        refused.set(false);
+                        retry.dispatch(RetryProduction { id });
+                    }
+                >
+                    {format!("Coba lagi dari {}", failure.step_label)}
+                </Button>
+                <a
+                    href="#aktivitas"
+                    data-pencil-id="JmGBh"
+                    class="inline-flex items-center justify-center gap-[var(--space-2)] px-[20px] py-[10px] rounded-[var(--radius-pill)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+                >
+                    "Lihat log lengkap"
+                </a>
+            </div>
+            <Show when=move || refused.get()>
+                <p role="alert" class="text-[length:var(--text-sm)] text-[color:var(--danger)]">
+                    "Produksi ini tidak bisa dicoba lagi. Muat ulang halaman untuk melihat statusnya."
+                </p>
+            </Show>
+        </section>
+    }
+}
+
+#[component]
+fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
     let crumb: String = production.idea.chars().take(40).collect();
     let done = production
         .steps
@@ -227,12 +305,6 @@ fn Detail(production: ProductionView) -> impl IntoView {
             "Semua Idea ditolak · Produksi dihentikan".to_owned()
         }
         "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
-        "failed" => format!(
-            "Gagal · {}",
-            current
-                .as_ref()
-                .map_or("Langkah", |step| step_title(&step.slug, "pending"))
-        ),
         _ => current.as_ref().map_or_else(
             || "Menunggu".to_owned(),
             |step| step_title(&step.slug, &step.state).to_owned(),
@@ -346,6 +418,34 @@ fn Detail(production: ProductionView) -> impl IntoView {
         }
     };
 
+    // A failed Production shows the failure card instead (S1-16).
+    let now_card = (production.status != "failed").then(move || {
+        view! {
+            <section
+                data-pencil-id="YQfxQ"
+                class="flex flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-live-card border border-[color:var(--accent-border)]"
+            >
+                <div class="flex w-full items-center justify-between gap-[var(--space-3)]">
+                    <h2 class="text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]">
+                        {now_title}
+                    </h2>
+                    {live}
+                </div>
+                <Progress
+                    label=now_label
+                    value=format!("{percent}%")
+                    percent=percent as u32
+                />
+                {scenes}
+                {idea_gate}
+                {story_gate}
+                {storyboard_link}
+                {final_video_link}
+            </section>
+        }
+        .into_any()
+    });
+
     view! {
         <div data-pencil-id="O1sOtF" class="flex min-h-0 flex-1 flex-col">
             <TopBar crumbs=vec!["Produksi".to_owned(), crumb] title=production.idea.clone() />
@@ -355,12 +455,10 @@ fn Detail(production: ProductionView) -> impl IntoView {
             >
                 {dry_run_banner}
                 {production
-                    .error
+                    .failure
                     .clone()
-                    .map(|error| {
-                        view! {
-                            <Alert tone=AlertTone::Danger title="Produksi gagal" description=error />
-                        }
+                    .map(|failure| {
+                        view! { <FailureCard id=production.id failure version /> }.into_any()
                     })}
                 <div data-pencil-id="L8UHHW" class="flex w-full items-start gap-[var(--space-5)]">
                     <section
@@ -377,28 +475,9 @@ fn Detail(production: ProductionView) -> impl IntoView {
                         <ol class="flex flex-col">{steps}</ol>
                     </section>
                     <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
+                        {now_card}
                         <section
-                            data-pencil-id="YQfxQ"
-                            class="flex flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-live-card border border-[color:var(--accent-border)]"
-                        >
-                            <div class="flex w-full items-center justify-between gap-[var(--space-3)]">
-                                <h2 class="text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]">
-                                    {now_title}
-                                </h2>
-                                {live}
-                            </div>
-                            <Progress
-                                label=now_label
-                                value=format!("{percent}%")
-                                percent=percent as u32
-                            />
-                            {scenes}
-                            {idea_gate}
-                            {story_gate}
-                            {storyboard_link}
-                            {final_video_link}
-                        </section>
-                        <section
+                            id="aktivitas"
                             data-pencil-id="R1ThGC"
                             aria-labelledby="activity-title"
                             class="flex flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"

@@ -163,6 +163,9 @@ pub struct StepProgress {
     pub detail: Option<String>,
     pub started_at: Option<OffsetDateTime>,
     pub finished_at: Option<OffsetDateTime>,
+    /// Automatic retries after failures worth retrying (a timeout, a rate
+    /// limit), since the step last started afresh.
+    pub retries: u32,
 }
 
 /// A Production as the Operator sees it.
@@ -374,7 +377,7 @@ impl Studio {
 
         let mut steps = Vec::with_capacity(Step::ALL.len());
         for step_row in sqlx::query(
-            "SELECT step, state, detail, started_at, finished_at FROM production_steps \
+            "SELECT step, state, detail, started_at, finished_at, retries FROM production_steps \
              WHERE production_id = $1",
         )
         .bind(id.0)
@@ -391,6 +394,7 @@ impl Studio {
                 detail: step_row.try_get("detail")?,
                 started_at: step_row.try_get("started_at")?,
                 finished_at: step_row.try_get("finished_at")?,
+                retries: u32::try_from(step_row.try_get::<i32, _>("retries")?).unwrap_or(0),
             });
         }
         steps.sort_by_key(|progress| Step::ALL.iter().position(|step| *step == progress.step));

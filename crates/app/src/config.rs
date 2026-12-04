@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use leptos::config::{LeptosOptions, get_configuration};
 use providers::keys::ProviderEndpoints;
-use studio::MasterKey;
+use studio::{MasterKey, RetryPolicy};
 
 /// Name of the cargo-leptos site; the CSS and WASM bundles are named after it.
 const OUTPUT_NAME: &str = "ai-video-generator";
@@ -68,6 +68,10 @@ pub struct Config {
     /// Where generated files (Working Files, Final Videos) are kept:
     /// `DATA_DIR`, default `data` in the working directory.
     pub data_dir: PathBuf,
+    /// How a step that failed in a way worth retrying is tried again:
+    /// `RETRY_MAX_ATTEMPTS` (default 5) attempts in all, the first retry
+    /// after `RETRY_BACKOFF_SECONDS` (default 10), doubling up to 10 minutes.
+    pub retry_policy: RetryPolicy,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -87,11 +91,16 @@ impl Config {
         let data_dir = std::env::var_os("DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("data"));
+        let retry_policy = retry_policy(
+            std::env::var("RETRY_MAX_ATTEMPTS").ok().as_deref(),
+            std::env::var("RETRY_BACKOFF_SECONDS").ok().as_deref(),
+        )?;
         Ok(Self {
             database_url,
             master_key,
             provider_endpoints: ProviderEndpoints::production(),
             data_dir,
+            retry_policy,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -114,8 +123,54 @@ impl Config {
             provider_endpoints: ProviderEndpoints::all_at("http://127.0.0.1:9"),
             data_dir: std::env::temp_dir()
                 .join(format!("ai-video-generator-{}", uuid::Uuid::new_v4())),
+            retry_policy: RetryPolicy::default(),
             http_addr,
             leptos,
         }
+    }
+}
+
+/// The retry policy from `RETRY_MAX_ATTEMPTS` (1–20) and
+/// `RETRY_BACKOFF_SECONDS` (1–600), each defaulting when unset.
+pub fn retry_policy(
+    max_attempts: Option<&str>,
+    backoff_seconds: Option<&str>,
+) -> anyhow::Result<RetryPolicy> {
+    let mut policy = RetryPolicy::default();
+    if let Some(value) = max_attempts {
+        policy.max_attempts = value
+            .trim()
+            .parse()
+            .ok()
+            .filter(|attempts| (1..=20).contains(attempts))
+            .context("RETRY_MAX_ATTEMPTS must be a whole number from 1 to 20")?;
+    }
+    if let Some(value) = backoff_seconds {
+        let seconds: u64 = value
+            .trim()
+            .parse()
+            .ok()
+            .filter(|seconds| (1..=600).contains(seconds))
+            .context("RETRY_BACKOFF_SECONDS must be a whole number from 1 to 600")?;
+        policy.first_backoff = std::time::Duration::from_secs(seconds);
+    }
+    Ok(policy)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn the_retry_limit_and_backoff_are_configurable() {
+        assert_eq!(retry_policy(None, None).unwrap(), RetryPolicy::default());
+        let policy = retry_policy(Some("3"), Some("30")).unwrap();
+        assert_eq!(policy.max_attempts, 3);
+        assert_eq!(policy.first_backoff, Duration::from_secs(30));
+        assert!(retry_policy(Some("0"), None).is_err());
+        assert!(retry_policy(Some("lima"), None).is_err());
+        assert!(retry_policy(None, Some("601")).is_err());
     }
 }

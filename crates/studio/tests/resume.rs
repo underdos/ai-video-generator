@@ -15,7 +15,8 @@ use providers::image::{ImageGenerator, ImageRequest};
 use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
 use providers::{Billed, BoxFuture, Cost, Media, ProviderError, Providers};
 use studio::{
-    Capability, ProductionId, ProductionStatus, RetryProductionError, StartProduction, Step, Studio,
+    Capability, ProductionId, ProductionStatus, RetryPolicy, RetryProductionError, StartProduction,
+    Step, StepState, Studio,
 };
 use tokio::sync::Notify;
 
@@ -116,8 +117,7 @@ async fn charges(studio: &Studio, id: ProductionId, capability: Capability) -> u
 }
 
 #[tokio::test]
-async fn a_worker_killed_mid_production_resumes_without_regenerating_or_recharging_finished_work()
-{
+async fn a_worker_killed_mid_production_resumes_without_regenerating_or_recharging_finished_work() {
     let priced = Priced::new();
     // The worker dies while the second Scene's still is being made: the
     // Story and voices are finished, and so is the first still.
@@ -178,7 +178,10 @@ async fn a_worker_killed_mid_production_resumes_without_regenerating_or_rechargi
     assert_eq!(charges(&restarted, id, Capability::Writing).await, 3);
     // Every Line was voiced once, every Scene drawn once.
     assert_eq!(priced.speech.script().calls(), lines);
-    assert_eq!(charges(&restarted, id, Capability::Speech).await, lines as usize);
+    assert_eq!(
+        charges(&restarted, id, Capability::Speech).await,
+        lines as usize
+    );
     assert_eq!(priced.images.script().calls() as usize, scenes);
     assert_eq!(charges(&restarted, id, Capability::Image).await, scenes);
     assert_eq!(charges(&restarted, id, Capability::Music).await, 1);
@@ -226,6 +229,60 @@ async fn a_failed_production_is_retried_from_its_failing_step_reusing_finished_w
             .any(|entry| entry.message.starts_with("Dicoba lagi dari")),
         "{activity:?}"
     );
+}
+
+#[tokio::test]
+async fn a_step_that_keeps_failing_is_retried_up_to_the_configured_limit_then_fails() {
+    let priced = Priced::new();
+    priced.speech.script().fail_next(
+        10,
+        ProviderError::retryable("503: ElevenLabs is overloaded"),
+    );
+    let harness = studio_with(priced.providers()).await;
+    let studio = harness.studio.clone().with_retry_policy(RetryPolicy {
+        max_attempts: 3,
+        first_backoff: std::time::Duration::from_secs(30),
+        max_backoff: std::time::Duration::from_secs(45),
+    });
+    let niche = short_niche(&studio).await;
+    let id = studio.start_production(manual(niche)).await.unwrap();
+    common::work_through_gates(&studio, id).await;
+    assert_eq!(priced.speech.script().calls(), 1);
+
+    // The first retry waits 30 s.
+    harness.clock.advance(time::Duration::seconds(29));
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(priced.speech.script().calls(), 1);
+    harness.clock.advance(time::Duration::seconds(1));
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(priced.speech.script().calls(), 2);
+    let retrying = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(retrying.status, ProductionStatus::Running);
+
+    // The second waits twice as long, capped at 45 s; it is the last.
+    harness.clock.advance(time::Duration::seconds(45));
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(priced.speech.script().calls(), 3);
+
+    let failed = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(failed.status, ProductionStatus::Failed);
+    assert_eq!(failed.step, Step::Voices);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("503: ElevenLabs is overloaded")
+    );
+    let voices = failed
+        .steps
+        .iter()
+        .find(|progress| progress.step == Step::Voices)
+        .unwrap();
+    assert_eq!(voices.state, StepState::Failed);
+    assert_eq!(voices.retries, 2);
+    assert_eq!(
+        voices.detail.as_deref(),
+        Some("503: ElevenLabs is overloaded")
+    );
+    assert!(voices.finished_at.is_some());
 }
 
 #[tokio::test]
