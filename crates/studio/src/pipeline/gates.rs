@@ -1,15 +1,20 @@
 //! Review Gates: where a step pauses for the Operator.
 //!
 //! [`review`] ends a step at its gate: the Idea (for researched Ideas),
-//! Story, and Storyboard Gates wait for the Operator. Autopilot (Slice 2) makes a gate pass on its own per Niche.
+//! Story, and Storyboard Gates wait for the Operator, unless the Niche has
+//! the gate on Autopilot (US 16, 41). On Autopilot the gate approves itself
+//! (the top-scored Idea, a Story that passes the Content Rules, the
+//! Storyboard as made) and the activity log records it; a Story that breaks
+//! the Content Rules still waits. Budget decisions pause even under
+//! Autopilot (Slice 4).
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
 //! next one is queued, in the caller's transaction.
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{Step, StepContext, StepError, StepOutcome, log_event, set_step_state};
-use crate::{ProductionId, StepState};
+use super::{Step, StepContext, StepError, StepOutcome, idea, log_event, set_step_state, story};
+use crate::{GateMode, ProductionId, StepState};
 
 /// A Review Gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,11 +42,6 @@ impl Gate {
             Gate::Storyboard => Step::Storyboard,
         }
     }
-
-    /// Whether the gate waits for the Operator.
-    fn waits(self) -> bool {
-        matches!(self, Gate::Idea | Gate::Story | Gate::Storyboard)
-    }
 }
 
 /// Ends a step at `gate`. `detail` is the step's note.
@@ -50,11 +50,23 @@ pub(super) async fn review(
     gate: Gate,
     detail: String,
 ) -> Result<StepOutcome, StepError> {
-    if gate.waits() {
+    if ctx.production.niche.review_gates.mode(gate) == GateMode::Manual {
         return Ok(StepOutcome::Wait { gate, detail });
     }
-    ctx.log(format!("{} lolos otomatis", gate.label())).await?;
-    Ok(StepOutcome::Advance { detail })
+    let passed = match gate {
+        Gate::Idea => idea::choose_top_idea(ctx, gate.label()).await?,
+        Gate::Story => story::passes_content_rules(ctx, gate.label()).await?,
+        Gate::Storyboard => {
+            ctx.log(format!("{} lolos otomatis (Autopilot)", gate.label()))
+                .await?;
+            true
+        }
+    };
+    Ok(if passed {
+        StepOutcome::Advance { detail }
+    } else {
+        StepOutcome::Wait { gate, detail }
+    })
 }
 
 /// Passes `gate`, where `production` waits: its step is done, the

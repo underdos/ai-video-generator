@@ -71,6 +71,63 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     gates::review(ctx, Gate::Idea, detail).await
 }
 
+/// Autopilot at the Idea Gate (US 41): chooses the top-scored Idea of the
+/// latest research run as the Production's Idea; the others stay proposed
+/// for the Idea Backlog. `false` when the run kept no Idea, so the gate
+/// waits for the Operator after all.
+pub(super) async fn choose_top_idea(
+    ctx: &StepContext<'_>,
+    gate_label: &str,
+) -> Result<bool, StepError> {
+    let production = ctx.production.id;
+    let mut tx = ctx.begin().await?;
+    let rows = sqlx::query(
+        "SELECT id, text, trend_score, niche_fit_score, novelty_score FROM ideas \
+         WHERE production_id = $1 AND state = 'proposed' AND research_round = \
+         (SELECT MAX(round) FROM idea_research WHERE production_id = $1) ORDER BY id",
+    )
+    .bind(production.get())
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut top: Option<(u8, i64, String)> = None;
+    for row in &rows {
+        let score = |column: &str| -> Result<u8, sqlx::Error> {
+            let score: Option<i16> = row.try_get(column)?;
+            Ok(u8::try_from(score.unwrap_or(0)).unwrap_or(0))
+        };
+        let score = total_score(
+            score("trend_score")?,
+            score("niche_fit_score")?,
+            score("novelty_score")?,
+        );
+        // Ties go to the Idea listed first.
+        if top.as_ref().is_none_or(|(best, _, _)| score > *best) {
+            top = Some((score, row.try_get("id")?, row.try_get("text")?));
+        }
+    }
+    let Some((_, idea, title)) = top else {
+        drop(tx);
+        ctx.log(format!(
+            "Autopilot menahan {gate_label}: tidak ada Idea yang bisa dipilih"
+        ))
+        .await?;
+        return Ok(false);
+    };
+    sqlx::query("UPDATE ideas SET state = 'chosen' WHERE id = $1")
+        .bind(idea)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE productions SET idea_id = $2 WHERE id = $1")
+        .bind(production.get())
+        .bind(idea)
+        .execute(&mut *tx)
+        .await?;
+    let message = format!("{gate_label} lolos otomatis (Autopilot) · Idea dipilih: {title}");
+    super::log_event(&mut tx, production, ctx.step, &message, ctx.now()).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Starts research run number one more than the last of `production`
 /// (the first when there is none), with the Operator's `guidance`.
 pub(crate) async fn begin_research(
@@ -271,7 +328,7 @@ async fn research(
     let billed = ctx.providers().writer.propose_ideas(&brief).await?;
 
     progress(ctx, round, STAGE_COMPOSING, "Riset · menyusun Idea").await?;
-    let threshold = ctx.production.niche.novelty_threshold;
+    let threshold = ctx.production.niche.review_gates.novelty_threshold;
     let (mut kept, dropped): (Vec<&IdeaDraft>, Vec<&IdeaDraft>) = billed
         .value
         .iter()

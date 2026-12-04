@@ -5,7 +5,8 @@ use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 
 use crate::niche_style::{STYLE_COLUMNS, style_from_row};
-use crate::{Error, NicheStyle, Studio};
+use crate::review_gates::{REVIEW_GATE_COLUMNS, review_gates_from_row};
+use crate::{Error, NicheStyle, ReviewGateSettings, Studio};
 
 /// Identifies a Niche.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -242,8 +243,9 @@ pub struct Niche {
     pub settings: NicheSettings,
     /// The *Gaya & Suara* tab.
     pub style: NicheStyle,
-    /// Researched Ideas with a lower Novelty score (0–100) are discarded.
-    pub novelty_threshold: u8,
+    /// The *Review Gate* tab: Autopilot per gate, Idea Backlog expiry, and
+    /// the Novelty threshold.
+    pub review_gates: ReviewGateSettings,
 }
 
 /// The Novelty threshold of a new Niche.
@@ -274,6 +276,11 @@ pub enum NicheProblem {
     VideoBudgetNotPositive,
     /// A Novelty threshold above [`MAX_NOVELTY`].
     NoveltyThresholdOutOfRange,
+    /// An Idea Backlog expiry outside `min_days..=max_days`.
+    IdeaBacklogDaysOutOfRange {
+        min_days: u16,
+        max_days: u16,
+    },
 }
 
 /// Why a Niche was not saved.
@@ -346,10 +353,10 @@ impl From<sqlx::Error> for SaveNicheError {
 }
 
 const NICHE_COLUMNS: &str = "id, name, content_direction, language, aspect_ratio, \
-     duration_seconds, avoid_list, video_budget_cents, novelty_threshold";
+     duration_seconds, avoid_list, video_budget_cents";
 
 fn niche_columns() -> String {
-    format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}")
+    format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}, {REVIEW_GATE_COLUMNS}")
 }
 
 impl Studio {
@@ -551,8 +558,7 @@ fn niche_from_row(row: &PgRow, story_template: Vec<StoryBeat>) -> Result<Niche, 
             video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
         },
         style: style_from_row(row)?,
-        novelty_threshold: u8::try_from(row.try_get::<i16, _>("novelty_threshold")?)
-            .unwrap_or(DEFAULT_NOVELTY_THRESHOLD),
+        review_gates: review_gates_from_row(row)?,
     })
 }
 
