@@ -37,24 +37,18 @@ pub struct NewJob {
     pub payload: serde_json::Value,
     /// Not claimable before this time.
     pub run_at: OffsetDateTime,
-    /// Claims allowed before the job counts as failed.
-    pub max_attempts: i32,
 }
 
 impl NewJob {
-    /// A job due at `now`, with [`DEFAULT_MAX_ATTEMPTS`].
+    /// A job due at `now`.
     pub fn new(kind: impl Into<String>, payload: serde_json::Value, now: OffsetDateTime) -> Self {
         Self {
             kind: kind.into(),
             payload,
             run_at: now,
-            max_attempts: DEFAULT_MAX_ATTEMPTS,
         }
     }
 }
-
-/// How many times a job is tried before it fails for good.
-pub const DEFAULT_MAX_ATTEMPTS: i32 = 5;
 
 /// A claimed job.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,23 +56,48 @@ pub struct Job {
     pub id: JobId,
     pub kind: String,
     pub payload: serde_json::Value,
-    /// This claim's number, from 1.
+    /// This claim's number, from 1. A claim that ended in a worker crash
+    /// counts too.
     pub attempt: i32,
-    pub max_attempts: i32,
 }
 
-impl Job {
-    /// Whether another attempt is allowed after this one fails.
-    pub fn can_retry(&self) -> bool {
-        self.attempt < self.max_attempts
+/// How a job that failed in a way worth retrying is tried again: at most
+/// `max_attempts` claims in all, waiting `first_backoff` after the first
+/// failure and twice as long after each further one, up to `max_backoff`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryPolicy {
+    pub max_attempts: i32,
+    pub first_backoff: Duration,
+    pub max_backoff: Duration,
+}
+
+impl Default for RetryPolicy {
+    /// 5 attempts; 10 s, 20 s, 40 s, ... up to 10 minutes apart.
+    fn default() -> Self {
+        Self {
+            max_attempts: 5,
+            first_backoff: Duration::from_secs(10),
+            max_backoff: Duration::from_secs(600),
+        }
     }
 }
 
-/// The wait before retrying after failed attempt `attempt` (from 1):
-/// 10 s, 20 s, 40 s, ... up to 10 minutes.
-pub fn backoff(attempt: i32) -> Duration {
-    let exponent = u32::try_from(attempt.saturating_sub(1)).unwrap_or(0).min(6);
-    Duration::from_secs(10 * 2u64.pow(exponent)).min(Duration::from_secs(600))
+impl RetryPolicy {
+    /// The wait before retrying after failed attempt `attempt` (from 1).
+    pub fn backoff(&self, attempt: i32) -> Duration {
+        let exponent = u32::try_from(attempt.saturating_sub(1))
+            .unwrap_or(0)
+            .min(30);
+        self.first_backoff
+            .saturating_mul(2u32.pow(exponent))
+            .min(self.max_backoff)
+    }
+
+    /// When `job` should run again after its current attempt failed, or
+    /// `None` when it has used up its attempts.
+    pub fn retry_at(&self, job: &Job, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        (job.attempt < self.max_attempts).then(|| now + to_time(self.backoff(job.attempt)))
+    }
 }
 
 fn to_time(duration: Duration) -> time::Duration {
@@ -100,12 +119,11 @@ impl Queue {
     /// when it commits.
     pub async fn enqueue(conn: &mut PgConnection, job: &NewJob) -> Result<JobId, sqlx::Error> {
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO jobs (kind, payload, state, max_attempts, run_at, created_at, updated_at) \
-             VALUES ($1, $2, 'queued', $3, $4, $4, $4) RETURNING id",
+            "INSERT INTO jobs (kind, payload, state, run_at, created_at, updated_at) \
+             VALUES ($1, $2, 'queued', $3, $3, $3) RETURNING id",
         )
         .bind(&job.kind)
         .bind(&job.payload)
-        .bind(job.max_attempts)
         .bind(job.run_at)
         .fetch_one(&mut *conn)
         .await?;
@@ -134,7 +152,7 @@ impl Queue {
                  ORDER BY run_at, id \
                  FOR UPDATE SKIP LOCKED \
                  LIMIT 1) \
-             RETURNING id, kind, payload, attempts, max_attempts",
+             RETURNING id, kind, payload, attempts",
         )
         .bind(now)
         .bind(now + to_time(lease))
@@ -146,7 +164,6 @@ impl Queue {
                 kind: row.try_get("kind")?,
                 payload: row.try_get("payload")?,
                 attempt: row.try_get("attempts")?,
-                max_attempts: row.try_get("max_attempts")?,
             })
         })
         .transpose()
@@ -250,9 +267,32 @@ mod tests {
 
     #[test]
     fn backoff_doubles_up_to_ten_minutes() {
-        assert_eq!(backoff(1), Duration::from_secs(10));
-        assert_eq!(backoff(2), Duration::from_secs(20));
-        assert_eq!(backoff(3), Duration::from_secs(40));
-        assert_eq!(backoff(20), Duration::from_secs(600));
+        let policy = RetryPolicy::default();
+        assert_eq!(policy.backoff(1), Duration::from_secs(10));
+        assert_eq!(policy.backoff(2), Duration::from_secs(20));
+        assert_eq!(policy.backoff(3), Duration::from_secs(40));
+        assert_eq!(policy.backoff(20), Duration::from_secs(600));
+        assert_eq!(policy.backoff(i32::MAX), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn a_job_is_retried_until_it_has_used_its_attempts() {
+        let policy = RetryPolicy {
+            max_attempts: 2,
+            first_backoff: Duration::from_secs(30),
+            max_backoff: Duration::from_secs(60),
+        };
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let job = |attempt| Job {
+            id: JobId(1),
+            kind: "k".into(),
+            payload: serde_json::Value::Null,
+            attempt,
+        };
+        assert_eq!(
+            policy.retry_at(&job(1), now),
+            Some(now + time::Duration::seconds(30))
+        );
+        assert_eq!(policy.retry_at(&job(2), now), None);
     }
 }

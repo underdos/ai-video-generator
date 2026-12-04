@@ -106,6 +106,20 @@ impl Step {
         Self::ALL.into_iter().find(|step| step.slug() == slug)
     }
 
+    /// The step's name for the Operator, e.g. `Penggabungan`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Step::Idea => "Idea",
+            Step::Story => "Story",
+            Step::Voices => "Suara",
+            Step::Storyboard => "Storyboard",
+            Step::Visuals => "Visual",
+            Step::Music => "Background Music",
+            Step::Assembly => "Penggabungan",
+            Step::PublishKit => "Publish Kit",
+        }
+    }
+
     /// The step after this one; `None` after the last.
     pub fn next(self) -> Option<Step> {
         let index = Self::ALL.iter().position(|step| *step == self)?;
@@ -501,14 +515,20 @@ impl Studio {
     ) -> Result<(), Error> {
         let now = self.clock.now();
         let message = error.to_string();
-        if error.retryable() && job.can_retry() {
-            let run_at = now
-                + time::Duration::try_from(queue::backoff(job.attempt))
-                    .unwrap_or(time::Duration::MINUTE);
+        if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), step = step.slug(), %message, "step failed; retrying");
-            let mut conn = self.pool.acquire().await?;
-            let note = format!("{} gagal, dicoba lagi: {message}", step.slug());
-            log_event(&mut conn, production, step, &note, now).await?;
+            let mut tx = self.pool.begin().await?;
+            sqlx::query(
+                "UPDATE production_steps SET retries = retries + 1 \
+                 WHERE production_id = $1 AND step = $2",
+            )
+            .bind(production.get())
+            .bind(step.slug())
+            .execute(&mut *tx)
+            .await?;
+            let note = format!("{} gagal, dicoba lagi otomatis: {message}", step.label());
+            log_event(&mut tx, production, step, &note, now).await?;
+            tx.commit().await?;
             Queue::new(self.pool.clone())
                 .retry(job, &message, run_at, now)
                 .await?;
@@ -566,10 +586,7 @@ impl Studio {
         };
         let now = self.clock.now();
         let message = error.to_string();
-        if error.retryable() && job.can_retry() {
-            let run_at = now
-                + time::Duration::try_from(queue::backoff(job.attempt))
-                    .unwrap_or(time::Duration::MINUTE);
+        if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), scene, %message, "still failed; retrying");
             Queue::new(self.pool.clone())
                 .retry(job, &message, run_at, now)
@@ -596,6 +613,16 @@ impl Studio {
             tx.commit().await?;
         }
         Ok(())
+    }
+
+    /// When `job` should run again after failing with `error`: `None` when
+    /// the error is fatal or the job has used up its attempts.
+    fn retry_at(&self, job: &Job, error: &StepError, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        if error.retryable() {
+            self.retry_policy.retry_at(job, now)
+        } else {
+            None
+        }
     }
 
     async fn complete_job(&self, job: &Job) -> Result<(), Error> {

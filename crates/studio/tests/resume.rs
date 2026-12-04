@@ -14,7 +14,9 @@ use common::{short_niche, studio_with};
 use providers::image::{ImageGenerator, ImageRequest};
 use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
 use providers::{Billed, BoxFuture, Cost, Media, ProviderError, Providers};
-use studio::{Capability, ProductionId, ProductionStatus, StartProduction, Step, Studio};
+use studio::{
+    Capability, ProductionId, ProductionStatus, RetryProductionError, StartProduction, Step, Studio,
+};
 use tokio::sync::Notify;
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -180,4 +182,72 @@ async fn a_worker_killed_mid_production_resumes_without_regenerating_or_rechargi
     assert_eq!(priced.images.script().calls() as usize, scenes);
     assert_eq!(charges(&restarted, id, Capability::Image).await, scenes);
     assert_eq!(charges(&restarted, id, Capability::Music).await, 1);
+}
+
+#[tokio::test]
+async fn a_failed_production_is_retried_from_its_failing_step_reusing_finished_work() {
+    let priced = Priced::new();
+    // The second still fails for good, e.g. the image model refused it.
+    priced.images.script().pass_next(1);
+    priced
+        .images
+        .script()
+        .fail_next(1, ProviderError::fatal("422: prompt rejected"));
+    let harness = studio_with(priced.providers()).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let id = studio.start_production(manual(niche)).await.unwrap();
+    common::work_through_gates(studio, id).await;
+
+    let failed = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(failed.status, ProductionStatus::Failed);
+    assert_eq!(failed.step, Step::Storyboard);
+
+    studio.retry_production(id).await.expect("retried");
+    let retrying = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(retrying.status, ProductionStatus::Running);
+    assert_eq!(retrying.step, Step::Storyboard);
+    assert_eq!(retrying.error, None);
+    common::work_through_gates(studio, id).await;
+
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    let lines = studio.production_voicing(id).await.unwrap().unwrap().lines;
+    let scenes = studio.storyboard(id).await.unwrap().unwrap().scenes.len();
+    assert_eq!(priced.writer.script().calls(), 3);
+    assert_eq!(priced.speech.script().calls(), lines);
+    // Only the failed still was asked for again; it was never charged.
+    assert_eq!(priced.images.script().calls() as usize, scenes + 1);
+    assert_eq!(charges(studio, id, Capability::Image).await, scenes);
+    let activity = studio.production_activity(id).await.unwrap();
+    assert!(
+        activity
+            .iter()
+            .any(|entry| entry.message.starts_with("Dicoba lagi dari")),
+        "{activity:?}"
+    );
+}
+
+#[tokio::test]
+async fn only_a_failed_production_can_be_retried() {
+    let harness = studio_with(Priced::new().providers()).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let id = studio.start_production(manual(niche)).await.unwrap();
+
+    assert!(matches!(
+        studio.retry_production(id).await,
+        Err(RetryProductionError::NotFailed)
+    ));
+    common::work_through_gates(studio, id).await;
+    assert!(matches!(
+        studio.retry_production(id).await,
+        Err(RetryProductionError::NotFailed)
+    ));
+    assert!(matches!(
+        studio
+            .retry_production(ProductionId::from(id.get() + 1000))
+            .await,
+        Err(RetryProductionError::ProductionNotFound)
+    ));
 }

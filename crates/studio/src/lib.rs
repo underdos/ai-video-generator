@@ -18,6 +18,7 @@ mod niches;
 mod operator_access;
 mod pipeline;
 mod productions;
+mod retry;
 mod secrets;
 mod story_gate;
 mod storyboard_gate;
@@ -66,6 +67,8 @@ pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
+pub use queue::RetryPolicy;
+pub use retry::RetryProductionError;
 pub use secrets::{MasterKey, MasterKeyError};
 pub use story_gate::{
     BeatCheck, ContentCheck, FactualClaim, LineEdit, LineId, LineReview, SceneEdit, SceneReview,
@@ -110,6 +113,9 @@ pub struct Studio {
     voice_catalog: Arc<dyn VoiceCatalog>,
     /// How long Working Files are kept after the Final Video is made.
     working_files_retention: time::Duration,
+    /// How often, and how far apart, a step that failed in a way worth
+    /// retrying is tried again.
+    retry_policy: RetryPolicy,
 }
 
 impl Studio {
@@ -132,7 +138,16 @@ impl Studio {
                 &ProviderEndpoints::production().elevenlabs,
             )),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
+            retry_policy: RetryPolicy::default(),
         }
+    }
+
+    /// Sets how steps that fail in a way worth retrying (a provider
+    /// timeout, rate limit, or outage) are tried again before the
+    /// Production fails.
+    pub fn with_retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.retry_policy = policy;
+        self
     }
 
     /// Sets the providers real (not Dry Run) Productions use.
