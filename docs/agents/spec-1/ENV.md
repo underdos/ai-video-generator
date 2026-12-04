@@ -51,6 +51,13 @@ Do not close or comment on issues. The orchestrator does that.
 ## Disk
 Worktree `target/` dirs reach 10–30 GB. Cargo also leaves stale copies under `target/debug/build/<crate>/`: `app` once grew to 35 GB of 800 MB copies. If your `target/` passes ~20 GB, delete `target/debug/build` or the whole `target/`. If `df -h /` shows under 5 GB free, stop and report rather than deleting other worktrees.
 
+## Second server (from 2026-12-04)
+Ubuntu 24.04, 4 cores, 7 GB RAM + 8 GB swap file, Docker not installed. Set up with `apt-get install build-essential
+pkg-config libssl-dev postgresql ffmpeg fonts-dejavu-core` (ffmpeg 6.1.1, same as CI's apt), rustup as above, the prebuilt
+cargo-leptos 0.3.11 binary (same as CI) in `~/.cargo/bin`, sccache 0.20.1 in `~/.local/bin` (cache size 40 GB in
+`~/.config/sccache/config`), Postgres 16 with `max_connections = 300` and `synchronous_commit = off`.
+With only 4 cores and 7 GB RAM, keep `CARGO_BUILD_JOBS=4` and never run two builds at once.
+
 ## Run rules (set by the user, 2026-12-02)
 - Run only ONE agent at a time (implementer or merger). Builds are disk-I/O bound, and on the first server parallel builds hit ~70% iowait.
 - Right after a ticket branch is merged, remove its worktree (`git worktree remove --force --force`) and delete its branch.
