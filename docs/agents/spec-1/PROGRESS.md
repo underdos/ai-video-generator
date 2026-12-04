@@ -14,10 +14,10 @@ Merged into `spec/1-ai-video-generator` (23 of 30): #2–#15, #17–#23, #25, #2
 
 In progress: #24 (implementer).
 
-Not started: #16, #24, #27–#31.
+Not started: #16, #27–#31.
 
 ## Next, in order
-1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #27 (#26, #19); #28 (#26); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15); later #23, #24, #27, #28.
+1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #27 (#26, #19); #28 (#26); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15).
 2. When all are merged: run the `code-review` skill on the integration branch and fix its findings in one implementer. Then comment on and close #2–#31 and spec #1, and report the branch.
 
 ## Blocking graph (ticket <- blockers)
