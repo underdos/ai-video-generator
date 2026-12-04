@@ -23,6 +23,7 @@ mod productions;
 mod recurring_characters;
 mod retry;
 mod review_gates;
+mod schedules;
 mod secrets;
 mod spending;
 mod story_gate;
@@ -85,6 +86,11 @@ pub use review_gates::{
     DEFAULT_IDEA_BACKLOG_DAYS, GateMode, MAX_IDEA_BACKLOG_DAYS, MIN_IDEA_BACKLOG_DAYS,
     ReviewGateSettings,
 };
+pub use scheduler::{Days, SCHEDULE_OFFSET, Schedule, WEEK};
+pub use schedules::{
+    MAX_VIDEOS_PER_DAY, NicheSchedule, SaveScheduleError, ScheduleProblem, ScheduledRun,
+    SkipReason, UPCOMING_RUNS,
+};
 pub use secrets::{MasterKey, MasterKeyError};
 pub use spending::{
     MonthlySpending, NicheSpending, ProductionSpending, SPENDING_WARNING_PERCENT,
@@ -98,6 +104,7 @@ pub use story_gate::{
 pub use storyboard_gate::{
     DowngradeNotice, SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind,
 };
+pub use time::Weekday;
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 pub use worker::JOB_LEASE;
 
