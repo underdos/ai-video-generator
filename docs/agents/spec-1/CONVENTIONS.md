@@ -464,3 +464,19 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `StepView.retries`; server fn `retry_production` (`/api/production/retry`, form `id`, → bool). Detail page renders
   `FailureCard` (qDEr3) and hides the Now card when failed; activity section has `id="aktivitas"`. Icon `RotateCcw`,
   utility `bg-gradient-failure-card`.
+
+## Autopilot per Review Gate (from #19)
+
+- Migration `0017_review_gate_autopilot.sql`: `niches.idea_gate_autopilot/story_gate_autopilot/storyboard_gate_autopilot`,
+  `idea_backlog_days` (1–30, default 7). #18 Idea Backlog expiry reads `Niche.review_gates.idea_backlog_days`.
+- Studio: `Niche.review_gates: ReviewGateSettings{idea, story, storyboard: GateMode::{Manual, Autopilot},
+  idea_backlog_days, novelty_threshold}` (the Novelty threshold moved here from `Niche.novelty_threshold`);
+  `edit_review_gates(id, settings)` → `SaveNicheError` (`NicheProblem::IdeaBacklogDaysOutOfRange`). `.mode(Gate)`.
+- `pipeline/gates.rs::review` decides: Manual → `Wait`; Autopilot → Idea picks the top-scored proposed Idea of the
+  latest run (`idea::choose_top_idea`, others stay `proposed` for the Backlog), Story passes only with no rule
+  violation and every factual claim `supported` (`story::passes_content_rules`), Storyboard passes. Every
+  auto-approval / hold is logged (`"<Gate> lolos otomatis (Autopilot) · …"`, `"Autopilot menahan <Gate>: …"`); a held
+  gate waits like a Manual one. Budget pauses (#Slice 4) must return `Wait` regardless of Autopilot.
+- Web: `web::review_gates` (`load_review_gates`, `save_review_gates` Json `{id, form}`), route `/niche/:id/review-gate`
+  (`NicheTab::ReviewGate`). `Input` gained `disabled`. Icons: LayoutGrid, ScrollText, ShieldAlert. Utility
+  `bg-gradient-gate-autopilot`. SSR doesn't render `bind:value`, so smoke tests check the serialized resource.

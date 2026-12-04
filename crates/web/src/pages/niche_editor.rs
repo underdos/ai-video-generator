@@ -15,6 +15,7 @@ use crate::niches::{
     SaveNicheOutcome, StoryBeatForm, VERTICAL, duration_label, language_name, load_niche,
     niche_path,
 };
+use crate::review_gates::review_gates_path;
 
 /// `/niche/baru` · S1-07 Niche Editor · Umum (`i3anS`) for a new Niche.
 #[component]
@@ -298,6 +299,8 @@ pub(crate) enum NicheTab {
     General,
     /// *Gaya & Suara* (S1-08).
     Style,
+    /// *Review Gate* (S2-04).
+    ReviewGate,
 }
 
 /// The Niche Editor's tab row. A new Niche has only *Umum* until it is
@@ -316,7 +319,7 @@ pub(crate) fn NicheTabs(id: Option<i64>, active: NicheTab) -> impl IntoView {
         <Tabs label="Pengaturan Niche">
             {tab(NicheTab::General, "Umum", niche_path)}
             {tab(NicheTab::Style, "Gaya & Suara", niche_style_path)}
-            <Tab label="Review Gate" />
+            {tab(NicheTab::ReviewGate, "Review Gate", review_gates_path)}
             <Tab label="Characters" />
             <Tab label="Jadwal" />
             <Tab label="Musik & SFX" />

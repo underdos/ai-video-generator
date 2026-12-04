@@ -177,3 +177,12 @@
     transparent
   );
 }
+
+/* S2-04 gate card on Autopilot: a red glow from the right edge. */
+@utility bg-gradient-gate-autopilot {
+  background-image: radial-gradient(
+    80% 300% at 100% 50%,
+    color-mix(in srgb, var(--accent) 11%, transparent),
+    transparent
+  );
+}
