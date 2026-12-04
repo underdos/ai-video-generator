@@ -617,7 +617,7 @@ impl Studio {
 
     /// When `job` should run again after failing with `error`: `None` when
     /// the error is fatal or the job has used up its attempts.
-    fn retry_at(
+    pub(crate) fn retry_at(
         &self,
         job: &Job,
         error: &StepError,
