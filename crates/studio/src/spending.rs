@@ -77,6 +77,8 @@ pub struct ProductionSpending {
     pub niche_name: String,
     pub video_budget: Usd,
     pub spent: Cost,
+    /// How many of its Scenes the Video Budget Downgraded.
+    pub downgraded: u32,
 }
 
 /// The spending page: the month, and what each Niche, provider, and
@@ -205,7 +207,9 @@ impl Studio {
             .await?;
         let rows = sqlx::query(
             "SELECT p.id, COALESCE(i.text, '') AS idea, n.name AS niche_name, \
-             p.video_budget_cents FROM productions p JOIN niches n ON n.id = p.niche_id \
+             p.video_budget_cents, (SELECT count(*) FROM scenes s \
+             WHERE s.production_id = p.id AND s.downgraded)::INT AS downgraded \
+             FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = ANY($1)",
         )
         .bind(
@@ -230,6 +234,7 @@ impl Studio {
                 niche_name: row.try_get("niche_name")?,
                 video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
                 spent,
+                downgraded: u32::try_from(row.try_get::<i32, _>("downgraded")?).unwrap_or(0),
             });
         }
 

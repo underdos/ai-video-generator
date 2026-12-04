@@ -9,7 +9,9 @@ mod common;
 use std::sync::Arc;
 
 use common::{short_niche, studio, studio_with};
-use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
+use providers::stand_in::{
+    StandInImages, StandInMusic, StandInSpeech, StandInVideo, StandInWriter,
+};
 use providers::{Cost, Providers};
 use studio::{
     Clock, DEFAULT_WORKING_FILES_RETENTION, Language, NicheSettings, ProductionStatus,
@@ -33,6 +35,7 @@ struct Priced {
     writer: StandInWriter,
     speech: StandInSpeech,
     images: StandInImages,
+    video: StandInVideo,
     music: StandInMusic,
 }
 
@@ -42,11 +45,13 @@ impl Priced {
             writer: StandInWriter::new(),
             speech: StandInSpeech::new(),
             images: StandInImages::new(),
+            video: StandInVideo::new(),
             music: StandInMusic::new(),
         };
         priced.writer.script().charge(Cost::from_cents(2));
         priced.speech.script().charge(Cost::from_cents(1));
         priced.images.script().charge(Cost::from_cents(3));
+        priced.video.script().charge(Cost::from_cents(7));
         priced.music.script().charge(Cost::from_cents(5));
         priced
     }
@@ -56,6 +61,7 @@ impl Priced {
             writer: Arc::new(self.writer.clone()),
             speech: Arc::new(self.speech.clone()),
             images: Arc::new(self.images.clone()),
+            video: Arc::new(self.video.clone()),
             music: Arc::new(self.music.clone()),
             trends: Vec::new(),
         }
@@ -241,6 +247,8 @@ async fn the_cost_breakdown_per_step_comes_from_the_spending_ledger() {
 
     let lines = Cost::from_cents(i64::from(priced.speech.script().calls()));
     let stills = Cost::from_cents(3 * i64::from(priced.images.script().calls()));
+    let clips = Cost::from_cents(7 * i64::from(priced.video.script().calls()));
+    assert!(!clips.is_zero(), "Motion Clips were made");
     let per_step: Vec<(Step, Cost)> = delivered
         .cost
         .per_step
@@ -254,6 +262,7 @@ async fn the_cost_breakdown_per_step_comes_from_the_spending_ledger() {
             (Step::Story, Cost::from_cents(4)),
             (Step::Voices, lines),
             (Step::Storyboard, stills),
+            (Step::Visuals, clips),
             (Step::Music, Cost::from_cents(5)),
             (Step::PublishKit, Cost::from_cents(2)),
         ]
@@ -262,7 +271,7 @@ async fn the_cost_breakdown_per_step_comes_from_the_spending_ledger() {
     assert_eq!(delivered.cost.total, production.spent);
     assert_eq!(
         delivered.cost.total,
-        Cost::from_cents(4 + 5 + 2) + lines + stills
+        Cost::from_cents(4 + 5 + 2) + lines + stills + clips
     );
 }
 

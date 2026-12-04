@@ -32,6 +32,7 @@ async fn setup() -> Setup {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
         images: Arc::new(images.clone()),
+        video: Arc::new(providers::stand_in::StandInVideo::new()),
         music: Arc::new(StandInMusic::new()),
         trends: Vec::new(),
     })
@@ -97,7 +98,8 @@ async fn a_production_waits_at_the_storyboard_gate_with_one_still_per_scene() {
     }
     for (scene, number) in storyboard.scenes.iter().zip(1..) {
         assert_eq!(scene.number, number);
-        assert_eq!(scene.visual_kind, VisualKind::AnimatedStill);
+        // Motion Clips are free here, so every Scene is planned as one.
+        assert_eq!(scene.visual_kind, VisualKind::MotionClip);
         assert!(!scene.visual_description.is_empty());
         assert!(!scene.regenerating);
         let still = studio
@@ -157,8 +159,8 @@ async fn each_scene_carries_its_voiced_audio_and_the_gate_sums_it_up() {
     let length = compositor.duration(&voice_track).await.unwrap();
     assert!(length.abs_diff(total) < Duration::from_millis(100));
 
-    // Every Scene is an Animated Still, made from its still at assembly for
-    // nothing; one more still would cost what the image model charges.
+    // The stand-in video model makes Motion Clips for nothing; one more
+    // still would cost what the image model charges.
     assert_eq!(storyboard.estimated_cost, Cost::ZERO);
     assert_eq!(storyboard.still_price, Cost::from_cents(4));
     assert_eq!(

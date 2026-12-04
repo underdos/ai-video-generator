@@ -37,6 +37,7 @@ fn priced() -> Priced {
             writer: Arc::new(writer),
             speech: Arc::new(speech),
             images: Arc::new(images),
+            video: Arc::new(providers::stand_in::StandInVideo::new()),
             music: Arc::new(music),
             trends: Vec::new(),
         },

@@ -611,6 +611,7 @@ mod convert {
             Capability::Writing => "Teks",
             Capability::Speech => "Suara",
             Capability::Image => "Still",
+            Capability::Video => "Motion Clip",
             Capability::Music => "Musik",
             Capability::Research => "Riset",
         };

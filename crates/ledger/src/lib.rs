@@ -12,8 +12,10 @@
 //! its job-claim transaction (ADR-0003). Months are UTC calendar months
 //! ([`month_of`]).
 //!
-//! Extension points: the Video Budget estimate and the Downgrade decision
-//! belong here, as functions over these totals.
+//! The Video Budget decision is here as well: [`downgrade`] says how many
+//! planned Motion Clips must become Animated Stills so a Production's
+//! estimate (what it spent plus what its Motion Clips will cost) stays
+//! within its Video Budget.
 
 use db::PgPool;
 use providers::{Capability, Cost, Provider};
@@ -122,6 +124,53 @@ pub async fn limit_reached(
     .await
 }
 
+/// Everything charged to the Production `production_id`, read on `conn`
+/// (e.g. in the transaction that decides a Downgrade).
+pub async fn production_total(
+    conn: &mut PgConnection,
+    production_id: i64,
+) -> Result<Cost, sqlx::Error> {
+    let micros: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(cost_micros), 0)::BIGINT FROM spending WHERE production_id = $1",
+    )
+    .bind(production_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(Cost::from_micros(micros))
+}
+
+/// The Downgrade decision for one Production.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Downgrade {
+    /// How many planned Motion Clips, from the least important, become
+    /// Animated Stills.
+    pub count: usize,
+    /// The estimate is within the Video Budget after them. False when even
+    /// Downgrading every planned Motion Clip leaves it over.
+    pub fits: bool,
+}
+
+/// Decides the Downgrade (US 65, 66): `committed` is what the Production
+/// cannot get back (what it spent, plus Motion Clips that must stay), and
+/// `planned` what each planned Motion Clip will cost, least important
+/// first. The least important are Downgraded until the estimate fits
+/// `budget`.
+pub fn downgrade(budget: Cost, committed: Cost, planned: &[Cost]) -> Downgrade {
+    let mut estimate = committed + planned.iter().copied().sum::<Cost>();
+    let mut count = 0;
+    for cost in planned {
+        if estimate <= budget {
+            break;
+        }
+        estimate = Cost::from_micros(estimate.micros() - cost.micros());
+        count += 1;
+    }
+    Downgrade {
+        count,
+        fits: estimate <= budget,
+    }
+}
+
 /// Reads the ledger.
 #[derive(Debug, Clone)]
 pub struct Ledger {
@@ -147,13 +196,8 @@ impl Ledger {
 
     /// The total charged to the Production `production_id`.
     pub async fn production_total(&self, production_id: i64) -> Result<Cost, sqlx::Error> {
-        let micros: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(cost_micros), 0)::BIGINT FROM spending WHERE production_id = $1",
-        )
-        .bind(production_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(Cost::from_micros(micros))
+        let mut conn = self.pool.acquire().await?;
+        production_total(&mut conn, production_id).await
     }
 
     /// What the Production `production_id` was charged per pipeline step
@@ -344,6 +388,47 @@ mod tests {
                 at(2026, Month::February, 1, 0),
                 at(2026, Month::March, 1, 0)
             )
+        );
+    }
+}
+
+#[cfg(test)]
+mod downgrade_tests {
+    use super::{Downgrade, downgrade};
+    use providers::Cost;
+
+    fn cents(values: &[i64]) -> Vec<Cost> {
+        values.iter().copied().map(Cost::from_cents).collect()
+    }
+
+    #[test]
+    fn the_least_important_motion_clips_go_until_the_estimate_fits() {
+        let budget = Cost::from_cents(250);
+        let committed = Cost::from_cents(16);
+        assert_eq!(
+            downgrade(budget, committed, &cents(&[100, 100, 100, 100])),
+            Downgrade {
+                count: 2,
+                fits: true
+            }
+        );
+        assert_eq!(
+            downgrade(budget, committed, &cents(&[10, 10])),
+            Downgrade {
+                count: 0,
+                fits: true
+            }
+        );
+    }
+
+    #[test]
+    fn spending_over_the_budget_cannot_be_downgraded_away() {
+        assert_eq!(
+            downgrade(Cost::from_cents(100), Cost::from_cents(120), &cents(&[50])),
+            Downgrade {
+                count: 1,
+                fits: false
+            }
         );
     }
 }

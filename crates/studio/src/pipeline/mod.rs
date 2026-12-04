@@ -44,6 +44,7 @@ pub(crate) use places::{admit, queue as queue_production};
 pub use publish_kit::AI_LABEL_REMINDER;
 pub(crate) use publish_kit::{PUBLISH_KIT_FILE, THUMBNAIL_PREFIX};
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
+pub(crate) use visuals::{motion_clip_cost, planned_scenes};
 
 /// The job kind that runs a Production's current step.
 pub(crate) const ADVANCE: &str = "production.advance";
@@ -185,7 +186,6 @@ pub(crate) struct ProductionRecord {
     /// The chosen Idea's Trend Evidence, one source per entry.
     pub evidence: Vec<String>,
     pub format: Format,
-    #[allow(dead_code)] // Read by the Video Budget estimate (Slice 4).
     pub video_budget: Usd,
     pub dry_run: bool,
     pub status: ProductionStatus,

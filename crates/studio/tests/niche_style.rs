@@ -5,7 +5,7 @@
 use db::testing::TestDb;
 use studio::{
     CaptionStyle, IMAGE_MODELS, NarratorVoice, NicheId, NicheSettings, NicheStyle,
-    NicheStyleProblem, SaveNicheStyleError, Studio, VisualStyle,
+    NicheStyleProblem, SaveNicheStyleError, Studio, VIDEO_MODELS, VisualStyle,
 };
 
 async fn studio() -> (TestDb, Studio) {
@@ -58,6 +58,7 @@ async fn the_style_of_a_niche_is_stored_per_niche() {
         captions: false,
         caption_style: CaptionStyle::Karaoke,
         music_folder: None,
+        video_model: Some(VIDEO_MODELS[2].id.into()),
     };
 
     studio
@@ -139,4 +140,45 @@ async fn only_offered_image_models_are_stored() {
     }
     let stored = studio.niche(id).await.unwrap().unwrap().style.image_model;
     assert_eq!(stored, IMAGE_MODELS[IMAGE_MODELS.len() - 1].id);
+}
+
+#[tokio::test]
+async fn a_niche_makes_motion_clips_with_an_offered_video_model_or_none() {
+    let (_db, studio) = studio().await;
+    let id = studio.create_niche(horror()).await.unwrap();
+    assert_eq!(
+        studio.niche(id).await.unwrap().unwrap().style.video_model,
+        Some(VIDEO_MODELS[0].id.to_owned()),
+        "new Niches make Motion Clips"
+    );
+    for video_model in VIDEO_MODELS
+        .iter()
+        .map(|model| Some(model.id.to_owned()))
+        .chain([None])
+    {
+        let style = NicheStyle {
+            video_model: video_model.clone(),
+            ..NicheStyle::default()
+        };
+        studio.edit_niche_style(id, style).await.unwrap();
+        let stored = studio.niche(id).await.unwrap().unwrap().style.video_model;
+        assert_eq!(stored, video_model);
+    }
+
+    let result = studio
+        .edit_niche_style(
+            id,
+            NicheStyle {
+                video_model: Some("fal-ai/unknown-video".into()),
+                ..NicheStyle::default()
+            },
+        )
+        .await;
+
+    match result {
+        Err(SaveNicheStyleError::Invalid(problems)) => {
+            assert_eq!(problems, vec![NicheStyleProblem::UnknownVideoModel]);
+        }
+        other => panic!("expected the video model to be refused, got {other:?}"),
+    }
 }
