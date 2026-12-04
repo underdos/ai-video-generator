@@ -643,7 +643,7 @@ impl Studio {
         }
     }
 
-    async fn complete_job(&self, job: &Job) -> Result<(), Error> {
+    pub(crate) async fn complete_job(&self, job: &Job) -> Result<(), Error> {
         let mut tx = self.pool.begin().await?;
         if Queue::complete(&mut tx, job, self.clock.now()).await? {
             tx.commit().await?;

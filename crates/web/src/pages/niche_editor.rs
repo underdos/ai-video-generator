@@ -15,6 +15,7 @@ use crate::niches::{
     SaveNicheOutcome, StoryBeatForm, VERTICAL, duration_label, language_name, load_niche,
     niche_path,
 };
+use crate::recurring_characters::characters_path;
 use crate::review_gates::review_gates_path;
 use crate::schedules::schedule_path;
 
@@ -302,6 +303,8 @@ pub(crate) enum NicheTab {
     Style,
     /// *Review Gate* (S2-04).
     ReviewGate,
+    /// *Characters* (S3-01).
+    Characters,
     /// *Jadwal* (S2-05).
     Schedule,
 }
@@ -323,7 +326,7 @@ pub(crate) fn NicheTabs(id: Option<i64>, active: NicheTab) -> impl IntoView {
             {tab(NicheTab::General, "Umum", niche_path)}
             {tab(NicheTab::Style, "Gaya & Suara", niche_style_path)}
             {tab(NicheTab::ReviewGate, "Review Gate", review_gates_path)}
-            <Tab label="Characters" />
+            {tab(NicheTab::Characters, "Characters", characters_path)}
             {tab(NicheTab::Schedule, "Jadwal", schedule_path)}
             <Tab label="Musik & SFX" />
         </Tabs>

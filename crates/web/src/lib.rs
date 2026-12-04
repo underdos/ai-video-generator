@@ -14,6 +14,7 @@ pub mod operator_access;
 pub mod pages;
 pub mod password_strength;
 pub mod productions;
+pub mod recurring_characters;
 pub mod review_gates;
 pub mod schedules;
 pub mod spending;
@@ -28,9 +29,10 @@ use leptos_router::path;
 use components::{Sidebar, SpendingMeter};
 use live::on_production_change;
 use pages::{
-    EditNiche, EditNicheReviewGates, EditNicheSchedule, EditNicheStyle, FinalVideo, IdeaBacklog,
-    IdeaGate, Login, NewNiche, NewProduction, NicheList, NotFound, ProductionDetail, Productions,
-    SettingsApiKeys, SetupApiKeys, SetupPassword, Spending, StoryGate, StoryboardGate,
+    EditNiche, EditNicheCharacters, EditNicheReviewGates, EditNicheSchedule, EditNicheStyle,
+    FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList, NotFound,
+    ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword, Spending,
+    StoryGate, StoryboardGate,
 };
 use spending::load_spending_meter;
 
@@ -87,6 +89,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("niche/:id") view=EditNiche />
                     <Route path=path!("niche/:id/gaya-suara") view=EditNicheStyle />
                     <Route path=path!("niche/:id/review-gate") view=EditNicheReviewGates />
+                    <Route path=path!("niche/:id/characters") view=EditNicheCharacters />
                     <Route path=path!("niche/:id/jadwal") view=EditNicheSchedule />
                     <Route path=path!("pengaturan") view=SettingsApiKeys />
                     <Route path=path!("pengeluaran") view=Spending />

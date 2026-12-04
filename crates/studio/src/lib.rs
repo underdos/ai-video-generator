@@ -19,6 +19,7 @@ mod niches;
 mod operator_access;
 mod pipeline;
 mod productions;
+mod recurring_characters;
 mod retry;
 mod review_gates;
 mod schedules;
@@ -73,6 +74,11 @@ pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use queue::RetryPolicy;
+pub use recurring_characters::{
+    CharacterError, CharacterId, CharacterProblem, CharacterReference, CharacterSettings,
+    CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,
+    RecurringCharacter, ReferenceSource,
+};
 pub use retry::RetryProductionError;
 pub use review_gates::{
     DEFAULT_IDEA_BACKLOG_DAYS, GateMode, MAX_IDEA_BACKLOG_DAYS, MIN_IDEA_BACKLOG_DAYS,

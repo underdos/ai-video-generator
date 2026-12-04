@@ -6,7 +6,7 @@ use std::time::Duration;
 use queue::{Job, Queue};
 use time::OffsetDateTime;
 
-use crate::{Error, Studio, pipeline};
+use crate::{Error, Studio, pipeline, recurring_characters};
 
 /// How long a claimed job stays this worker's without a heartbeat.
 pub const JOB_LEASE: Duration = Duration::from_secs(600);
@@ -62,6 +62,9 @@ impl Studio {
         match job.kind.as_str() {
             pipeline::ADVANCE => self.advance(job).await,
             pipeline::REGENERATE_STILL => self.regenerate_still_now(job).await,
+            recurring_characters::CHARACTER_REFERENCE => {
+                self.make_character_reference_now(job).await
+            }
             other => {
                 self.fail_job(job, &format!("unknown job kind {other:?}"))
                     .await
