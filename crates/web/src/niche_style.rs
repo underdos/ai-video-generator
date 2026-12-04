@@ -267,7 +267,7 @@ fn internal(error: studio::Error) -> ServerFnError {
 
 /// Between Studio's style types and the browser's forms.
 #[cfg(feature = "ssr")]
-mod convert {
+pub(crate) mod convert {
     use std::path::PathBuf;
 
     use studio::{

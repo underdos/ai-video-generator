@@ -12,7 +12,7 @@
 //! Scene's duration, scaled to the frame, and their own audio is never used
 //! (US 70, 72, 82). Captions are burned in from the word timestamps
 //! ([`Captions`], in `captions`), and the music is ducked under the voices
-//! with a sidechain compressor.
+//! to the [`Ducking`] level with a sidechain compressor.
 //!
 //! Extension point for later work: Sound Effects are a new [`Timeline`]
 //! field handled in `filter_graph`.
@@ -54,6 +54,8 @@ pub struct Timeline {
     /// Background Music, looped to the video's length and lowered whenever
     /// a voice speaks.
     pub music: Option<PathBuf>,
+    /// How far the music is lowered while a voice speaks.
+    pub ducking: Ducking,
     /// Word-by-word Captions to burn in; `None` for none.
     pub captions: Option<Captions>,
 }
@@ -62,6 +64,39 @@ impl Timeline {
     /// The Final Video's length: the sum of the Scene durations.
     pub fn duration(&self) -> Duration {
         self.scenes.iter().map(|scene| scene.duration).sum()
+    }
+}
+
+/// How far below its usual level the Background Music sits while a voice
+/// speaks, in whole decibels (US 78).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Ducking {
+    decibels: u8,
+}
+
+impl Ducking {
+    /// The music 18 dB down under speech.
+    pub const DEFAULT: Ducking = Ducking { decibels: 18 };
+
+    /// The music `decibels` dB down under speech.
+    pub const fn decibels_down(decibels: u8) -> Self {
+        Self { decibels }
+    }
+
+    /// How many dB the music is lowered.
+    pub const fn decibels(self) -> u8 {
+        self.decibels
+    }
+
+    /// The share of the music still heard under speech (linear gain).
+    fn remaining(self) -> f64 {
+        10f64.powf(-f64::from(self.decibels) / 20.0)
+    }
+}
+
+impl Default for Ducking {
+    fn default() -> Self {
+        Self::DEFAULT
     }
 }
 
@@ -127,10 +162,13 @@ pub enum CompositorError {
 
 /// Music level while nobody speaks (linear gain).
 const MUSIC_VOLUME: f32 = 0.3;
-/// The sidechain compressor that lowers the music while a voice speaks:
-/// it reacts within 10 ms of speech (about -40 dB and up) and lets the
-/// music back up over 300 ms after it.
-const DUCKING: &str = "sidechaincompress=threshold=0.01:ratio=20:attack=10:release=300:makeup=1";
+/// The sidechain compressor that silences the music while a voice speaks:
+/// the voices, boosted 36 dB as the key, push it far past the threshold
+/// within 10 ms of speech, and it lets the music back up over 300 ms after
+/// it. Mixing the silenced music with the share of the original music that
+/// the [`Ducking`] level keeps sets how far the music is lowered.
+const DUCKING: &str =
+    "sidechaincompress=threshold=0.01:ratio=20:attack=10:release=300:makeup=1:level_sc=64";
 const AUDIO_RATE: u32 = 48_000;
 
 impl Compositor {
@@ -491,7 +529,8 @@ fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
                 mix.concat()
             ));
             graph.push(format!("{music}[music]"));
-            graph.push(format!("[music][key]{DUCKING}[ducked]"));
+            let mix = 1.0 - timeline.ducking.remaining();
+            graph.push(format!("[music][key]{DUCKING}:mix={mix:.4}[ducked]"));
             graph.push("[voices][ducked]amix=inputs=2:duration=first:normalize=0[a]".into());
         }
     }

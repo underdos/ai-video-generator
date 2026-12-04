@@ -667,6 +667,27 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`/api/storyboard/reference`, form `production, character`), strip `DI74m` on the Storyboard Gate (only when a
   Character speaks); page polls while a reference regenerates.
 
+## Generated Background Music, music source, ducking (from #29)
+
+- Migration `0025_niche_music.sql` (0024 is #24): `niches.music_source` (`generated_or_library`/`generated`/`library`),
+  `niches.music_ducking_db` (6–30, default 18), `stories.music_source` (`generated`/`library`, where the music came from).
+- Real music: `providers::music::ElevenLabsMusic::new(base_url, keys)` (`POST /v1/music`, `music_v1`, `force_instrumental`,
+  prompt from the Story's mood, `music_length_ms` clamped to 3 s–10 min; answer = raw MP3; cost = length × `PRICE_PER_MINUTE`
+  ($0.15, `.with_price_per_minute`); `ElevenLabsMusic::price(per_minute, ms)`). Plugged into app's real set. Seam 2:
+  `providers/tests/music.rs` (`recorded/elevenlabs/music.mp3`, `music_*.json`). `StandInMusic::requests()`.
+- Studio (`studio/src/niche_music.rs`): `Niche.music: MusicSettings{source: MusicMode::{GeneratedOrLibrary, Generated, Library},
+  ducking: Ducking}`; `edit_music_settings(id, settings)` → `SaveNicheError` (`NicheProblem::{DuckingOutOfRange, MusicLibraryMissing}`);
+  `latest_music(niche) -> Option<LatestMusic{production, key, mood, origin}>`; `generated_music_cost(Format)`.
+  Music step: Library → library only (never calls the provider); Generated → a fatal error fails the Production at Music;
+  GeneratedOrLibrary → fatal error falls back to the library (as before).
+- Compositor: `Timeline.ducking: compositor::Ducking` (= `studio::Ducking`, `decibels_down(n)`): the sidechain compressor keys on
+  the voices boosted 36 dB and its `mix` keeps `10^(-n/20)` of the music, so the music sits ~n dB lower under speech.
+  **#30 Sound Effects**: SFX should not join the ducking key (only voices duck the music).
+- Web: `web::niche_music` (`load_music_settings`, `save_music_settings` Json `{id, form}`), route `/niche/:id/musik`
+  (`NicheTab::Music`), page `pages::EditNicheMusic` (S5-01 `lab9Q`): left = Background Music card (`M8NIT`, source radios +
+  ducking slider + timeline preview), right column `nz2Yv` = *Pratinjau musik terakhir* (`EU8GE`). **#30**: add the Sound
+  Effect card (`x2Nmx`) at the top of `nz2Yv` and the SFX row to the timeline preview. `niche_style::convert` is `pub(crate)`.
+
 ## Budget decision pause (from #27)
 
 - Migration `0026_budget_pause.sql`: `productions.budget_pause_estimate_micros` (NULL = not paused for a budget decision),

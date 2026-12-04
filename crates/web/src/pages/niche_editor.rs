@@ -8,6 +8,7 @@ use crate::components::{
     Alert, AlertTone, Button, Chip, Icon, IconName, Input, Segment, SegmentedControl, Select, Tab,
     Tabs, Textarea, TopBar,
 };
+use crate::niche_music::music_settings_path;
 use crate::niche_style::niche_style_path;
 use crate::niches::{
     DURATION_STEP_SECONDS, ENGLISH, HORIZONTAL, INDONESIAN, MAX_DURATION_SECONDS,
@@ -307,6 +308,8 @@ pub(crate) enum NicheTab {
     Characters,
     /// *Jadwal* (S2-05).
     Schedule,
+    /// *Musik & SFX* (S5-01).
+    Music,
 }
 
 /// The Niche Editor's tab row. A new Niche has only *Umum* until it is
@@ -328,7 +331,7 @@ pub(crate) fn NicheTabs(id: Option<i64>, active: NicheTab) -> impl IntoView {
             {tab(NicheTab::ReviewGate, "Review Gate", review_gates_path)}
             {tab(NicheTab::Characters, "Characters", characters_path)}
             {tab(NicheTab::Schedule, "Jadwal", schedule_path)}
-            <Tab label="Musik & SFX" />
+            {tab(NicheTab::Music, "Musik & SFX", music_settings_path)}
         </Tabs>
     }
 }

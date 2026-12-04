@@ -130,6 +130,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         scenes: visuals,
         voices,
         music: music.map(|key| ctx.asset_path(&key)),
+        ducking: ctx.production.niche.music.ducking,
         captions: style.captions.then(|| Captions {
             style: caption_style(style.caption_style),
             lines: captions,

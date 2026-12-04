@@ -8,6 +8,7 @@ pub mod final_video;
 pub mod idea_backlog;
 pub mod idea_gate;
 pub mod live;
+pub mod niche_music;
 pub mod niche_style;
 pub mod niches;
 pub mod operator_access;
@@ -30,10 +31,10 @@ use leptos_router::path;
 use components::{Sidebar, SpendingMeter};
 use live::on_production_change;
 use pages::{
-    EditNiche, EditNicheCharacters, EditNicheReviewGates, EditNicheSchedule, EditNicheStyle,
-    FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList, NotFound,
-    ProductionDetail, Productions, SettingsApiKeys, SettingsTelegram, SetupApiKeys, SetupPassword,
-    Spending, StoryGate, StoryboardGate,
+    EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates, EditNicheSchedule,
+    EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList,
+    NotFound, ProductionDetail, Productions, SettingsApiKeys, SettingsTelegram, SetupApiKeys,
+    SetupPassword, Spending, StoryGate, StoryboardGate,
 };
 use spending::load_spending_meter;
 
@@ -92,6 +93,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("niche/:id/review-gate") view=EditNicheReviewGates />
                     <Route path=path!("niche/:id/characters") view=EditNicheCharacters />
                     <Route path=path!("niche/:id/jadwal") view=EditNicheSchedule />
+                    <Route path=path!("niche/:id/musik") view=EditNicheMusic />
                     <Route path=path!("pengaturan") view=SettingsApiKeys />
                     <Route path=path!("pengaturan/telegram") view=SettingsTelegram />
                     <Route path=path!("pengeluaran") view=Spending />
