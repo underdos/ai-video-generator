@@ -7,14 +7,18 @@
 //! Production, per capability, and per time range (a calendar month for the
 //! Monthly Spending Limit).
 //!
-//! Extension points: the Video Budget estimate, the Downgrade decision, and
-//! the Monthly Spending Limit check belong here, as functions over these
-//! totals (the limit check runs in the job-claim transaction, ADR-0003).
+//! The Monthly Spending Limit lives here too: [`monthly_limit`],
+//! [`set_monthly_limit`], and [`limit_reached`], which the worker runs in
+//! its job-claim transaction (ADR-0003). Months are UTC calendar months
+//! ([`month_of`]).
+//!
+//! Extension points: the Video Budget estimate and the Downgrade decision
+//! belong here, as functions over these totals.
 
 use db::PgPool;
 use providers::{Capability, Cost, Provider};
 use sqlx::{PgConnection, Row};
-use time::OffsetDateTime;
+use time::{Date, Month, OffsetDateTime, Time};
 
 /// One provider call's cost.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +62,64 @@ pub async fn record(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// The first instant of the calendar month (UTC) of `now`, and of the
+/// month after.
+pub fn month_of(now: OffsetDateTime) -> (OffsetDateTime, OffsetDateTime) {
+    let now = now.to_offset(time::UtcOffset::UTC);
+    let start = |year: i32, month: Month| {
+        Date::from_calendar_date(year, month, 1)
+            .map(|date| date.with_time(Time::MIDNIGHT).assume_utc())
+    };
+    let (next_year, next_month) = match now.month() {
+        Month::December => (now.year() + 1, Month::January),
+        month => (now.year(), month.next()),
+    };
+    match (start(now.year(), now.month()), start(next_year, next_month)) {
+        (Ok(from), Ok(until)) => (from, until),
+        _ => (now, now),
+    }
+}
+
+/// The Monthly Spending Limit.
+pub async fn monthly_limit(conn: &mut PgConnection) -> Result<Cost, sqlx::Error> {
+    let micros: i64 = sqlx::query_scalar("SELECT monthly_limit_micros FROM spending_limit")
+        .fetch_one(conn)
+        .await?;
+    Ok(Cost::from_micros(micros))
+}
+
+/// Sets the Monthly Spending Limit (more than zero) at `at`.
+pub async fn set_monthly_limit(
+    conn: &mut PgConnection,
+    limit: Cost,
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE spending_limit SET monthly_limit_micros = $1, updated_at = $2")
+        .bind(limit.micros())
+        .bind(at)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Whether everything charged in the calendar month of `now` has reached
+/// the Monthly Spending Limit. Run it in the transaction that claims work
+/// which spends money, so no such work starts once the limit is reached.
+pub async fn limit_reached(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let (from, until) = month_of(now);
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(cost_micros), 0) >= (SELECT monthly_limit_micros FROM spending_limit) \
+         FROM spending WHERE recorded_at >= $1 AND recorded_at < $2",
+    )
+    .bind(from)
+    .bind(until)
+    .fetch_one(conn)
+    .await
 }
 
 /// Reads the ledger.
@@ -136,6 +198,101 @@ impl Ledger {
     }
 }
 
+/// What one Niche was charged in a time range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NicheTotal {
+    pub niche_id: i64,
+    pub cost: Cost,
+    /// Productions of the Niche that were charged more than nothing.
+    pub productions: u32,
+}
+
+impl Ledger {
+    /// What each Niche was charged in `[from, until)`, most first; Niches
+    /// charged nothing are left out.
+    pub async fn totals_by_niche(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<NicheTotal>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT niche_id, sum(cost_micros)::BIGINT AS micros, \
+             count(DISTINCT production_id) FILTER (WHERE cost_micros > 0) AS productions \
+             FROM spending WHERE recorded_at >= $1 AND recorded_at < $2 \
+             AND niche_id IS NOT NULL GROUP BY niche_id HAVING sum(cost_micros) > 0 \
+             ORDER BY micros DESC, niche_id",
+        )
+        .bind(from)
+        .bind(until)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let productions: i64 = row.try_get("productions")?;
+                Ok(NicheTotal {
+                    niche_id: row.try_get("niche_id")?,
+                    cost: Cost::from_micros(row.try_get("micros")?),
+                    productions: u32::try_from(productions).unwrap_or(u32::MAX),
+                })
+            })
+            .collect()
+    }
+
+    /// What each provider was charged in `[from, until)`: every provider,
+    /// most first (ties in [`Provider::ALL`] order).
+    pub async fn totals_by_provider(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Vec<(Provider, Cost)>, sqlx::Error> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT provider, sum(cost_micros)::BIGINT FROM spending \
+             WHERE recorded_at >= $1 AND recorded_at < $2 GROUP BY provider",
+        )
+        .bind(from)
+        .bind(until)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut totals: Vec<(Provider, Cost)> = Provider::ALL
+            .into_iter()
+            .map(|provider| {
+                let micros = rows
+                    .iter()
+                    .find(|(slug, _)| slug == provider.slug())
+                    .map_or(0, |(_, micros)| *micros);
+                (provider, Cost::from_micros(micros))
+            })
+            .collect();
+        totals.sort_by_key(|(_, cost)| std::cmp::Reverse(cost.micros()));
+        Ok(totals)
+    }
+
+    /// What each Production was charged in `[from, until)`, most first, at
+    /// most `limit` of them; Productions charged nothing are left out.
+    pub async fn totals_by_production(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<(i64, Cost)>, sqlx::Error> {
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT production_id, sum(cost_micros)::BIGINT AS micros FROM spending \
+             WHERE recorded_at >= $1 AND recorded_at < $2 AND production_id IS NOT NULL \
+             GROUP BY production_id HAVING sum(cost_micros) > 0 \
+             ORDER BY micros DESC, production_id DESC LIMIT $3",
+        )
+        .bind(from)
+        .bind(until)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, micros)| (id, Cost::from_micros(micros)))
+            .collect())
+    }
+}
+
 fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<Entry, sqlx::Error> {
     let decode = |column: &str, message: String| sqlx::Error::ColumnDecode {
         index: column.to_owned(),
@@ -158,4 +315,35 @@ fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<Entry, sqlx::Error> {
         },
         recorded_at: row.try_get("recorded_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(year: i32, month: Month, day: u8, hour: u8) -> OffsetDateTime {
+        Date::from_calendar_date(year, month, day)
+            .unwrap()
+            .with_hms(hour, 0, 0)
+            .unwrap()
+            .assume_utc()
+    }
+
+    #[test]
+    fn a_month_runs_from_its_first_day_to_the_next_months() {
+        assert_eq!(
+            month_of(at(2026, Month::December, 2, 10)),
+            (
+                at(2026, Month::December, 1, 0),
+                at(2027, Month::January, 1, 0)
+            )
+        );
+        assert_eq!(
+            month_of(at(2026, Month::February, 28, 23)),
+            (
+                at(2026, Month::February, 1, 0),
+                at(2026, Month::March, 1, 0)
+            )
+        );
+    }
 }

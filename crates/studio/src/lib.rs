@@ -20,6 +20,7 @@ mod pipeline;
 mod productions;
 mod retry;
 mod secrets;
+mod spending;
 mod story_gate;
 mod storyboard_gate;
 mod voicing;
@@ -70,6 +71,10 @@ pub use providers::{Capability, Cost, Providers};
 pub use queue::RetryPolicy;
 pub use retry::RetryProductionError;
 pub use secrets::{MasterKey, MasterKeyError};
+pub use spending::{
+    MonthlySpending, NicheSpending, ProductionSpending, SPENDING_WARNING_PERCENT,
+    SetSpendingLimitError, SpendingReport, TOP_PRODUCTIONS,
+};
 pub use story_gate::{
     BeatCheck, ContentCheck, FactualClaim, LineEdit, LineId, LineReview, SceneEdit, SceneReview,
     StoryChecks, StoryEdit, StoryGateError, StoryGateState, StoryReview, StoryTemplateCheck,

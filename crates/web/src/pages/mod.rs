@@ -14,6 +14,7 @@ mod productions;
 mod settings_api_keys;
 mod setup_api_keys;
 mod setup_password;
+mod spending;
 mod story_gate;
 mod storyboard_gate;
 
@@ -30,5 +31,6 @@ pub use productions::Productions;
 pub use settings_api_keys::SettingsApiKeys;
 pub use setup_api_keys::SetupApiKeys;
 pub use setup_password::SetupPassword;
+pub use spending::Spending;
 pub use story_gate::StoryGate;
 pub use storyboard_gate::StoryboardGate;

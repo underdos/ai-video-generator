@@ -13,6 +13,7 @@ pub mod operator_access;
 pub mod pages;
 pub mod password_strength;
 pub mod productions;
+pub mod spending;
 pub mod story_gate;
 pub mod storyboard;
 
@@ -21,12 +22,14 @@ use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::components::{Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::path;
 
-use components::Sidebar;
+use components::{Sidebar, SpendingMeter};
+use live::on_production_change;
 use pages::{
     EditNiche, EditNicheStyle, FinalVideo, IdeaGate, Login, NewNiche, NewProduction, NicheList,
     NotFound, ProductionDetail, Productions, SettingsApiKeys, SetupApiKeys, SetupPassword,
-    StoryGate, StoryboardGate,
+    Spending, StoryGate, StoryboardGate,
 };
+use spending::load_spending_meter;
 
 /// The HTML document the server renders around [`App`].
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -81,6 +84,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("niche/:id") view=EditNiche />
                     <Route path=path!("niche/:id/gaya-suara") view=EditNicheStyle />
                     <Route path=path!("pengaturan") view=SettingsApiKeys />
+                    <Route path=path!("pengeluaran") view=Spending />
                 </ParentRoute>
             </Routes>
         </Router>
@@ -93,9 +97,38 @@ pub fn App() -> impl IntoView {
 fn StudioShell(children: Children) -> impl IntoView {
     view! {
         <div class="flex h-screen overflow-hidden bg-[var(--bg)]">
-            <Sidebar />
+            <Sidebar>
+                <SidebarSpendingMeter />
+            </Sidebar>
             <div class="flex min-w-0 flex-1 flex-col">{children()}</div>
         </div>
+    }
+}
+
+/// The Sidebar's Spending Meter, refreshed whenever a Production changes
+/// (every charge is one). Nothing shows while it loads or if it fails.
+#[component]
+fn SidebarSpendingMeter() -> impl IntoView {
+    let version = RwSignal::new(0_u32);
+    on_production_change(move |_| version.update(|v| *v += 1));
+    let meter = Resource::new(move || version.get(), |_| load_spending_meter());
+    view! {
+        <Transition fallback=|| ()>
+            {move || Suspend::new(async move {
+                meter
+                    .await
+                    .ok()
+                    .map(|meter| {
+                        view! {
+                            <SpendingMeter
+                                label=meter.label
+                                percent=meter.percent
+                                state=meter.state
+                            />
+                        }
+                    })
+            })}
+        </Transition>
     }
 }
 

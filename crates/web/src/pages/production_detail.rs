@@ -497,10 +497,18 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                             aria-label="Produksi"
                             class="flex flex-col items-start gap-[var(--space-3)] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
                         >
-                            <Badge
-                                tone=status_tone(&production.status)
-                                label=status_label(&production.status, production.dry_run)
-                            />
+                            {if production.paused {
+                                view! { <Badge tone=BadgeTone::Danger label="Dijeda · batas" /> }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <Badge
+                                        tone=status_tone(&production.status)
+                                        label=status_label(&production.status, production.dry_run)
+                                    />
+                                }
+                                    .into_any()
+                            }}
                             {row("Niche", production.niche_name.clone())}
                             {row("Format", production.format_label.clone())}
                             {row("Dimulai", format!("{} · manual", production.started_at))}

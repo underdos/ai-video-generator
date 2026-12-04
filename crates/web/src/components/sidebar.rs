@@ -3,12 +3,12 @@ use leptos::prelude::*;
 use super::icon::{Icon, IconName};
 use super::nav_item::NavItem;
 
-/// pen.dev `ZZSDG` · Sidebar: brand and the main navigation.
+/// pen.dev `ZZSDG` · Sidebar: brand, the main navigation, and at the bottom
+/// `children` (the Spending Meter `L0Y1dt`, loaded by the app shell).
 ///
-/// The design's Spending Meter (`L0Y1dt`) at the bottom arrives with the
-/// spending ledger; nav counts arrive with the data they count.
+/// Nav counts arrive with the data they count.
 #[component]
-pub fn Sidebar() -> impl IntoView {
+pub fn Sidebar(#[prop(optional)] children: Option<Children>) -> impl IntoView {
     view! {
         <aside
             data-pencil-id="ZZSDG"
@@ -37,6 +37,8 @@ pub fn Sidebar() -> impl IntoView {
                 <NavItem href="/pengeluaran" label="Pengeluaran" icon=IconName::Wallet />
                 <NavItem href="/pengaturan" label="Pengaturan" icon=IconName::Settings />
             </nav>
+            <div data-pencil-id="RfZX2" class="flex-1"></div>
+            {children.map(|meter| meter())}
         </aside>
     }
 }

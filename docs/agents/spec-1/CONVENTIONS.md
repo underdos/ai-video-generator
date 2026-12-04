@@ -464,3 +464,25 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `StepView.retries`; server fn `retry_production` (`/api/production/retry`, form `id`, → bool). Detail page renders
   `FailureCard` (qDEr3) and hides the Now card when failed; activity section has `id="aktivitas"`. Icon `RotateCcw`,
   utility `bg-gradient-failure-card`.
+
+## Spending page and Monthly Spending Limit (from #25)
+
+- Migration `0016_monthly_spending_limit.sql`: `spending_limit` singleton (`monthly_limit_micros`, default $150), `jobs.spends`,
+  trigger notifying `production_updates` for every queued/running Production when the limit changes. Next free: 0017.
+- **Halting** (ADR-0003): `NewJob::spending(bool)` marks jobs that spend money; `Queue::claim(conn, now, lease, may_spend)`
+  now runs in the caller's tx and passes over spending jobs unless `may_spend`. `Studio::work_once` checks
+  `ledger::limit_reached(tx, now)` in the claim tx. `advance_job(id, step, dry_run, now)` / `regenerate_still_job(.., dry_run, ..)`
+  spend unless Dry Run, so Dry Runs keep running at the limit. New job kinds that call paid providers must set `.spending(true)`.
+  Nothing else changes state: held jobs wait and run once the month rolls over (UTC) or the limit is raised.
+- Ledger: `ledger::{month_of, monthly_limit, set_monthly_limit, limit_reached}`, `Ledger::{totals_by_niche, totals_by_provider,
+  totals_by_production}` (moved `month_of` from studio's dashboard).
+- Studio (`studio/src/spending.rs`): `set_monthly_spending_limit(Usd)` → `SetSpendingLimitError::{NotPositive, Studio}`,
+  `monthly_spending() -> MonthlySpending{month, next_month, spent, limit, reached, projected}` (+ `percent()`, `warning_at()`),
+  `spending_report() -> SpendingReport{month, per_niche, per_provider, top_productions}`. `Production.paused` /
+  `ProductionSummary.paused` = held by the limit (real, queued/running, current step not running).
+  **#20 Schedules: skip a tick while `studio.monthly_spending().await?.reached`. #21 Telegram: notify when it becomes reached.**
+- Web: `web::spending` (`load_spending_meter`, `load_spending`, `save_spending_limit` form `limit`), route `/pengeluaran`
+  (`SPENDING_PATH`), page `pages::Spending`. `Sidebar` takes children (rendered at the bottom); `StudioShell` passes the
+  live-refreshing `SpendingMeter` (L0Y1dt). Dashboard: `DashboardView.limit_reached` banner (M2ig8), `StatsView.limit_reached`
+  (`StatTone::Danger`), rows/detail badge "Dijeda · batas" from `paused`. Utility `bg-gradient-spending-month`.
+  The DOWNGRADE column shows "—" until the Video Budget tickets.

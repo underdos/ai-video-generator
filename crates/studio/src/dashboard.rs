@@ -2,13 +2,14 @@
 //! status, step, progress, and cost; the counts on the stat tiles; and the
 //! live stream of Production changes.
 
-use ledger::Ledger;
+use ledger::{Ledger, month_of};
 use sqlx::Row;
 use sqlx::postgres::PgListener;
-use time::{Date, Month, OffsetDateTime, Time};
+use time::OffsetDateTime;
 
 use crate::pipeline::Step;
 use crate::productions::parse_format;
+use crate::spending::paused_by_limit;
 use crate::{Cost, Error, Format, NicheId, ProductionId, ProductionStatus, StepState, Studio};
 
 /// The `LISTEN/NOTIFY` channel that carries the id of every Production that
@@ -35,6 +36,9 @@ pub struct ProductionSummary {
     pub steps_done: u32,
     /// What it has spent so far, from the ledger.
     pub spent: Cost,
+    /// Whether the Monthly Spending Limit holds it: it would run, but the
+    /// month's spending has reached the limit.
+    pub paused: bool,
     /// Asset key of the first Scene's still, once made.
     pub thumbnail: Option<String>,
     pub error: Option<String>,
@@ -80,23 +84,6 @@ impl ProductionUpdates {
     }
 }
 
-/// The first instant of the month of `now`, and of the month after.
-fn month_of(now: OffsetDateTime) -> (OffsetDateTime, OffsetDateTime) {
-    let now = now.to_offset(time::UtcOffset::UTC);
-    let start = |year: i32, month: Month| {
-        Date::from_calendar_date(year, month, 1)
-            .map(|date| date.with_time(Time::MIDNIGHT).assume_utc())
-    };
-    let (next_year, next_month) = match now.month() {
-        Month::December => (now.year() + 1, Month::January),
-        month => (now.year(), month.next()),
-    };
-    match (start(now.year(), now.month()), start(next_year, next_month)) {
-        (Ok(from), Ok(until)) => (from, until),
-        _ => (now, now),
-    }
-}
-
 impl Studio {
     /// Every Production, newest first; only the Niche `niche`'s when given.
     pub async fn productions(
@@ -123,12 +110,20 @@ impl Studio {
         .bind(niche.map(NicheId::get))
         .fetch_all(&self.pool)
         .await?;
+        let halted = self.spending_halted().await?;
         rows.iter()
             .map(|row| {
                 let status: String = row.try_get("status")?;
+                let status = ProductionStatus::from_code(&status)
+                    .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?;
                 let step: String = row.try_get("step")?;
                 let step_state: Option<String> = row.try_get("step_state")?;
+                let step_state = step_state
+                    .as_deref()
+                    .and_then(StepState::from_code)
+                    .unwrap_or(StepState::Pending);
                 let steps_done: i64 = row.try_get("steps_done")?;
+                let dry_run: bool = row.try_get("dry_run")?;
                 Ok(ProductionSummary {
                     id: ProductionId::from(row.try_get::<i64, _>("id")?),
                     niche: NicheId::from(row.try_get::<i64, _>("niche_id")?),
@@ -138,15 +133,12 @@ impl Studio {
                         &row.try_get::<String, _>("aspect_ratio")?,
                         row.try_get("duration_seconds")?,
                     )?,
-                    dry_run: row.try_get("dry_run")?,
-                    status: ProductionStatus::from_code(&status)
-                        .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?,
+                    dry_run,
+                    status,
                     step: Step::from_slug(&step)
                         .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
-                    step_state: step_state
-                        .as_deref()
-                        .and_then(StepState::from_code)
-                        .unwrap_or(StepState::Pending),
+                    step_state,
+                    paused: paused_by_limit(halted, dry_run, status, step_state),
                     step_detail: row.try_get("step_detail")?,
                     steps_done: u32::try_from(steps_done).unwrap_or(0),
                     spent: Cost::from_micros(row.try_get("spent_micros")?),
@@ -213,36 +205,5 @@ impl Studio {
         let mut listener = PgListener::connect_with(&self.pool).await?;
         listener.listen(PRODUCTION_UPDATES).await?;
         Ok(ProductionUpdates(listener))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(year: i32, month: Month, day: u8, hour: u8) -> OffsetDateTime {
-        Date::from_calendar_date(year, month, day)
-            .unwrap()
-            .with_hms(hour, 0, 0)
-            .unwrap()
-            .assume_utc()
-    }
-
-    #[test]
-    fn a_month_runs_from_its_first_day_to_the_next_months() {
-        assert_eq!(
-            month_of(at(2026, Month::December, 2, 10)),
-            (
-                at(2026, Month::December, 1, 0),
-                at(2027, Month::January, 1, 0)
-            )
-        );
-        assert_eq!(
-            month_of(at(2026, Month::February, 28, 23)),
-            (
-                at(2026, Month::February, 1, 0),
-                at(2026, Month::March, 1, 0)
-            )
-        );
     }
 }

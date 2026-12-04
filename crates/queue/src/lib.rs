@@ -7,6 +7,11 @@
 //! together), retried later with backoff, or failed. A job whose worker died
 //! is claimed again once its lease runs out.
 //!
+//! A job may be marked as one that spends money ([`NewJob::spending`]).
+//! The worker claims such jobs only while spending is allowed, a decision
+//! it makes in the claim's own transaction (the Monthly Spending Limit,
+//! ADR-0003); held jobs simply wait in the queue.
+//!
 //! The queue is generic: it knows job kinds and JSON payloads, not what they
 //! mean. Studio decides what a kind does. Time comes from the caller, so
 //! backoff and leases follow Studio's (injectable) clock.
@@ -37,16 +42,25 @@ pub struct NewJob {
     pub payload: serde_json::Value,
     /// Not claimable before this time.
     pub run_at: OffsetDateTime,
+    /// Whether running it may spend money.
+    pub spends: bool,
 }
 
 impl NewJob {
-    /// A job due at `now`.
+    /// A job due at `now` that spends no money.
     pub fn new(kind: impl Into<String>, payload: serde_json::Value, now: OffsetDateTime) -> Self {
         Self {
             kind: kind.into(),
             payload,
             run_at: now,
+            spends: false,
         }
+    }
+
+    /// Marks whether running the job may spend money.
+    pub fn spending(mut self, spends: bool) -> Self {
+        self.spends = spends;
+        self
     }
 }
 
@@ -119,12 +133,13 @@ impl Queue {
     /// when it commits.
     pub async fn enqueue(conn: &mut PgConnection, job: &NewJob) -> Result<JobId, sqlx::Error> {
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO jobs (kind, payload, state, run_at, created_at, updated_at) \
-             VALUES ($1, $2, 'queued', $3, $3, $3) RETURNING id",
+            "INSERT INTO jobs (kind, payload, state, run_at, spends, created_at, updated_at) \
+             VALUES ($1, $2, 'queued', $3, $4, $3, $3) RETURNING id",
         )
         .bind(&job.kind)
         .bind(&job.payload)
         .bind(job.run_at)
+        .bind(job.spends)
         .fetch_one(&mut *conn)
         .await?;
         sqlx::query("SELECT pg_notify($1, $2)")
@@ -136,19 +151,23 @@ impl Queue {
     }
 
     /// Claims the oldest job due at `now` (queued, or running with a lapsed
-    /// lease) and leases it until `now + lease`.
+    /// lease) and leases it until `now + lease`, within the caller's
+    /// transaction. Unless `may_spend`, jobs that spend money are passed
+    /// over.
     pub async fn claim(
-        &self,
+        conn: &mut PgConnection,
         now: OffsetDateTime,
         lease: Duration,
+        may_spend: bool,
     ) -> Result<Option<Job>, sqlx::Error> {
         let row = sqlx::query(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, \
              locked_until = $2, updated_at = $1 \
              WHERE id = ( \
                  SELECT id FROM jobs \
-                 WHERE (state = 'queued' AND run_at <= $1) \
-                    OR (state = 'running' AND locked_until < $1) \
+                 WHERE ((state = 'queued' AND run_at <= $1) \
+                        OR (state = 'running' AND locked_until < $1)) \
+                   AND (NOT spends OR $3) \
                  ORDER BY run_at, id \
                  FOR UPDATE SKIP LOCKED \
                  LIMIT 1) \
@@ -156,7 +175,8 @@ impl Queue {
         )
         .bind(now)
         .bind(now + to_time(lease))
-        .fetch_optional(&self.pool)
+        .bind(may_spend)
+        .fetch_optional(conn)
         .await?;
         row.map(|row| {
             Ok(Job {

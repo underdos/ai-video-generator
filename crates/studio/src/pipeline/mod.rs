@@ -347,19 +347,27 @@ pub(crate) async fn log_event(
     Ok(())
 }
 
-/// The job that runs `step` of `production`.
-pub(crate) fn advance_job(production: ProductionId, step: Step, now: OffsetDateTime) -> NewJob {
+/// The job that runs `step` of `production`. Unless the Production is a
+/// Dry Run, it spends money, so the Monthly Spending Limit holds it.
+pub(crate) fn advance_job(
+    production: ProductionId,
+    step: Step,
+    dry_run: bool,
+    now: OffsetDateTime,
+) -> NewJob {
     NewJob::new(
         ADVANCE,
         serde_json::json!({ "production": production.get(), "step": step.slug() }),
         now,
     )
+    .spending(!dry_run)
 }
 
 /// The job that makes the still of `scene` again.
 pub(crate) fn regenerate_still_job(
     production: ProductionId,
     scene: i64,
+    dry_run: bool,
     now: OffsetDateTime,
 ) -> NewJob {
     NewJob::new(
@@ -367,6 +375,7 @@ pub(crate) fn regenerate_still_job(
         serde_json::json!({ "production": production.get(), "scene": scene }),
         now,
     )
+    .spending(!dry_run)
 }
 
 /// `m:ss`, e.g. `0:58`.
@@ -414,13 +423,17 @@ impl Studio {
         set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
         drop(conn);
 
+        let dry_run = record.dry_run;
         let ctx = StepContext {
             studio: self,
             production: record,
             step,
         };
         match run_step(step, &ctx).await {
-            Ok(outcome) => self.finish_step(job, production, step, outcome).await,
+            Ok(outcome) => {
+                self.finish_step(job, production, dry_run, step, outcome)
+                    .await
+            }
             Err(error) => self.step_failed(job, production, step, error).await,
         }
     }
@@ -429,6 +442,7 @@ impl Studio {
         &self,
         job: &Job,
         production: ProductionId,
+        dry_run: bool,
         step: Step,
         outcome: StepOutcome,
     ) -> Result<(), Error> {
@@ -455,7 +469,8 @@ impl Studio {
                         .bind(now)
                         .execute(&mut *tx)
                         .await?;
-                        Queue::enqueue(&mut tx, &advance_job(production, next, now)).await?;
+                        Queue::enqueue(&mut tx, &advance_job(production, next, dry_run, now))
+                            .await?;
                     }
                     None => {
                         sqlx::query(

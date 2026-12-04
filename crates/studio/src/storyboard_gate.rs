@@ -201,7 +201,7 @@ impl Studio {
     ) -> Result<(), StoryboardGateError> {
         let now = self.clock.now();
         let mut tx = self.pool.begin().await?;
-        self.lock_at_gate(&mut tx, production).await?;
+        let dry_run = self.lock_at_gate(&mut tx, production).await?;
         let row = sqlx::query(
             "SELECT position, still_regenerating FROM scenes \
              WHERE id = $1 AND production_id = $2 FOR UPDATE",
@@ -228,7 +228,7 @@ impl Studio {
         .await?;
         Queue::enqueue(
             &mut tx,
-            &pipeline::regenerate_still_job(production, scene.0, now),
+            &pipeline::regenerate_still_job(production, scene.0, dry_run, now),
         )
         .await?;
         let message = match &feedback {
@@ -276,18 +276,19 @@ impl Studio {
         &self,
         tx: &mut sqlx::PgConnection,
         production: ProductionId,
-    ) -> Result<(), StoryboardGateError> {
-        let row = sqlx::query("SELECT status, step FROM productions WHERE id = $1 FOR UPDATE")
-            .bind(production.get())
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(StoryboardGateError::ProductionNotFound)?;
+    ) -> Result<bool, StoryboardGateError> {
+        let row =
+            sqlx::query("SELECT status, step, dry_run FROM productions WHERE id = $1 FOR UPDATE")
+                .bind(production.get())
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoryboardGateError::ProductionNotFound)?;
         let status: String = row.try_get("status")?;
         let step: String = row.try_get("step")?;
         if status != ProductionStatus::Waiting.code() || step != Step::Storyboard.slug() {
             return Err(StoryboardGateError::NotAtGate);
         }
-        Ok(())
+        Ok(row.try_get("dry_run")?)
     }
 
     /// The file of the asset `key` of the Production `id`, if the

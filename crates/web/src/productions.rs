@@ -86,6 +86,8 @@ pub struct ProductionView {
     pub dry_run: bool,
     /// `queued`, `running`, `waiting`, `done`, or `failed`.
     pub status: String,
+    /// Held by the Monthly Spending Limit.
+    pub paused: bool,
     /// `HH:MM` (UTC).
     pub started_at: String,
     /// The step the Production is at.
@@ -151,6 +153,8 @@ pub struct DashboardView {
     pub niches: Vec<(i64, String)>,
     /// Productions of the chosen Niche (all when none), newest first.
     pub rows: Vec<ProductionRowView>,
+    /// The banner while the Monthly Spending Limit is reached.
+    pub limit_reached: Option<crate::spending::LimitReachedView>,
 }
 
 /// The stat tiles.
@@ -169,6 +173,8 @@ pub struct StatsView {
     pub done_up: bool,
     /// `$42.10`
     pub spent_this_month: String,
+    /// The Monthly Spending Limit is reached.
+    pub limit_reached: bool,
 }
 
 /// One Production in the dashboard list.
@@ -193,6 +199,8 @@ pub struct ProductionRowView {
     pub percent: u32,
     /// `$0.84`
     pub spent: String,
+    /// Held by the Monthly Spending Limit.
+    pub paused: bool,
     /// URL of the first Scene's still, once made.
     pub thumbnail: Option<String>,
 }
@@ -424,14 +432,29 @@ pub async fn start_production(
 pub async fn load_dashboard(niche: Option<i64>) -> Result<DashboardView, ServerFnError> {
     let studio = studio()?;
     let stats = studio.production_stats().await.map_err(internal)?;
+    let month = studio.monthly_spending().await.map_err(internal)?;
     let niches = studio.niches().await.map_err(internal)?;
     let rows = studio
         .productions(niche.map(studio::NicheId::from))
         .await
         .map_err(internal)?;
+    let paused = if month.reached {
+        studio
+            .productions(None)
+            .await
+            .map_err(internal)?
+            .iter()
+            .filter(|row| row.paused)
+            .count()
+    } else {
+        0
+    };
     let now = time::OffsetDateTime::now_utc();
+    let mut stats = convert::stats(&stats);
+    stats.limit_reached = month.reached;
     Ok(DashboardView {
-        stats: convert::stats(&stats),
+        limit_reached: crate::spending::convert::limit_reached(&month, paused),
+        stats,
         niches: niches
             .into_iter()
             .map(|niche| (niche.id.get(), niche.settings.name))
@@ -646,6 +669,7 @@ mod convert {
             ),
             dry_run: production.dry_run,
             status: status_code(production.status).to_owned(),
+            paused: production.paused,
             started_at: hh_mm(production.created_at),
             current_step: production.step.slug().to_owned(),
             steps: production
@@ -739,6 +763,7 @@ mod convert {
             },
             done_up: change > 0,
             spent_this_month: stats.spent_this_month.to_string(),
+            limit_reached: false,
         }
     }
 
@@ -777,6 +802,7 @@ mod convert {
             progress_label,
             percent: (row.steps_done * 100 / steps).min(100),
             spent: row.spent.to_string(),
+            paused: row.paused,
             thumbnail: row
                 .thumbnail
                 .as_deref()

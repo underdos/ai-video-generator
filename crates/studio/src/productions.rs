@@ -188,6 +188,9 @@ pub struct Production {
     pub error: Option<String>,
     /// What it has spent so far, from the ledger.
     pub spent: Cost,
+    /// Whether the Monthly Spending Limit holds it: it would run, but the
+    /// month's spending has reached the limit.
+    pub paused: bool,
     /// The Final Video file, once assembled.
     pub final_video: Option<PathBuf>,
     pub created_at: OffsetDateTime,
@@ -410,7 +413,22 @@ impl Studio {
         let aspect_ratio: String = row.try_get("aspect_ratio")?;
         let duration_seconds: i32 = row.try_get("duration_seconds")?;
         let status: String = row.try_get("status")?;
+        let status = ProductionStatus::from_code(&status)
+            .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?;
         let step: String = row.try_get("step")?;
+        let step = Step::from_slug(&step)
+            .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?;
+        let dry_run: bool = row.try_get("dry_run")?;
+        let step_state = steps
+            .iter()
+            .find(|progress| progress.step == step)
+            .map_or(StepState::Pending, |progress| progress.state);
+        let paused = crate::spending::paused_by_limit(
+            self.spending_halted().await?,
+            dry_run,
+            status,
+            step_state,
+        );
         Ok(Some(Production {
             id,
             niche: NicheId::from(row.try_get::<i64, _>("niche_id")?),
@@ -418,16 +436,15 @@ impl Studio {
             idea: row.try_get("idea")?,
             format: parse_format(&aspect_ratio, duration_seconds)?,
             video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
-            dry_run: row.try_get("dry_run")?,
-            status: ProductionStatus::from_code(&status)
-                .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?,
-            step: Step::from_slug(&step)
-                .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+            dry_run,
+            status,
+            step,
             steps,
             error: row.try_get("error")?,
             spent: Ledger::new(self.pool.clone())
                 .production_total(id.0)
                 .await?,
+            paused,
             final_video: final_video.map(|key| self.assets.path(id, &key)),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,

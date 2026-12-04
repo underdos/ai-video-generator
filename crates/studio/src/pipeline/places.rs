@@ -57,19 +57,19 @@ pub(crate) async fn admit(tx: &mut PgConnection, now: OffsetDateTime) -> Result<
     }
     // A row another transaction holds is skipped: that transaction admits
     // again when it is done with it.
-    let admitted: Vec<(i64, String)> = sqlx::query_as(
+    let admitted: Vec<(i64, String, bool)> = sqlx::query_as(
         "UPDATE productions SET status = 'running', updated_at = $2 \
          WHERE id IN (SELECT id FROM productions WHERE status = 'queued' \
                       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED) \
-         RETURNING id, step",
+         RETURNING id, step, dry_run",
     )
     .bind(free)
     .bind(now)
     .fetch_all(&mut *tx)
     .await?;
-    for (id, step) in admitted {
+    for (id, step, dry_run) in admitted {
         let step = Step::from_slug(&step).unwrap_or(Step::ALL[0]);
-        Queue::enqueue(tx, &advance_job(ProductionId::from(id), step, now)).await?;
+        Queue::enqueue(tx, &advance_job(ProductionId::from(id), step, dry_run, now)).await?;
     }
     Ok(())
 }

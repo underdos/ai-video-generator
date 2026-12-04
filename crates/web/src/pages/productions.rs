@@ -9,6 +9,7 @@ use crate::productions::{
     DashboardView, NEW_PRODUCTION_PATH, ProductionRowView, StatusFilter, gate_name, load_dashboard,
     production_path, status_label,
 };
+use crate::spending::SPENDING_PATH;
 
 /// `/` · S1-09 Produksi · Dashboard (`IJKVE`): the stat tiles, the status and
 /// Niche filters, and every Production with its status, step, progress, and
@@ -76,6 +77,7 @@ fn Dashboard(
         stats,
         niches,
         rows,
+        limit_reached,
     } = dashboard;
     let rows = StoredValue::new(rows);
     let count = move |filter: StatusFilter| {
@@ -130,7 +132,28 @@ fn Dashboard(
         }
         shown.into_iter().map(row).collect_view().into_any()
     };
+    let (spent_meta, spent_tone) = if stats.limit_reached {
+        ("Batas tercapai", StatTone::Danger)
+    } else {
+        ("semua Niche", StatTone::Muted)
+    };
+    let banner = limit_reached.map(|limit| {
+        view! {
+            <div data-pencil-id="M2ig8" class="contents">
+                <Alert
+                    tone=AlertTone::Danger
+                    title="Monthly Spending Limit tercapai — semua produksi dihentikan"
+                    description=limit.description
+                >
+                    <a href=SPENDING_PATH class="whitespace-nowrap">
+                        "Naikkan batas"
+                    </a>
+                </Alert>
+            </div>
+        }
+    });
     view! {
+        {banner}
         <div data-pencil-id="A0o36" class="flex w-full gap-[var(--space-4)]">
             <StatTile
                 label="Berjalan"
@@ -152,7 +175,8 @@ fn Dashboard(
             <StatTile
                 label="Pengeluaran bulan ini"
                 value=stats.spent_this_month.clone()
-                meta="semua Niche"
+                meta=spent_meta
+                tone=spent_tone
             />
         </div>
         {if empty {
@@ -206,6 +230,12 @@ fn Dashboard(
 /// One row of the list, styled by where the Production stands.
 fn row(row: ProductionRowView) -> impl IntoView {
     let (fill, value, badge_tone, badge_label) = match row.status.as_str() {
+        _ if row.paused => (
+            ProgressFill::Live,
+            format!("{}%", row.percent),
+            BadgeTone::Danger,
+            "Dijeda · batas".to_owned(),
+        ),
         "running" => (
             ProgressFill::Live,
             format!("{}%", row.percent),

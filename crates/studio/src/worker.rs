@@ -16,10 +16,17 @@ const HEARTBEAT: Duration = Duration::from_secs(60);
 
 impl Studio {
     /// Claims one due job and runs it to the end. False when no job was
-    /// due.
+    /// due. While the month's spending has reached the Monthly Spending
+    /// Limit, jobs that spend money stay in the queue (checked in the claim
+    /// transaction, ADR-0003).
     pub async fn work_once(&self) -> Result<bool, Error> {
         let queue = Queue::new(self.pool.clone());
-        let Some(job) = queue.claim(self.clock.now(), JOB_LEASE).await? else {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        let may_spend = !ledger::limit_reached(&mut tx, now).await?;
+        let claimed = Queue::claim(&mut tx, now, JOB_LEASE, may_spend).await?;
+        tx.commit().await?;
+        let Some(job) = claimed else {
             return Ok(false);
         };
         let work = self.run_job(&job);
