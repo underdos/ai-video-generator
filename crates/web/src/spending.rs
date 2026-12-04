@@ -216,6 +216,7 @@ pub(crate) mod convert {
             Provider::Fal => "fal.ai · gambar & video",
             Provider::ElevenLabs => "ElevenLabs · suara & musik",
             Provider::YouTube => "YouTube Data API",
+            Provider::Telegram => "Telegram",
         }
     }
 

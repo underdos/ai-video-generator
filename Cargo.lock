@@ -139,6 +139,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "studio",
+ "telegram",
  "time",
  "tokio",
  "tower-http",
@@ -3296,6 +3297,13 @@ dependencies = [
 [[package]]
 name = "telegram"
 version = "0.1.0"
+dependencies = [
+ "db",
+ "providers",
+ "studio",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "thiserror"

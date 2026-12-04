@@ -10,14 +10,14 @@ Last updated 2026-12-04, on the second server (see ENV.md).
 - Rules (user): at most two agents at once on the second server (was one); remove each worktree and branch right after its merge. See ENV.md "Run rules".
 
 ## Status
-Merged into `spec/1-ai-video-generator` (22 of 30): #2–#15, #17–#20, #22, #23, #25, #26.
+Merged into `spec/1-ai-video-generator` (23 of 30): #2–#15, #17–#23, #25, #26.
 
-In progress: #21 (implementer).
+In progress: #24 (implementer).
 
-Not started: #16, #24, #27–#31.
+Not started: #16, #27–#31.
 
 ## Next, in order
-1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #21; #27 (#26, #19); #28 (#26); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15); later #23, #24, #27, #28.
+1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #27 (#26, #19); #28 (#26); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15).
 2. When all are merged: run the `code-review` skill on the integration branch and fix its findings in one implementer. Then comment on and close #2–#31 and spec #1, and report the branch.
 
 ## Blocking graph (ticket <- blockers)
@@ -35,6 +35,7 @@ Next free migration number: 0015 (#15's branch may already use it; check `crates
 - #13: a real Production needs a Niche music library until #29. The DejaVu caption font was added to the Dockerfile and CI (unverified).
 - #14: retention is a fixed 14-day default (setting in #31). "Captions terbakar" follows the current Niche setting. Clipboard needs HTTPS.
 - #17: "Tolak semua" ends the Production. Ideas are scored by a second Opus call after unstructured web search. A missing YouTube key skips that source. The web_search tool version is unverified live.
+- #21: first private chat to send /start is linked (extra "Putuskan" unlink button); message links use the web address last seen on the Telegram tab (none = no link buttons); Autopilot summary daily after 20:00 WIB; real Telegram API unverified.
 - #23: new Characters' fallback voices (no key / Dry Run) are ElevenLabs default voice ids written from memory, unverified live; Lines still name Characters by text.
 - #20: schedule times are WIB (UTC+7); saving never starts a past run; after downtime only the latest missed run starts; a run is skipped (not made up) while the spending limit is reached; "(notifikasi Telegram)" dropped from the gate reminder until #21.
 - #22: Character usage count matches Lines by Character name (switch to ids if #23 links them); real fal.ai/ElevenLabs calls unverified.

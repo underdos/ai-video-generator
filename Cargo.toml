@@ -18,6 +18,7 @@ providers = { path = "crates/providers" }
 queue = { path = "crates/queue" }
 scheduler = { path = "crates/scheduler" }
 studio = { path = "crates/studio" }
+telegram = { path = "crates/telegram" }
 web = { path = "crates/web", default-features = false }
 
 # Third party

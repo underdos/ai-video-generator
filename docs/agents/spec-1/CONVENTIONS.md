@@ -618,6 +618,35 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   panel `O3b0p` only when a Character speaks (screen id `TrwIz`). `Chip` gained `accent`; `LineRow` gained
   `speaker_icon`/`accent`. Icon `User`.
 
+## Telegram notifications and gate actions (from #21)
+
+- Migration `0023_telegram.sql` (0022 is #23): `telegram_settings` singleton (bot id/username, linked `chat_id`, per-event
+  toggles, `web_url`, pending feedback, last Autopilot summary) and `telegram_notifications` (outbox: kind, production, detail,
+  `dedupe_key`, `due_at`, state pending/sent/skipped/failed).
+- `providers::keys::Provider::Telegram` is NOT in `Provider::ALL` (= the API Keys tab; ledger totals use it too); `from_slug`
+  still knows it. Key check = `GET {telegram}/bot<token>/getMe`; `ProviderEndpoints.telegram`. Exhaustive `match provider` in
+  web needed a Telegram arm. `web::api_keys::KeyProvider::Telegram` mirrors it; `ApiKeyRow` gained `title` (override).
+- `providers::telegram`: `TelegramApi` (`bot_info`, `updates` long poll, `send(chat, &Message{title, lines, buttons})`,
+  `answer_button`, `remove_buttons`), real `HttpTelegram` (token from the KeyStore, plain text + bold title entity), `StandInTelegram`
+  (`push(UpdateEvent)`, `sent()`, `answers()`, `removed_buttons()`, `fail_next_sends`), `UnavailableTelegram` (Studio's default).
+- Studio (`studio/src/telegram.rs`): `with_telegram(Arc<dyn TelegramApi>)`, `telegram()`, `telegram_settings()`,
+  `set_telegram_notifications(NotificationToggles)`, `set_telegram_web_url`, `link_telegram_chat(&Chat) -> ChatLink`,
+  `unlink_telegram_chat`, `telegram_chat()`, `send_telegram_test`, `ask/take_telegram_feedback`, `deliver_notifications()`.
+  Saving the Telegram key (`save_api_key`) asks `getMe` and unlinks the chat if the bot changed.
+  **Events**: call `telegram::notify(&mut tx, production, NotificationEvent::X, now)` in the transaction that makes the event
+  (pipeline runner: gate wait, done, failed; `gates::review`: Autopilot pass). It writes a row only while a chat is linked and the
+  toggle is on. Messages are built at delivery time (stale gate messages are skipped). A new pause kind (#27 budget pause)
+  goes through `StepOutcome::Wait` and is notified as a gate wait; give it its own message in `notification_message` if needed.
+  Spending 80%/100% is noticed by the deliverer (dedupe per month + limit). Autopilot passes go out as one summary after 20:00 WIB.
+  Button data = `TelegramAction::{data, parse}`. Message links use `web_url` (recorded from the browser's Host/X-Forwarded-*
+  headers whenever the Telegram tab loads) and mirror the web routes in `telegram.rs::paths`.
+- `crates/telegram`: `Bot::new(studio)`, `bot.poll(&mut offset, wait)`, `bot.handle(&update)`; `telegram::run(studio, shutdown)`
+  (serve role) = long poll while a token is saved + `deliver_notifications` every 3 s. Tests: `crates/telegram/tests/bot.rs`.
+- Web: `web::telegram` (`load_telegram` (also records `web_url`), `save_telegram_notifications` Json `{form}`, `send_telegram_test`,
+  `unlink_telegram_chat`), route `/pengaturan/telegram` (`TELEGRAM_SETTINGS_PATH`), page `pages::SettingsTelegram` (toggles save
+  on change; polls every 3 s while waiting for `/start`). Icon `Send`. The Jadwal gate reminder says "(notifikasi Telegram)" when
+  a chat is linked.
+
 ## Character References in the Storyboard (from #24)
 
 - Migration `0024_character_references.sql` (0023 left for #21): `production_characters.reference_asset/version/

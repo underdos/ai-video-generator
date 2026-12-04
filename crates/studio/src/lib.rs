@@ -29,6 +29,7 @@ mod secrets;
 mod spending;
 mod story_gate;
 mod storyboard_gate;
+mod telegram;
 mod voicing;
 mod worker;
 
@@ -106,6 +107,10 @@ pub use story_gate::{
 pub use storyboard_gate::{
     DowngradeNotice, SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind,
 };
+pub use telegram::{
+    AUTOPILOT_SUMMARY_HOUR, ChatLink, FeedbackRequest, LinkedChat, NOTIFICATION_ATTEMPTS,
+    NotificationToggles, TelegramAction, TelegramSettings, TelegramTestError,
+};
 pub use time::Weekday;
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 pub use worker::JOB_LEASE;
@@ -147,6 +152,8 @@ pub struct Studio {
     /// How often, and how far apart, a step that failed in a way worth
     /// retrying is tried again.
     retry_policy: RetryPolicy,
+    /// Sends notifications to the Operator's Telegram chat.
+    telegram: Arc<dyn providers::telegram::TelegramApi>,
 }
 
 impl Studio {
@@ -170,6 +177,7 @@ impl Studio {
             )),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             retry_policy: RetryPolicy::default(),
+            telegram: Arc::new(providers::telegram::UnavailableTelegram),
         }
     }
 

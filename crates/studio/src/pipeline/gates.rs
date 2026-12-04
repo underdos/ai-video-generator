@@ -73,6 +73,11 @@ pub(super) async fn review(
             }
         },
     };
+    if passed {
+        let mut conn = ctx.pool().acquire().await?;
+        let event = crate::telegram::NotificationEvent::AutopilotPassed(gate);
+        crate::telegram::notify(&mut conn, ctx.production.id, event, ctx.now()).await?;
+    }
     Ok(if passed {
         StepOutcome::Advance { detail }
     } else {

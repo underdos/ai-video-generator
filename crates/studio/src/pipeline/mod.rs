@@ -33,6 +33,7 @@ use queue::{Job, NewJob, Queue};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 use time::OffsetDateTime;
 
+use crate::telegram::{NotificationEvent, notify};
 use crate::{
     AssetKind, Error, Format, Niche, ProductionId, ProductionStatus, StepState, Studio, Usd,
 };
@@ -486,6 +487,7 @@ impl Studio {
                         .execute(&mut *tx)
                         .await?;
                         log_event(&mut tx, production, step, "Final Video siap", now).await?;
+                        notify(&mut tx, production, NotificationEvent::FinalVideo, now).await?;
                         // Its place goes to the next in line.
                         admit(&mut tx, now).await?;
                     }
@@ -510,6 +512,13 @@ impl Studio {
                 .await?;
                 let message = format!("Menunggu review di {}", gate.label());
                 log_event(&mut tx, production, step, &message, now).await?;
+                notify(
+                    &mut tx,
+                    production,
+                    NotificationEvent::GateWaiting(gate),
+                    now,
+                )
+                .await?;
                 // A Production waiting for the Operator does not hold a place.
                 admit(&mut tx, now).await?;
             }
@@ -572,6 +581,7 @@ impl Studio {
         .execute(&mut *tx)
         .await?;
         log_event(&mut tx, production, step, &format!("Gagal: {message}"), now).await?;
+        notify(&mut tx, production, NotificationEvent::Failed, now).await?;
         admit(&mut tx, now).await?;
         if Queue::fail(&mut tx, job, &message, now).await? {
             tx.commit().await?;

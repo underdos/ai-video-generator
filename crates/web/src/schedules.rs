@@ -86,7 +86,10 @@ pub async fn load_schedule(id: i64) -> Result<Option<ScheduleEditorData>, Server
         niche_name: niche.settings.name,
         form: convert::to_form(&schedule.schedule),
         upcoming: convert::upcoming(&schedule.upcoming),
-        gates: convert::gate_reminder(&niche.review_gates),
+        gates: convert::gate_reminder(
+            &niche.review_gates,
+            studio.telegram_chat().await.map_err(internal)?.is_some(),
+        ),
     }))
 }
 
@@ -216,8 +219,9 @@ mod convert {
     }
 
     /// How far a scheduled Production gets before it waits for the
-    /// Operator: up to the first Manual gate.
-    pub fn gate_reminder(gates: &ReviewGateSettings) -> GateReminder {
+    /// Operator: up to the first Manual gate (and the Operator hears of it
+    /// on Telegram when a chat is linked).
+    pub fn gate_reminder(gates: &ReviewGateSettings, telegram: bool) -> GateReminder {
         let auto = |mode: GateMode| mode == GateMode::Autopilot;
         let (title, description) =
             match (auto(gates.idea), auto(gates.story), auto(gates.storyboard)) {
@@ -238,9 +242,15 @@ mod convert {
                     "Produksi terjadwal akan riset tren, lalu menunggu Anda memilih Idea.",
                 ),
             };
+        let description = match description.strip_suffix(", lalu menunggu Anda.") {
+            Some(start) if telegram => {
+                format!("{start}, lalu menunggu Anda (notifikasi Telegram).")
+            }
+            _ => description.to_owned(),
+        };
         GateReminder {
             title: title.to_owned(),
-            description: description.to_owned(),
+            description,
         }
     }
 }
