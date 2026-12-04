@@ -5,6 +5,7 @@
 pub mod api_keys;
 pub mod components;
 pub mod final_video;
+pub mod idea_backlog;
 pub mod idea_gate;
 pub mod live;
 pub mod niche_style;
@@ -26,8 +27,8 @@ use leptos_router::path;
 use components::{Sidebar, SpendingMeter};
 use live::on_production_change;
 use pages::{
-    EditNiche, EditNicheReviewGates, EditNicheStyle, FinalVideo, IdeaGate, Login, NewNiche,
-    NewProduction, NicheList, NotFound, ProductionDetail, Productions, SettingsApiKeys,
+    EditNiche, EditNicheReviewGates, EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login,
+    NewNiche, NewProduction, NicheList, NotFound, ProductionDetail, Productions, SettingsApiKeys,
     SetupApiKeys, SetupPassword, Spending, StoryGate, StoryboardGate,
 };
 use spending::load_spending_meter;
@@ -87,6 +88,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("niche/:id/review-gate") view=EditNicheReviewGates />
                     <Route path=path!("pengaturan") view=SettingsApiKeys />
                     <Route path=path!("pengeluaran") view=Spending />
+                    <Route path=path!("cadangan-ide") view=IdeaBacklog />
                 </ParentRoute>
             </Routes>
         </Router>

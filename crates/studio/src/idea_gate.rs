@@ -367,6 +367,7 @@ impl Studio {
             .bind(idea.0)
             .execute(&mut *tx)
             .await?;
+        crate::idea_backlog::shelve_unchosen(&mut tx, id, now).await?;
         pipeline::pass_gate(
             &mut tx,
             id,

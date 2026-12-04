@@ -1,7 +1,7 @@
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_meta::Title;
-use leptos_router::hooks::use_navigate;
+use leptos_router::hooks::{use_navigate, use_query_map};
 
 use super::Productions;
 use crate::components::{
@@ -101,7 +101,15 @@ fn CancelLink() -> impl IntoView {
 
 #[component]
 fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
-    let first = choices[0].clone();
+    // `?riset=1&niche=<id>` (from *Riset Sekarang*) preselects trend research
+    // and a Niche.
+    let query = use_query_map();
+    let asked = query.with_untracked(|query| query.get("niche"));
+    let first = choices
+        .iter()
+        .find(|niche| asked.as_deref() == Some(niche.id.to_string().as_str()))
+        .unwrap_or(&choices[0])
+        .clone();
     let options: Vec<(String, String)> = choices
         .iter()
         .map(|niche| (niche.id.to_string(), niche.name.clone()))
@@ -110,7 +118,7 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
 
     let niche_id = RwSignal::new(first.id.to_string());
     // Where the Idea comes from: the Operator, or trend research.
-    let research = RwSignal::new(false);
+    let research = RwSignal::new(query.with_untracked(|query| query.get("riset").is_some()));
     let idea = RwSignal::new(String::new());
     let editing = RwSignal::new(false);
     let aspect_ratio = RwSignal::new(first.aspect_ratio);

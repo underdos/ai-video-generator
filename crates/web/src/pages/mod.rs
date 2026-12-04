@@ -2,6 +2,7 @@
 
 mod api_key_list;
 mod final_video;
+mod idea_backlog;
 mod idea_gate;
 mod login;
 mod new_production;
@@ -20,6 +21,7 @@ mod story_gate;
 mod storyboard_gate;
 
 pub use final_video::FinalVideo;
+pub use idea_backlog::IdeaBacklog;
 pub use idea_gate::IdeaGate;
 pub use login::Login;
 pub use new_production::NewProduction;

@@ -10,6 +10,7 @@ mod assets;
 mod clock;
 mod dashboard;
 mod final_video;
+mod idea_backlog;
 mod idea_gate;
 mod music_library;
 mod narrator_voices;
@@ -40,6 +41,7 @@ pub use final_video::{
     CostBreakdown, DEFAULT_WORKING_FILES_RETENTION, DeliveredFile, FinalVideo, PublishKit,
     StepCost, ThumbnailError, ThumbnailOption,
 };
+pub use idea_backlog::{BacklogError, BacklogIdea, EXPIRED_BACKLOG_SHOWN_FOR};
 pub use idea_gate::{
     IdeaEdit, IdeaGate, IdeaGateError, IdeaGateState, IdeaId, ResearchStage, ResearchStageKind,
     ResearchedIdea, StageState,

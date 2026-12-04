@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use ledger::Ledger;
-use sqlx::Row;
+use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
 use crate::niches::{MAX_DURATION_SECONDS, MIN_DURATION_SECONDS};
@@ -205,6 +205,73 @@ pub struct Activity {
     pub message: String,
 }
 
+/// A Production about to be inserted by [`insert_production`].
+pub(crate) struct NewProduction {
+    pub niche: NicheId,
+    /// The `ideas` row it makes; `None` researches one first.
+    pub idea: Option<i64>,
+    pub format: Format,
+    pub video_budget: Usd,
+    pub dry_run: bool,
+}
+
+/// Inserts `new` with its steps and logs `message`, in the caller's
+/// transaction. It runs now if a place is free, else waits in line.
+pub(crate) async fn insert_production(
+    tx: &mut PgConnection,
+    new: NewProduction,
+    message: &str,
+    now: OffsetDateTime,
+) -> Result<ProductionId, Error> {
+    let first = Step::ALL[0];
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
+         duration_seconds, video_budget_cents, status, step, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8) RETURNING id",
+    )
+    .bind(new.niche.get())
+    .bind(new.idea)
+    .bind(new.dry_run)
+    .bind(new.format.aspect_ratio.to_string())
+    .bind(i32::try_from(new.format.duration_seconds).unwrap_or(i32::MAX))
+    .bind(new.video_budget.cents())
+    .bind(first.slug())
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await?;
+    for step in Step::ALL {
+        sqlx::query(
+            "INSERT INTO production_steps (production_id, step, state) \
+             VALUES ($1, $2, 'pending')",
+        )
+        .bind(id)
+        .bind(step.slug())
+        .execute(&mut *tx)
+        .await?;
+    }
+    if new.idea.is_none() {
+        pipeline::begin_research(&mut *tx, ProductionId(id), None, now).await?;
+        sqlx::query(
+            "UPDATE production_steps SET detail = 'Riset tren · antre' \
+             WHERE production_id = $1 AND step = $2",
+        )
+        .bind(id)
+        .bind(first.slug())
+        .execute(&mut *tx)
+        .await?;
+    }
+    pipeline::log_event(&mut *tx, ProductionId(id), first, message, now).await?;
+    // It runs now if a place is free, else waits in line.
+    pipeline::admit(&mut *tx, now).await?;
+    tracing::info!(
+        production = id,
+        dry_run = new.dry_run,
+        research = new.idea.is_none(),
+        "Production started"
+    );
+    Ok(ProductionId(id))
+}
+
 /// The Format stored on a Production row.
 pub(crate) fn parse_format(aspect_ratio: &str, duration_seconds: i32) -> Result<Format, Error> {
     Ok(Format {
@@ -306,60 +373,22 @@ impl Studio {
             ),
             None => None,
         };
-        let first = Step::ALL[0];
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
-             duration_seconds, video_budget_cents, status, step, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8) RETURNING id",
-        )
-        .bind(niche.id.get())
-        .bind(idea_id)
-        .bind(dry_run)
-        .bind(format.aspect_ratio.to_string())
-        .bind(i32::try_from(format.duration_seconds).unwrap_or(i32::MAX))
-        .bind(video_budget.cents())
-        .bind(first.slug())
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
-        for step in Step::ALL {
-            sqlx::query(
-                "INSERT INTO production_steps (production_id, step, state) \
-                 VALUES ($1, $2, 'pending')",
-            )
-            .bind(id)
-            .bind(step.slug())
-            .execute(&mut *tx)
-            .await?;
-        }
-        if idea.is_none() {
-            pipeline::begin_research(&mut tx, ProductionId(id), None, now).await?;
-            sqlx::query(
-                "UPDATE production_steps SET detail = 'Riset tren · antre' \
-                 WHERE production_id = $1 AND step = $2",
-            )
-            .bind(id)
-            .bind(first.slug())
-            .execute(&mut *tx)
-            .await?;
-        }
         let message = match (idea.is_none(), dry_run) {
             (false, false) => "Produksi dimulai",
             (false, true) => "Produksi dimulai · Dry Run",
             (true, false) => "Produksi dimulai · riset tren",
             (true, true) => "Produksi dimulai · riset tren · Dry Run",
         };
-        pipeline::log_event(&mut tx, ProductionId(id), first, message, now).await?;
-        // It runs now if a place is free, else waits in line.
-        pipeline::admit(&mut tx, now).await?;
-        tx.commit().await?;
-        tracing::info!(
-            production = id,
+        let new = NewProduction {
+            niche: niche.id,
+            idea: idea_id,
+            format,
+            video_budget,
             dry_run,
-            research = idea.is_none(),
-            "Production started"
-        );
-        Ok(ProductionId(id))
+        };
+        let id = insert_production(&mut tx, new, message, now).await?;
+        tx.commit().await?;
+        Ok(id)
     }
 
     /// The Production `id`, if it exists.

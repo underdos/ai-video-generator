@@ -502,3 +502,20 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Web: `web::review_gates` (`load_review_gates`, `save_review_gates` Json `{id, form}`), route `/niche/:id/review-gate`
   (`NicheTab::ReviewGate`). `Input` gained `disabled`. Icons: LayoutGrid, ScrollText, ShieldAlert. Utility
   `bg-gradient-gate-autopilot`. SSR doesn't render `bind:value`, so smoke tests check the serialized resource.
+
+## Idea Backlog (from #18)
+
+- Migration `0019_idea_backlog.sql`: `ideas.backlog_from/backlog_until`, idea states `started` (produced from the backlog)
+  and `discarded`. A backlog entry = `state='proposed' AND backlog_until IS NOT NULL`. (0018 left for #26.)
+- Passing the Idea Gate (Operator `choose_idea` or Autopilot `choose_top_idea`) calls
+  `idea_backlog::shelve_unchosen(tx, production, now)`: the latest run's proposed Ideas get `backlog_until = now +
+  niche.idea_backlog_days`. Expiry is that stored time vs. Studio's clock; no job runs. Expired entries stay listed
+  (greyed) for `EXPIRED_BACKLOG_SHOWN_FOR` (7 days).
+- Studio: `idea_backlog(Option<NicheId>) -> Vec<BacklogIdea{id, niche, niche_name, title, angle, source_label, score,
+  shelved_at, expires_at, lifetime, remaining, expired}>` (most time left first), `start_from_backlog(IdeaId, dry_run)`
+  (Niche's Format/budget; Production's `idea_id` = the backlog Idea, so it skips research and the Idea Gate; idea step
+  detail "Cadangan Ide"), `discard_backlog_idea(IdeaId)` → `BacklogError::{NotInBacklog, Expired, Studio}`.
+  #21 Telegram can reuse these. Productions are inserted via `productions::insert_production(tx, NewProduction, msg, now)`.
+- Web: `web::idea_backlog` (`load_idea_backlog(niche)`, `produce_backlog_idea(id)`, `discard_backlog_idea(id)` →
+  `BacklogOutcome`), route `/cadangan-ide` (`IDEA_BACKLOG_PATH`), page `pages::IdeaBacklog`. *Produksi Baru* reads
+  `?riset=1&niche=<id>` (used by *Riset Sekarang*).

@@ -34,10 +34,23 @@ pub(crate) const STAGE_DONE: &str = "done";
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     if ctx.production.has_idea {
+        // An Idea researched for another Production came from the backlog.
+        let from_backlog: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM productions p JOIN ideas i ON i.id = p.idea_id \
+             WHERE p.id = $1 AND i.production_id <> p.id)",
+        )
+        .bind(ctx.production.id.get())
+        .fetch_one(ctx.pool())
+        .await?;
         ctx.log(format!("Idea dipilih: {}", ctx.production.idea))
             .await?;
         return Ok(StepOutcome::Advance {
-            detail: "Manual".into(),
+            detail: if from_backlog {
+                "Cadangan Ide"
+            } else {
+                "Manual"
+            }
+            .into(),
         });
     }
     let row = sqlx::query(
@@ -122,6 +135,7 @@ pub(super) async fn choose_top_idea(
         .bind(idea)
         .execute(&mut *tx)
         .await?;
+    crate::idea_backlog::shelve_unchosen(&mut tx, production, ctx.now()).await?;
     let message = format!("{gate_label} lolos otomatis (Autopilot) · Idea dipilih: {title}");
     super::log_event(&mut tx, production, ctx.step, &message, ctx.now()).await?;
     tx.commit().await?;
