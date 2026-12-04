@@ -15,3 +15,5 @@ Steps:
 6. Do not push, and do not comment on or close issues.
 
 Report back in under 12 lines: branch name, final commit SHA, acceptance criteria met/unmet, and anything you could not verify.
+
+Waiting: never end your turn while a background command is still running, because nothing wakes you afterwards. Wait with blocking foreground commands (timeout 600000), e.g. a bash loop that sleeps 30 s while `kill -0 <pid>` succeeds and gives up after ~9 minutes, repeated until the command finishes.
