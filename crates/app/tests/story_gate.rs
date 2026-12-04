@@ -11,7 +11,7 @@ use providers::Providers;
 use providers::stand_in::StandInWriter;
 use serde_json::json;
 use studio::{
-    CharacterSettings, CharacterVoice, NicheSettings, ProductionId, ProductionStatus,
+    AssetStore, CharacterSettings, CharacterVoice, NicheSettings, ProductionId, ProductionStatus,
     StartProduction, Step, Studio,
 };
 
@@ -81,8 +81,11 @@ async fn a_dialogue_story_shows_its_cast_with_voices() {
         Some("Mbah Sarmi".into()),
         Some("Penumpang".into()),
     ]);
-    let studio =
-        Studio::new(db::connect(&test_db.url).await.expect("connect")).with_providers(Providers {
+    // Files (the Recurring Character's reference) go to a fresh temp dir.
+    let data_dir = app::Config::for_tests(&test_db.url).data_dir;
+    let studio = Studio::new(db::connect(&test_db.url).await.expect("connect"))
+        .with_assets(AssetStore::new(data_dir.clone()))
+        .with_providers(Providers {
             writer: Arc::new(writer),
             ..Providers::stand_ins()
         });
@@ -133,6 +136,7 @@ async fn a_dialogue_story_shows_its_cast_with_voices() {
     assert!(html.contains("Ratna"));
     assert!(html.contains("3 suara"), "Narrator, Mbah Sarmi, Penumpang");
     app.shutdown().await;
+    let _ = std::fs::remove_dir_all(data_dir);
 }
 
 #[tokio::test]
