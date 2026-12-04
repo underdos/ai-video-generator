@@ -108,6 +108,11 @@ pub enum NicheFieldError {
     NoveltyThreshold,
     /// Idea Backlog expiry out of range (set on the *Review Gate* tab).
     IdeaBacklogDays,
+    /// Music ducking level out of range (set on the *Musik & SFX* tab).
+    Ducking,
+    /// Music from the library only without a music library (set on the
+    /// *Musik & SFX* tab).
+    MusicLibrary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,6 +302,8 @@ pub(crate) mod convert {
             NicheProblem::VideoBudgetNotPositive => NicheFieldError::VideoBudget,
             NicheProblem::NoveltyThresholdOutOfRange => NicheFieldError::NoveltyThreshold,
             NicheProblem::IdeaBacklogDaysOutOfRange { .. } => NicheFieldError::IdeaBacklogDays,
+            NicheProblem::DuckingOutOfRange { .. } => NicheFieldError::Ducking,
+            NicheProblem::MusicLibraryMissing => NicheFieldError::MusicLibrary,
         }
     }
 }

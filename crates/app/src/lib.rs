@@ -21,6 +21,7 @@ use providers::Providers;
 use providers::claude::{ClaudeWebSearch, ClaudeWriter};
 use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
+use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
 use providers::speech::ElevenLabsSpeech;
 use providers::telegram::HttpTelegram;
@@ -104,6 +105,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints,
             studio.key_store(),
         )),
+        music: Arc::new(ElevenLabsMusic::new(
+            &config.provider_endpoints.elevenlabs,
+            studio.key_store(),
+        )),
         trends: vec![
             Arc::new(ClaudeWebSearch::new(
                 &config.provider_endpoints,
@@ -114,7 +119,6 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
                 studio.key_store(),
             )),
         ],
-        ..Providers::unavailable()
     };
     let telegram = Arc::new(HttpTelegram::new(
         &config.provider_endpoints,

@@ -10,8 +10,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use compositor::{
-    CaptionLine, CaptionStyle, CaptionWord, Captions, Compositor, Motion, PlacedAudio, SceneVisual,
-    Timeline, Visual,
+    CaptionLine, CaptionStyle, CaptionWord, Captions, Compositor, Ducking, Motion, PlacedAudio,
+    SceneVisual, Timeline, Visual,
 };
 
 struct TempDir(PathBuf);
@@ -179,6 +179,7 @@ fn timeline(width: u32, height: u32, scenes: Vec<SceneVisual>) -> Timeline {
         scenes,
         voices: Vec::new(),
         music: None,
+        ducking: Ducking::default(),
         captions: None,
     }
 }
@@ -279,6 +280,38 @@ async fn background_music_is_ducked_whenever_a_line_is_spoken() {
         "music does not come back after the Line: {during:.1} dB during, {after:.1} dB after"
     );
     assert!(before > -60.0, "music is audible ({before:.1} dB)");
+}
+
+#[tokio::test]
+async fn background_music_sits_at_the_chosen_ducking_level_under_a_line() {
+    let dir = TempDir::new();
+    let still = black_still(&dir);
+    let music = tone(&dir, "music.wav", 220, 2.5);
+    // Far from the music's pitch, so none of the voice is measured as music.
+    let voice = tone(&dir, "voice.wav", 4000, 2.0);
+    for decibels in [6, 24] {
+        let output = dir.join(&format!("ducked-{decibels}.mp4"));
+        let mut timeline = timeline(160, 284, vec![still_scene(&still, Motion::ZoomIn, 5.0)]);
+        timeline.voices = vec![PlacedAudio {
+            path: voice.clone(),
+            start: Duration::from_secs(2),
+        }];
+        timeline.music = Some(music.clone());
+        timeline.ducking = Ducking::decibels_down(decibels);
+
+        Compositor::default()
+            .render(&timeline, &output)
+            .await
+            .expect("renders");
+
+        let before = band_level(&output, 0.5, 220);
+        let during = band_level(&output, 2.6, 220);
+        let lowered = before - during;
+        assert!(
+            (lowered - f64::from(decibels)).abs() <= 2.5,
+            "music is {lowered:.1} dB lower under the Line, not {decibels} dB"
+        );
+    }
 }
 
 #[tokio::test]

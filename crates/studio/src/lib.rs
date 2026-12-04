@@ -15,6 +15,7 @@ mod idea_backlog;
 mod idea_gate;
 mod music_library;
 mod narrator_voices;
+mod niche_music;
 mod niche_style;
 mod niches;
 mod operator_access;
@@ -54,6 +55,10 @@ pub use idea_gate::{
 pub use ledger::{Charge, Entry as SpendingEntry};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
 pub use narrator_voices::NarratorVoicesError;
+pub use niche_music::{
+    Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
+    generated_music_cost,
+};
 pub use niche_style::{
     CaptionStyle, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
     SaveNicheStyleError, VIDEO_MODELS, VideoModel, VisualStyle,

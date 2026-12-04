@@ -4,6 +4,7 @@
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 
+use crate::niche_music::{MUSIC_COLUMNS, MusicSettings, music_from_row};
 use crate::niche_style::{STYLE_COLUMNS, style_from_row};
 use crate::review_gates::{REVIEW_GATE_COLUMNS, review_gates_from_row};
 use crate::{Error, NicheStyle, ReviewGateSettings, Studio};
@@ -246,6 +247,8 @@ pub struct Niche {
     /// The *Review Gate* tab: Autopilot per gate, Idea Backlog expiry, and
     /// the Novelty threshold.
     pub review_gates: ReviewGateSettings,
+    /// The *Musik & SFX* tab's Background Music settings.
+    pub music: MusicSettings,
 }
 
 /// The Novelty threshold of a new Niche.
@@ -281,6 +284,13 @@ pub enum NicheProblem {
         min_days: u16,
         max_days: u16,
     },
+    /// A music ducking level outside `min_db..=max_db`.
+    DuckingOutOfRange {
+        min_db: u8,
+        max_db: u8,
+    },
+    /// Music from the library only, but the Niche has no music library.
+    MusicLibraryMissing,
 }
 
 /// Why a Niche was not saved.
@@ -356,7 +366,7 @@ const NICHE_COLUMNS: &str = "id, name, content_direction, language, aspect_ratio
      duration_seconds, avoid_list, video_budget_cents";
 
 fn niche_columns() -> String {
-    format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}, {REVIEW_GATE_COLUMNS}")
+    format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}, {REVIEW_GATE_COLUMNS}, {MUSIC_COLUMNS}")
 }
 
 impl Studio {
@@ -559,6 +569,7 @@ fn niche_from_row(row: &PgRow, story_template: Vec<StoryBeat>) -> Result<Niche, 
         },
         style: style_from_row(row)?,
         review_gates: review_gates_from_row(row)?,
+        music: music_from_row(row)?,
     })
 }
 

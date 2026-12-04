@@ -916,9 +916,11 @@ impl VideoGenerator for StandInVideo {
 }
 
 /// Stands in for Background Music: a soft two-tone drone as long as asked.
+/// It keeps every request it was sent.
 #[derive(Debug, Clone, Default)]
 pub struct StandInMusic {
     script: Script,
+    requests: Arc<Mutex<Vec<MusicRequest>>>,
 }
 
 impl StandInMusic {
@@ -929,6 +931,14 @@ impl StandInMusic {
     pub fn script(&self) -> &Script {
         &self.script
     }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<MusicRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
 }
 
 impl MusicSource for StandInMusic {
@@ -936,6 +946,10 @@ impl MusicSource for StandInMusic {
         &'a self,
         request: &'a MusicRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
         let result = self.script.bill(Provider::ElevenLabs, || {
             let samples =
                 (u64::from(SAMPLE_RATE) * u64::from(request.duration_ms.max(1000)) / 1000) as usize;
