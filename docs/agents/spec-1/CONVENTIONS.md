@@ -550,3 +550,28 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Web: `web::idea_backlog` (`load_idea_backlog(niche)`, `produce_backlog_idea(id)`, `discard_backlog_idea(id)` →
   `BacklogOutcome`), route `/cadangan-ide` (`IDEA_BACKLOG_PATH`), page `pages::IdeaBacklog`. *Produksi Baru* reads
   `?riset=1&niche=<id>` (used by *Riset Sekarang*).
+
+## Recurring Characters (from #22)
+
+- Migration `0020_recurring_characters.sql`: `recurring_characters` (niche_id CASCADE, name unique per Niche
+  case-insensitively, look, role, `voice_id/voice_name`, `reference_asset/source/version/generating/error`).
+- Studio (`studio/src/recurring_characters.rs`): `recurring_characters(niche)`, `recurring_character(id)`,
+  `create_recurring_character(niche, CharacterSettings{name, look, role, voice: Option<CharacterVoice>})`,
+  `edit_recurring_character`, `delete_recurring_character`, `regenerate_character_reference`,
+  `upload_character_reference(id, bytes)` (PNG/JPEG/WebP by magic bytes, ≤ `MAX_REFERENCE_UPLOAD_BYTES`),
+  `character_reference_file(id) -> Option<PathBuf>` → `CharacterError::{NicheNotFound, NotFound, Invalid(Vec<CharacterProblem>),
+  Generating, UnsupportedImage, TooLarge, Studio}`. Name, look, and a voice are required; voices are distinct among a
+  Niche's Recurring Characters (`VoiceTaken{by}`). Create enqueues job `character.reference` (spending; dispatched in
+  `worker.rs`) with `providers.images` (real set, no Dry Run): portrait 768×1024 from the look in the Niche's style/model,
+  charged to the ledger with `production_id NULL`, step `characters`. Fatal failure → `reference.error`.
+- Niche files: `AssetStore::niche_path(niche, key)` / `write_niche` → `<data>/niches/<id>/characters/<cid>/reference-<v>.<ext>`
+  (kept forever, not Working Files). **#24**: use `character_reference_file(id)` as the locked reference image input.
+- Usage (`RecurringCharacter.usage{videos, of_videos}`) = Productions of the Niche with a Line whose `character` equals the
+  name (case-insensitive) / all its Productions. **#23**: if Lines get linked to Recurring Characters by id, switch the
+  `COLUMNS` subquery to that.
+- Web: `web::recurring_characters` (`load_characters`, `save_character` Json `{niche, character: Option, form}`,
+  `delete_character`, `regenerate_reference`), route `/niche/:id/characters` (`NicheTab::Characters`), page
+  `pages::EditNicheCharacters` (no wrapping `<form>`; the upload is a native multipart form). App route
+  `CHARACTER_REFERENCE_ROUTE` = `/media/characters/{id}/reference`: GET serves, POST (field `file`) uploads and 303s back
+  with `?character=<id>&upload=<UploadOutcome code>`. axum `multipart` feature enabled in `app`. Component
+  `CharacterCard` (g4HP7C). Icons `Upload`, `UserPlus`.

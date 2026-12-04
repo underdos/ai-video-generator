@@ -1,10 +1,10 @@
-//! The `serve` role's HTTP surface: health endpoint, Production files, live
-//! Production updates, and the Leptos UI, all behind the access guard.
+//! The `serve` role's HTTP surface: health endpoint, Production files,
+//! Character References (served and uploaded), live Production updates, and the Leptos UI, all behind the access guard.
 
 use axum::body::Body;
-use axum::extract::{FromRef, Path, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRef, Multipart, Path, Request, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Json, Router, middleware};
 use db::PgPool;
@@ -12,9 +12,10 @@ use leptos::config::LeptosOptions;
 use leptos::prelude::provide_context;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 use serde_json::{Value, json};
-use studio::Studio;
+use studio::{CharacterError, MAX_REFERENCE_UPLOAD_BYTES, Studio};
 use tower_http::services::ServeFile;
 use tower_http::trace::TraceLayer;
+use web::recurring_characters::{CHARACTER_REFERENCE_ROUTE, UPLOAD_FIELD, UploadOutcome};
 
 use crate::access;
 use crate::live::{self, Live};
@@ -59,6 +60,15 @@ pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -
     Router::new()
         .route("/health", get(health))
         .route(web::productions::MEDIA_ROUTE, get(production_file))
+        .route(
+            CHARACTER_REFERENCE_ROUTE,
+            get(character_reference)
+                .post(upload_character_reference)
+                // Room for the image and the multipart framing around it.
+                .layer(DefaultBodyLimit::max(
+                    MAX_REFERENCE_UPLOAD_BYTES + 64 * 1024,
+                )),
+        )
         .route(web::live::LIVE_PATH, get(live::events))
         .leptos_routes_with_context(&state, routes, provide_studio, move || {
             web::shell(leptos.clone())
@@ -116,6 +126,91 @@ async fn production_file(
         Err(error) => {
             tracing::error!(%error, "could not look up a Production file");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `GET /media/characters/{id}/reference`: the Recurring Character's
+/// current Character Reference. 404 when it has none.
+async fn character_reference(
+    State(studio): State<Studio>,
+    Path(id): Path<i64>,
+    request: Request,
+) -> Response {
+    match studio.character_reference_file(id.into()).await {
+        Ok(Some(path)) => match ServeFile::new(path).try_call(request).await {
+            Ok(response) => response.map(Body::new),
+            Err(error) => {
+                tracing::error!(%error, "could not read a Character Reference");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        },
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look up a Character Reference");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `POST /media/characters/{id}/reference` (multipart, field `file`): an
+/// uploaded Character Reference. Redirects back to the Niche's
+/// *Characters* tab, saying how the upload went.
+async fn upload_character_reference(
+    State(studio): State<Studio>,
+    Path(id): Path<i64>,
+    mut form: Multipart,
+) -> Response {
+    let niche = match studio.recurring_character(id.into()).await {
+        Ok(Some(character)) => character.niche.get(),
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look up a Recurring Character");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let outcome = match uploaded_file(&mut form).await {
+        Ok(Some(bytes)) => match studio.upload_character_reference(id.into(), &bytes).await {
+            Ok(()) => UploadOutcome::Uploaded,
+            Err(CharacterError::UnsupportedImage) => UploadOutcome::Unsupported,
+            Err(CharacterError::TooLarge) => UploadOutcome::TooLarge,
+            Err(CharacterError::Generating) => UploadOutcome::Generating,
+            Err(error) => {
+                tracing::error!(%error, "could not store a Character Reference");
+                UploadOutcome::Failed
+            }
+        },
+        Ok(None) => UploadOutcome::Unsupported,
+        Err(outcome) => outcome,
+    };
+    Redirect::to(&outcome.redirect(niche, id)).into_response()
+}
+
+/// The bytes of the form's `file` field, if it has one.
+async fn uploaded_file(form: &mut Multipart) -> Result<Option<Vec<u8>>, UploadOutcome> {
+    loop {
+        match form.next_field().await {
+            Ok(Some(field)) if field.name() == Some(UPLOAD_FIELD) => {
+                return match field.bytes().await {
+                    Ok(bytes) => Ok(Some(bytes.to_vec())),
+                    Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                        Err(UploadOutcome::TooLarge)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not read an uploaded file");
+                        Err(UploadOutcome::Failed)
+                    }
+                };
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => return Ok(None),
+            Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return Err(UploadOutcome::TooLarge);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read an upload form");
+                return Err(UploadOutcome::Failed);
+            }
         }
     }
 }
