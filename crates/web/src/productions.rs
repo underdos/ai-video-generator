@@ -614,6 +614,7 @@ mod convert {
             Capability::Video => "Motion Clip",
             Capability::Music => "Musik",
             Capability::Research => "Riset",
+            Capability::SoundEffects => "Sound Effect",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",

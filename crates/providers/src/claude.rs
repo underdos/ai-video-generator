@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 use crate::keys::{ProviderEndpoints, reason, redact};
 use crate::research::{Evidence, IdeaBrief, IdeaDraft, SignalKind};
 use crate::writer::{
-    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
-    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
+    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
 
@@ -330,6 +330,12 @@ fn story_json(story: &StoryDraft) -> Value {
                 "speaker": line.character.as_deref().unwrap_or_default(),
                 "text": line.text,
             })).collect::<Vec<_>>(),
+            "sound_effects": scene.sound_effects.iter().map(|effect| json!({
+                "description": effect.description,
+                "line": effect.line,
+                "word": effect.word.as_deref().unwrap_or_default(),
+                "seconds": f64::from(effect.duration_ms) / 1000.0,
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }
@@ -352,7 +358,7 @@ fn story_schema(beats: &[String]) -> Value {
                 "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["beat", "title", "visual_description", "lines"],
+                    "required": ["beat", "title", "visual_description", "lines", "sound_effects"],
                     "properties": {
                         "beat": beat,
                         "title": { "type": "string" },
@@ -366,6 +372,20 @@ fn story_schema(beats: &[String]) -> Value {
                                 "properties": {
                                     "speaker": { "type": "string" },
                                     "text": { "type": "string" },
+                                },
+                            },
+                        },
+                        "sound_effects": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["description", "line", "word", "seconds"],
+                                "properties": {
+                                    "description": { "type": "string" },
+                                    "line": { "type": "integer" },
+                                    "word": { "type": "string" },
+                                    "seconds": { "type": "number" },
                                 },
                             },
                         },
@@ -410,7 +430,7 @@ fn story_prompt(brief: &StoryBrief) -> String {
          Content Rules:\n{rules}\n\
          {cast}\
          Give each Scene a title of a few words and a one- or two-word mood for the whole \
-         Story (it picks the music).",
+         Story (it picks the music).\n\n{sound_effects}",
         idea = brief.idea,
         direction = brief.content_direction,
         language = language_name(&brief.language),
@@ -418,6 +438,7 @@ fn story_prompt(brief: &StoryBrief) -> String {
         budget = brief.word_budget,
         rules = content_rules(&brief.avoid),
         cast = cast_prompt(brief),
+        sound_effects = sound_effects_prompt(brief.sound_effects),
     );
     if let Some(revision) = &brief.revision {
         prompt.push_str(&format!(
@@ -430,6 +451,21 @@ fn story_prompt(brief: &StoryBrief) -> String {
         ));
     }
     prompt
+}
+
+/// When and how to mark Sound Effect moments.
+fn sound_effects_prompt(on: bool) -> &'static str {
+    if on {
+        "Sound Effects: where the Story calls for a short non-speech sound (a door creaks, \
+         footsteps in a corridor, a phone buzzes), list it in that Scene's sound_effects: a \
+         few words describing the sound, the Line it plays with (line: 0 for the Scene's \
+         first Line), the word of that Line it lands on (copied exactly; empty for the \
+         Line's start), and its length in seconds (0.5 to 10). Use them sparingly, at most \
+         two per Scene and only where they add to the moment; most Scenes have none. Never \
+         a music cue or speech."
+    } else {
+        "Sound Effects are off for this channel: leave every Scene's sound_effects empty."
+    }
 }
 
 /// Who may speak: the Narrator, the Niche's Recurring Characters, and new
@@ -498,8 +534,8 @@ fn fit_prompt(brief: &FitBrief) -> String {
         "This Story was voiced and runs {voiced:.1} seconds; the video must run \
          {target} seconds. {direction} it from {words} to about {word_target} spoken \
          words in total.\n\n{story}\n\n\
-         Keep every Scene, in the same order, with the same beat, title, and visual \
-         description. Change as few Lines as possible; copy every Line you do not change \
+         Keep every Scene, in the same order, with the same beat, title, visual \
+         description, and sound effects. Change as few Lines as possible; copy every Line you do not change \
          exactly, character for character, because only changed Lines are voiced again. \
          Every Line keeps its speaker; a new Line is spoken by someone already in the Story. \
          Keep the language ({language}), the hook, and the tone.",
@@ -541,6 +577,11 @@ fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
                         })
                     })
                     .collect::<Result<_, ProviderError>>()?,
+                sound_effects: scene
+                    .get("sound_effects")
+                    .and_then(Value::as_array)
+                    .map(|effects| effects.iter().filter_map(sound_effect).collect())
+                    .unwrap_or_default(),
             })
         })
         .collect::<Result<_, ProviderError>>()?;
@@ -548,6 +589,33 @@ fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
         title: text(value, "title").ok_or_else(malformed)?,
         mood: text(value, "mood").unwrap_or_default(),
         scenes,
+    })
+}
+
+/// A Sound Effect the writer marked; one without a description or with
+/// a negative Line is dropped. The length is kept between 0.5 and 10 s.
+fn sound_effect(value: &Value) -> Option<SoundEffectDraft> {
+    let description = value.get("description")?.as_str()?.trim();
+    if description.is_empty() {
+        return None;
+    }
+    let line = u32::try_from(value.get("line")?.as_i64()?).ok()?;
+    let word = value
+        .get("word")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned);
+    let seconds = value
+        .get("seconds")
+        .and_then(Value::as_f64)
+        .unwrap_or(2.0)
+        .clamp(0.5, 10.0);
+    Some(SoundEffectDraft {
+        description: description.to_owned(),
+        line,
+        word,
+        duration_ms: (seconds * 1000.0).round() as u32,
     })
 }
 

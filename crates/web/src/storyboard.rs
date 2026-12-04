@@ -382,7 +382,11 @@ mod convert {
             (
                 BudgetPart::StillsAndMusic,
                 format!("Still {stills}× + musik"),
-                spent_on(&[Capability::Image, Capability::Music]),
+                spent_on(&[
+                    Capability::Image,
+                    Capability::Music,
+                    Capability::SoundEffects,
+                ]),
             ),
         ];
         BudgetBreakdownView {

@@ -95,6 +95,7 @@ impl Priced {
             images: Arc::new(self.images.clone()),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             music: Arc::new(self.music.clone()),
+            sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
             trends: Vec::new(),
         }
     }

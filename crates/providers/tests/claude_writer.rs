@@ -8,7 +8,7 @@ use providers::claude::ClaudeWriter;
 use providers::keys::ProviderEndpoints;
 use providers::writer::{
     BeatBrief, CharacterBrief, FactualClaim, FitBrief, LineDraft, PublishKitBrief, SceneDraft,
-    StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision, Writer,
+    SoundEffectDraft, StoryBrief, StoryCheckBrief, StoryDraft, StoryRevision, Writer,
 };
 use providers::{BoxFuture, Cost, KeyStore, Provider, ProviderError};
 use wiremock::matchers::{body_partial_json, body_string_contains, header, method, path};
@@ -60,6 +60,7 @@ fn brief() -> StoryBrief {
         ],
         avoid: vec!["politik".into()],
         characters: Vec::new(),
+        sound_effects: false,
         revision: None,
     }
 }
@@ -75,6 +76,7 @@ fn recorded_dialogue() -> StoryDraft {
         title: title.into(),
         visual_description: visual.into(),
         lines,
+        sound_effects: Vec::new(),
     };
     StoryDraft {
         title: "Bus hantu jurusan Bekasi".into(),
@@ -183,6 +185,7 @@ fn recorded_story() -> StoryDraft {
                 text: (*text).into(),
             })
             .collect(),
+        sound_effects: Vec::new(),
     };
     StoryDraft {
         title: "Penunggu Jembatan Ancol".into(),
@@ -312,6 +315,110 @@ async fn a_duration_fit_sends_the_voiced_story_and_its_word_target_and_keeps_its
     assert_eq!(billed.value, expected);
     // 1,450 input tokens at $4/M and 620 output tokens at $20/M.
     assert_eq!(billed.cost, Cost::from_micros(5_800 + 12_400));
+}
+
+#[tokio::test]
+async fn with_sound_effects_on_the_writer_marks_their_moments_in_the_scenes() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        // Each Scene of the answer lists its Sound Effects.
+        .and(body_string_contains(
+            r#""required":["description","line","word","seconds"]"#,
+        ))
+        .and(body_string_contains("short non-speech sound"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_sound_effects_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let brief = StoryBrief {
+        sound_effects: true,
+        ..brief()
+    };
+
+    let story = writer(&server).write_story(&brief).await.unwrap().value;
+
+    let effect = |description: &str, line, word: Option<&str>, duration_ms| SoundEffectDraft {
+        description: description.into(),
+        line,
+        word: word.map(str::to_owned),
+        duration_ms,
+    };
+    assert_eq!(
+        story.scenes[0].sound_effects,
+        vec![
+            effect(
+                "Langkah kaki pelan di lorong keramik",
+                0,
+                Some("langkah"),
+                2_500
+            ),
+            effect("Pintu besi berderit", 1, None, 1_500),
+        ]
+    );
+    // One without a description is dropped; lengths stay within 10 s.
+    assert_eq!(
+        story.scenes[1].sound_effects,
+        vec![effect("Angin malam berdesir", 0, Some("kosong"), 10_000)]
+    );
+}
+
+#[tokio::test]
+async fn with_sound_effects_off_the_writer_is_told_to_mark_none() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("Sound Effects are off"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let story = writer(&server).write_story(&brief()).await.unwrap().value;
+
+    assert!(
+        story
+            .scenes
+            .iter()
+            .all(|scene| scene.sound_effects.is_empty())
+    );
+}
+
+#[tokio::test]
+async fn a_duration_fit_sends_the_sound_effects_to_keep() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains("Pintu besi berderit"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_sound_effects_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut story = recorded_story();
+    story.scenes[0].sound_effects = vec![SoundEffectDraft {
+        description: "Pintu besi berderit".into(),
+        line: 1,
+        word: None,
+        duration_ms: 1_500,
+    }];
+    let brief = FitBrief {
+        story,
+        language: "id".into(),
+        duration_seconds: 60,
+        voiced_ms: 72_400,
+        word_target: 40,
+    };
+
+    writer(&server).fit_story(&brief).await.unwrap();
 }
 
 #[tokio::test]

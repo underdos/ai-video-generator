@@ -345,6 +345,7 @@ fn priced() -> Providers {
         images: Arc::new(StandInImages::new()),
         video: Arc::new(StandInVideo::new()),
         music: Arc::new(StandInMusic::new()),
+        sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
         trends: Vec::new(),
     }
 }

@@ -281,6 +281,9 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
         scenes: saved
             .iter()
             .map(|scene| SceneDraft {
+                // A fit keeps the saved Sound Effects of every Scene it
+                // keeps (see `apply`), so they are not sent.
+                sound_effects: Vec::new(),
                 beat: scene.beat.clone(),
                 title: scene.title.clone(),
                 visual_description: scene.visual_description.clone(),
@@ -394,6 +397,7 @@ async fn apply(
                 insert_line(tx, scene_id, line_position, line).await?;
                 changed += 1;
             }
+            crate::sound_effects::insert(tx, scene_id, &draft.sound_effects).await?;
             continue;
         };
         let same_scene = scene.visual_description == draft.visual_description

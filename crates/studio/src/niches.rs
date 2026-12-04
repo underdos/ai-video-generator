@@ -249,6 +249,9 @@ pub struct Niche {
     pub review_gates: ReviewGateSettings,
     /// The *Musik & SFX* tab's Background Music settings.
     pub music: MusicSettings,
+    /// The *Musik & SFX* tab's switch: whether Stories mark Sound Effects
+    /// and Productions make them.
+    pub sound_effects: bool,
 }
 
 /// The Novelty threshold of a new Niche.
@@ -363,7 +366,7 @@ impl From<sqlx::Error> for SaveNicheError {
 }
 
 const NICHE_COLUMNS: &str = "id, name, content_direction, language, aspect_ratio, \
-     duration_seconds, avoid_list, video_budget_cents";
+     duration_seconds, avoid_list, video_budget_cents, sound_effects";
 
 fn niche_columns() -> String {
     format!("{NICHE_COLUMNS}, {STYLE_COLUMNS}, {REVIEW_GATE_COLUMNS}, {MUSIC_COLUMNS}")
@@ -570,6 +573,7 @@ fn niche_from_row(row: &PgRow, story_template: Vec<StoryBeat>) -> Result<Niche, 
         style: style_from_row(row)?,
         review_gates: review_gates_from_row(row)?,
         music: music_from_row(row)?,
+        sound_effects: row.try_get("sound_effects")?,
     })
 }
 

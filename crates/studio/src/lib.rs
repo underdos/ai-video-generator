@@ -27,6 +27,7 @@ mod retry;
 mod review_gates;
 mod schedules;
 mod secrets;
+mod sound_effects;
 mod spending;
 mod story_gate;
 mod storyboard_gate;
@@ -100,6 +101,7 @@ pub use schedules::{
     SkipReason, UPCOMING_RUNS,
 };
 pub use secrets::{MasterKey, MasterKeyError};
+pub use sound_effects::{SoundEffect, sound_effect_cost};
 pub use spending::{
     MonthlySpending, NicheSpending, ProductionSpending, SPENDING_WARNING_PERCENT,
     SetSpendingLimitError, SpendingReport, TOP_PRODUCTIONS,

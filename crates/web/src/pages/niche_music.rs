@@ -4,10 +4,10 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 
 use super::niche_editor::{NicheNotFound, NicheTab, NicheTabs};
-use crate::components::{Alert, AlertTone, AudioPlayer, Button, Icon, IconName, TopBar};
+use crate::components::{Alert, AlertTone, AudioPlayer, Button, Icon, IconName, ToggleRow, TopBar};
 use crate::niche_music::{
     MusicEditorData, MusicModeChoice, MusicSettingsForm, SaveMusicOutcome, SaveMusicSettings,
-    ducking_label, load_music_settings,
+    SoundEffectExample, ducking_label, load_music_settings,
 };
 use crate::niche_style::MusicFolderCheck;
 use crate::niches::NicheFieldError;
@@ -62,9 +62,12 @@ fn MusicEditor(id: i64, data: MusicEditorData) -> impl IntoView {
         min_ducking_db,
         max_ducking_db,
         latest,
+        sound_effect_estimate,
+        sound_effect_examples,
     } = data;
     let mode = RwSignal::new(form.mode);
     let ducking = RwSignal::new(form.ducking_db);
+    let sound_effects = RwSignal::new(form.sound_effects);
 
     let save = ServerAction::<SaveMusicSettings>::new();
     let outcome = move || save.value().get().and_then(Result::ok);
@@ -75,6 +78,7 @@ fn MusicEditor(id: i64, data: MusicEditorData) -> impl IntoView {
             form: MusicSettingsForm {
                 mode: mode.get_untracked(),
                 ducking_db: ducking.get_untracked(),
+                sound_effects: sound_effects.get_untracked(),
             },
         });
     };
@@ -92,8 +96,8 @@ fn MusicEditor(id: i64, data: MusicEditorData) -> impl IntoView {
             SaveMusicOutcome::Saved => Some(view! {
                 <Alert
                     tone=AlertTone::Success
-                    title="Pengaturan musik tersimpan"
-                    description="Berlaku untuk langkah musik dan penggabungan berikutnya di Niche ini."
+                    title="Pengaturan musik & SFX tersimpan"
+                    description="Berlaku untuk Story, langkah musik, dan penggabungan berikutnya di Niche ini."
                 />
             }),
             SaveMusicOutcome::Invalid(errors) => {
@@ -183,8 +187,17 @@ fn MusicEditor(id: i64, data: MusicEditorData) -> impl IntoView {
         }
         .into_any(),
     };
+    let sound_effect_card = view! {
+        <SoundEffectCard
+            on=sound_effects
+            estimate=sound_effect_estimate
+            examples=sound_effect_examples
+        />
+    }
+    .into_any();
     let right = view! {
         <div data-pencil-id="nz2Yv" class="flex w-[380px] flex-col gap-[var(--space-5)]">
+            {sound_effect_card}
             <section
                 data-pencil-id="EU8GE"
                 class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
@@ -197,8 +210,10 @@ fn MusicEditor(id: i64, data: MusicEditorData) -> impl IntoView {
         </div>
     }
         .into_any();
-    let ducking_control =
-        view! { <DuckingControl ducking min=min_ducking_db max=max_ducking_db /> }.into_any();
+    let ducking_control = view! {
+        <DuckingControl ducking sound_effects min=min_ducking_db max=max_ducking_db />
+    }
+    .into_any();
 
     view! {
         <form
@@ -304,6 +319,88 @@ fn SourceOption(
     .into_any()
 }
 
+/// S5-01 `x2Nmx` · Sound Effect: the Niche's switch, and the Sound Effects
+/// of its latest Story as examples.
+#[component]
+fn SoundEffectCard(
+    on: RwSignal<bool>,
+    estimate: String,
+    examples: Vec<SoundEffectExample>,
+) -> impl IntoView {
+    let examples = if examples.is_empty() {
+        view! {
+            <p class="text-[13px] text-[color:var(--text-muted)]">
+                "Belum ada Story dengan Sound Effect di Niche ini."
+            </p>
+        }
+        .into_any()
+    } else {
+        let rows = examples
+            .into_iter()
+            .map(|example| {
+                view! {
+                    <li class="flex w-full items-center gap-[10px]">
+                        <Icon
+                            name=IconName::AudioWaveform
+                            size=14
+                            class="shrink-0 text-[color:var(--info)]"
+                        />
+                        <span class="min-w-0 flex-1 text-[13px] text-[color:var(--text-primary)]">
+                            {example.description}
+                        </span>
+                        <span class="font-mono text-[11px] text-[color:var(--text-muted)]">
+                            {example.moment}
+                        </span>
+                    </li>
+                }
+            })
+            .collect_view();
+        view! { <ul class="flex flex-col gap-[var(--space-4)]">{rows}</ul> }.into_any()
+    };
+    view! {
+        <section
+            data-pencil-id="x2Nmx"
+            class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            <div data-pencil-id="ZLszr" class="flex flex-col gap-[var(--space-1)]">
+                <h2 class="text-[16px] font-medium text-[color:var(--text-primary)]">
+                    "Sound Effect"
+                </h2>
+                <p class="text-[13px] text-[color:var(--text-muted)]">
+                    "Dibuat per Scene bila Story memintanya."
+                </p>
+            </div>
+            <ToggleRow
+                id="sound-effects"
+                title="Aktifkan Sound Effect"
+                description=format!("ElevenLabs SFX · ≈ {estimate} per efek")
+                checked=on
+            />
+            <p
+                data-pencil-id="K1Qj7P"
+                class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+            >
+                "Contoh dari Story terakhir"
+            </p>
+            {examples}
+        </section>
+    }
+    .into_any()
+}
+
+/// Sound Effects and the gaps before them in the timeline preview, as
+/// relative widths, after the design (`h0dpsL`): `true` while one plays.
+const SOUND_EFFECT_PREVIEW: [(u32, bool); 6] = [
+    (40, false),
+    (8, true),
+    (150, false),
+    (8, true),
+    (160, false),
+    (8, true),
+];
+/// Full height of a Sound Effect bar in the timeline preview, in px.
+const SOUND_EFFECT_BAR: f64 = 12.0;
+
 /// Lines and the pauses between them in the timeline preview, as relative
 /// widths, after the design (`X8nzzr`): `true` while a Line is spoken.
 const PREVIEW: [(u32, bool); 9] = [
@@ -322,9 +419,15 @@ const BAR: f64 = 14.0;
 
 /// S5-01 `TN2dx` · Ducking: the music volume while a Line is spoken, and a
 /// timeline preview whose music bars sink under the Lines as it is turned
-/// down.
+/// down. Its Sound Effect row empties while Sound Effects are off; they
+/// never lower the music.
 #[component]
-fn DuckingControl(ducking: RwSignal<u8>, min: u8, max: u8) -> impl IntoView {
+fn DuckingControl(
+    ducking: RwSignal<u8>,
+    sound_effects: RwSignal<bool>,
+    min: u8,
+    max: u8,
+) -> impl IntoView {
     // Down 18 dB shows the design's 4 px; the bar never disappears.
     let ducked_height = move || (BAR - f64::from(ducking.get()) * 10.0 / 18.0).max(1.0);
     let track = |speaking_track: bool| {
@@ -353,6 +456,26 @@ fn DuckingControl(ducking: RwSignal<u8>, min: u8, max: u8) -> impl IntoView {
             })
             .collect_view()
     };
+    let effects_track = SOUND_EFFECT_PREVIEW
+        .iter()
+        .map(|&(width, playing)| {
+            let height = move || {
+                if playing && sound_effects.get() {
+                    SOUND_EFFECT_BAR
+                } else {
+                    0.0
+                }
+            };
+            view! {
+                <span
+                    class="rounded-[2px] bg-[var(--info)]"
+                    style:flex-grow=width.to_string()
+                    style:flex-basis="0"
+                    style:height=move || format!("{}px", height())
+                ></span>
+            }
+        })
+        .collect_view();
     view! {
         <div data-pencil-id="TN2dx" class="flex w-full flex-col gap-[10px]">
             <div data-pencil-id="W4aL3Y" class="flex w-full items-center justify-between">
@@ -399,6 +522,12 @@ fn DuckingControl(ducking: RwSignal<u8>, min: u8, max: u8) -> impl IntoView {
                         "Musik"
                     </span>
                     <div class="flex h-[14px] flex-1 items-end gap-[3px]">{track(false)}</div>
+                </div>
+                <div data-pencil-id="pW2a0" class="flex w-full items-center gap-[var(--space-2)]">
+                    <span class="w-[60px] shrink-0 text-[11px] text-[color:var(--text-muted)]">
+                        "SFX"
+                    </span>
+                    <div class="flex h-[14px] flex-1 items-end gap-[3px]">{effects_track}</div>
                 </div>
             </div>
         </div>

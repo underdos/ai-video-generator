@@ -688,3 +688,25 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`NicheTab::Music`), page `pages::EditNicheMusic` (S5-01 `lab9Q`): left = Background Music card (`M8NIT`, source radios +
   ducking slider + timeline preview), right column `nz2Yv` = *Pratinjau musik terakhir* (`EU8GE`). **#30**: add the Sound
   Effect card (`x2Nmx`) at the top of `nz2Yv` and the SFX row to the timeline preview. `niche_style::convert` is `pub(crate)`.
+
+## Sound Effects per Scene (from #30)
+
+- Migration `0027_sound_effects.sql` (0026 left for #27): `niches.sound_effects` (default on) and `sound_effects` (per Scene:
+  `position`, `description`, `line_position`, `word` (NULL = Line start), `duration_ms`, `asset`, `error`), CASCADE with scenes.
+- Writer: `StoryBrief.sound_effects: bool` and `SceneDraft.sound_effects: Vec<SoundEffectDraft{description, line, word,
+  duration_ms}>` (test literals need both). Claude's story schema requires `sound_effects` per Scene (`word` "" = Line start,
+  `seconds` clamped 0.5–10); `story_json` sends them in revisions/fits. Stand-in writer marks one in every other Scene
+  (`STAND_IN_SOUND_EFFECTS`; the first lands on word `itu`).
+- Providers: `providers::sound_effects` (`SoundEffects` trait, `ElevenLabsSoundEffects` = `POST /v1/sound-generation`,
+  `eleven_text_to_sound_v2`, cost = `character-cost` credits × $0.30/1000, else 40 credits/s), `Providers.sound_effects`
+  (**test `Providers { .. }` literals need it**), `Capability::SoundEffects`, `StandInSoundEffects` (2.5 kHz tone, `requests()`).
+  `music::{refusal, request_failed}` are `pub(crate)` for other ElevenLabs adapters.
+- Studio: stored by `story_gate::replace_scenes` / read by `load_draft`; a duration fit keeps saved Sound Effects of kept
+  Scenes. Music step generates pending ones (store + charge in one tx; fatal → `error`, logged, left out; retryable → retry).
+  `sound_effects::placed(conn, id)` resolves each to the video timeline (word match, else Line start); assembly puts them in
+  `Timeline.sound_effects` (compositor mixes them over voices + ducked music, never into the ducking key).
+  Queries: `production_sound_effects(id)`, `latest_sound_effects(niche) -> Vec<SoundEffect{scene, description, at, duration,
+  audio}>`; `set_sound_effects(niche, bool)`, `Niche.sound_effects`, `sound_effect_cost()`.
+- Web: `MusicSettingsForm.sound_effects`, `MusicEditorData.{sound_effect_estimate, sound_effect_examples}`; Sound Effect card
+  `x2Nmx` + SFX timeline row `pW2a0` on `/niche/:id/musik`. `ToggleRow.description` is now `impl Into<String>`. Icon
+  `AudioWaveform`.

@@ -1,7 +1,7 @@
-//! Smoke tests: the Background Music half of the Niche Editor's *Musik &
-//! SFX* tab (S5-01 `lab9Q`) renders what Studio holds and saving reaches
-//! Studio. Where music comes from and ducking are tested at the Studio and
-//! Compositor seams.
+//! Smoke tests: the Niche Editor's *Musik & SFX* tab (S5-01 `lab9Q`)
+//! renders what Studio holds and saving reaches Studio. Where music comes
+//! from, ducking, and Sound Effects are tested at the Studio and Compositor
+//! seams.
 
 mod common;
 
@@ -73,6 +73,36 @@ async fn the_music_tab_shows_the_source_choices_and_the_ducking_level() {
 }
 
 #[tokio::test]
+async fn the_music_tab_shows_the_sound_effect_switch_and_examples() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let id = horror(&studio).await;
+
+    let reply = request(&app, "GET", &music_path(id), Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    assert!(html.contains(r#"data-pencil-id="x2Nmx""#), "{html}");
+    assert!(html.contains("Aktifkan Sound Effect"), "{html}");
+    assert!(html.contains("ElevenLabs SFX · ≈ $0.02 per efek"), "{html}");
+    assert!(
+        html.contains(r#"aria-checked="true""#),
+        "on for a new Niche"
+    );
+    assert!(
+        html.contains("Belum ada Story dengan Sound Effect"),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"data-pencil-id="pW2a0""#),
+        "SFX timeline row"
+    );
+    app.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_other_niche_tabs_link_to_the_music_tab() {
     let test_db = TestDb::create().await;
     let app = start_serve(&test_db.url).await;
@@ -109,7 +139,7 @@ async fn saving_the_music_tab_reaches_studio() {
         &app,
         &session,
         id,
-        &json!({ "mode": "Generated", "ducking_db": 12 }),
+        &json!({ "mode": "Generated", "ducking_db": 12, "sound_effects": false }),
     )
     .await;
 
@@ -122,16 +152,19 @@ async fn saving_the_music_tab_reaches_studio() {
             ducking: Ducking::decibels_down(12),
         }
     );
+    assert!(!studio.niche(id).await.unwrap().unwrap().sound_effects);
 
     let refused = save(
         &app,
         &session,
         id,
-        &json!({ "mode": "Library", "ducking_db": 40 }),
+        &json!({ "mode": "Library", "ducking_db": 40, "sound_effects": true }),
     )
     .await;
     assert!(refused.body.contains("Ducking"), "{refused:?}");
     assert!(refused.body.contains("MusicLibrary"), "{refused:?}");
+    // Nothing is saved from a refused form.
+    assert!(!studio.niche(id).await.unwrap().unwrap().sound_effects);
     app.shutdown().await;
 }
 
