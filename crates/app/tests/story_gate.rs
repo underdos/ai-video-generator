@@ -101,7 +101,7 @@ async fn approving_from_the_page_reaches_studio() {
     assert_eq!(reply.status, 200, "{}", reply.body);
     assert_eq!(reply.body, r#""Done""#);
     let production = studio.production(id).await.unwrap().unwrap();
-    assert_eq!(production.status, ProductionStatus::Queued);
+    assert_eq!(production.status, ProductionStatus::Running);
     assert_eq!(production.step, Step::Voices);
     app.shutdown().await;
 }

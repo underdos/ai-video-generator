@@ -18,6 +18,7 @@ mod assembly;
 mod gates;
 mod idea;
 mod music;
+mod places;
 mod publish_kit;
 mod story;
 mod storyboard;
@@ -38,6 +39,8 @@ use crate::{
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
 pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};
+pub use places::MAX_RUNNING as MAX_RUNNING_PRODUCTIONS;
+pub(crate) use places::{admit, queue as queue_production};
 pub use publish_kit::AI_LABEL_REMINDER;
 pub(crate) use publish_kit::{PUBLISH_KIT_FILE, THUMBNAIL_PREFIX};
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
@@ -385,24 +388,17 @@ impl Studio {
         let Some(record) = self.production_record(production).await? else {
             return self.complete_job(job).await;
         };
-        let active = matches!(
-            record.status,
-            ProductionStatus::Queued | ProductionStatus::Running
-        );
-        if !active || record.step != step {
-            // A stale job: the Production moved on, paused, or ended.
+        if record.status != ProductionStatus::Running || record.step != step {
+            // A stale job: the Production moved on, paused, or ended. (A
+            // Production gets a job only once it has a place to run; see
+            // `places`.)
             return self.complete_job(job).await;
         }
 
         let now = self.clock.now();
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("UPDATE productions SET status = 'running', updated_at = $2 WHERE id = $1")
-            .bind(production.get())
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        set_step_state(&mut tx, production, step, StepState::Running, None, now).await?;
-        tx.commit().await?;
+        let mut conn = self.pool.acquire().await?;
+        set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
+        drop(conn);
 
         let ctx = StepContext {
             studio: self,
@@ -457,6 +453,8 @@ impl Studio {
                         .execute(&mut *tx)
                         .await?;
                         log_event(&mut tx, production, step, "Final Video siap", now).await?;
+                        // Its place goes to the next in line.
+                        admit(&mut tx, now).await?;
                     }
                 }
             }
@@ -479,6 +477,8 @@ impl Studio {
                 .await?;
                 let message = format!("Menunggu review di {}", gate.label());
                 log_event(&mut tx, production, step, &message, now).await?;
+                // A Production waiting for the Operator does not hold a place.
+                admit(&mut tx, now).await?;
             }
         }
         if Queue::complete(&mut tx, job, now).await? {
@@ -534,6 +534,7 @@ impl Studio {
         .execute(&mut *tx)
         .await?;
         log_event(&mut tx, production, step, &format!("Gagal: {message}"), now).await?;
+        admit(&mut tx, now).await?;
         if Queue::fail(&mut tx, job, &message, now).await? {
             tx.commit().await?;
         }

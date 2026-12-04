@@ -425,11 +425,6 @@ impl Studio {
         lock_at_gate(&mut tx, id).await?;
         reject_offered(&mut tx, id).await?;
         pipeline::begin_research(&mut tx, id, guidance, now).await?;
-        sqlx::query("UPDATE productions SET status = 'queued', updated_at = $2 WHERE id = $1")
-            .bind(id.get())
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
         pipeline::set_step_state(
             &mut tx,
             id,
@@ -444,7 +439,7 @@ impl Studio {
             None => "Semua Idea ditolak · riset ulang".to_owned(),
         };
         pipeline::log_event(&mut tx, id, Step::Idea, &message, now).await?;
-        queue::Queue::enqueue(&mut tx, &pipeline::advance_job(id, Step::Idea, now)).await?;
+        pipeline::queue_production(&mut tx, id, Step::Idea, now).await?;
         tx.commit().await?;
         Ok(())
     }

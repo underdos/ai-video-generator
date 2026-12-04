@@ -1,5 +1,5 @@
-//! The `serve` role's HTTP surface: health endpoint, Production files, and
-//! the Leptos UI, all behind the access guard.
+//! The `serve` role's HTTP surface: health endpoint, Production files, live
+//! Production updates, and the Leptos UI, all behind the access guard.
 
 use axum::body::Body;
 use axum::extract::{FromRef, Path, Request, State};
@@ -17,17 +17,25 @@ use tower_http::services::ServeFile;
 use tower_http::trace::TraceLayer;
 
 use crate::access;
+use crate::live::{self, Live};
 
 #[derive(Clone)]
 struct AppState {
     pool: PgPool,
     leptos: LeptosOptions,
     studio: Studio,
+    live: Live,
 }
 
 impl FromRef<AppState> for LeptosOptions {
     fn from_ref(state: &AppState) -> Self {
         state.leptos.clone()
+    }
+}
+
+impl FromRef<AppState> for Live {
+    fn from_ref(state: &AppState) -> Self {
+        state.live.clone()
     }
 }
 
@@ -37,10 +45,11 @@ impl FromRef<AppState> for Studio {
     }
 }
 
-pub fn router(pool: PgPool, studio: Studio, leptos: LeptosOptions) -> Router {
+pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -> Router {
     let routes = generate_route_list(web::App);
     let state = AppState {
         studio,
+        live,
         pool,
         leptos: leptos.clone(),
     };
@@ -50,6 +59,7 @@ pub fn router(pool: PgPool, studio: Studio, leptos: LeptosOptions) -> Router {
     Router::new()
         .route("/health", get(health))
         .route(web::productions::MEDIA_ROUTE, get(production_file))
+        .route(web::live::LIVE_PATH, get(live::events))
         .leptos_routes_with_context(&state, routes, provide_studio, move || {
             web::shell(leptos.clone())
         })

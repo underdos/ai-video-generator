@@ -224,7 +224,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
     ] {
         assert!(html.contains(title), "missing step {title}");
     }
-    assert!(html.contains("Antre · Dry Run"));
+    assert!(html.contains("Berjalan · Dry Run"));
     assert!(html.contains("Horor Urban Legend"));
     assert!(html.contains("9:16 · 15 dtk"));
     assert!(html.contains("$0.00 / $3.00"));

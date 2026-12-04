@@ -134,7 +134,7 @@ async fn choosing_an_idea_from_the_page_reaches_studio() {
     assert_eq!(reply.body, r#""Done""#);
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.idea, idea.title);
-    assert_eq!(production.status, ProductionStatus::Queued);
+    assert_eq!(production.status, ProductionStatus::Running);
     assert_eq!(production.step, Step::Story);
     app.shutdown().await;
 }

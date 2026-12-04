@@ -1,6 +1,7 @@
-//! Productions from the browser: the server functions behind *Produksi
-//! Baru* (S1-10) and the Production detail page (S1-14), and the plain data
-//! they exchange. Studio decides; this module only translates.
+//! Productions from the browser: the server functions behind the dashboard
+//! (S1-09), *Produksi Baru* (S1-10), and the Production detail page (S1-14),
+//! and the plain data they exchange. Studio decides; this module only
+//! translates.
 
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
@@ -102,6 +103,136 @@ pub struct ProductionView {
     pub activity: Vec<ActivityView>,
     /// Voicing, once the Production has a Story.
     pub voicing: Option<VoicingView>,
+    /// One thumbnail per Scene, once the Production has a Story.
+    pub scenes: Vec<SceneThumbView>,
+}
+
+/// A Scene's thumbnail on the detail page's live card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneThumbView {
+    /// 1-based.
+    pub number: u32,
+    /// URL of the Scene's still, once made.
+    pub still: Option<String>,
+    /// `done` (has its still), `active` (being made), or `pending`.
+    pub state: String,
+}
+
+/// The dashboard (S1-09).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DashboardView {
+    pub stats: StatsView,
+    /// Every Niche for the filter: id and name.
+    pub niches: Vec<(i64, String)>,
+    /// Productions of the chosen Niche (all when none), newest first.
+    pub rows: Vec<ProductionRowView>,
+}
+
+/// The stat tiles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatsView {
+    pub running: u32,
+    /// `1 Dry Run · 2 antre`
+    pub running_meta: String,
+    pub waiting: u32,
+    /// `Story 2 · Storyboard 1`, empty when nothing waits.
+    pub waiting_meta: String,
+    pub done_this_month: u32,
+    /// `+6 dari bulan lalu`
+    pub done_meta: String,
+    /// Whether this month is ahead of last month.
+    pub done_up: bool,
+    /// `$42.10`
+    pub spent_this_month: String,
+}
+
+/// One Production in the dashboard list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductionRowView {
+    pub id: i64,
+    pub idea: String,
+    pub niche_name: String,
+    /// `9:16 · 60 dtk`
+    pub format_label: String,
+    pub portrait: bool,
+    /// `4 mnt lalu`
+    pub updated: String,
+    /// `queued`, `running`, `waiting`, `done`, `failed`, or `rejected`.
+    pub status: String,
+    pub dry_run: bool,
+    /// The step it is at, e.g. `story`.
+    pub step: String,
+    /// `Membuat suara`, `Menunggu review Story`, ...
+    pub progress_label: String,
+    /// Share of the pipeline done, 0–100.
+    pub percent: u32,
+    /// `$0.84`
+    pub spent: String,
+    /// URL of the first Scene's still, once made.
+    pub thumbnail: Option<String>,
+}
+
+/// A status filter on the dashboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusFilter {
+    All,
+    /// Running or waiting in line.
+    Running,
+    Waiting,
+    Done,
+    Failed,
+}
+
+impl StatusFilter {
+    pub const ALL: [StatusFilter; 5] = [
+        StatusFilter::All,
+        StatusFilter::Running,
+        StatusFilter::Waiting,
+        StatusFilter::Done,
+        StatusFilter::Failed,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StatusFilter::All => "Semua",
+            StatusFilter::Running => "Berjalan",
+            StatusFilter::Waiting => "Menunggu review",
+            StatusFilter::Done => "Selesai",
+            StatusFilter::Failed => "Gagal",
+        }
+    }
+
+    /// Whether a Production with `status` shows under this filter.
+    pub fn shows(self, status: &str) -> bool {
+        match self {
+            StatusFilter::All => true,
+            StatusFilter::Running => matches!(status, "running" | "queued"),
+            StatusFilter::Waiting => status == "waiting",
+            StatusFilter::Done => status == "done",
+            StatusFilter::Failed => status == "failed",
+        }
+    }
+}
+
+/// The name of the gate the pipeline step `slug` ends at, if any.
+pub fn gate_name(slug: &str) -> Option<&'static str> {
+    match slug {
+        "idea" => Some("Idea"),
+        "story" => Some("Story"),
+        "storyboard" => Some("Storyboard"),
+        _ => None,
+    }
+}
+
+/// How long ago something happened, in seconds, as the list shows it.
+pub fn ago_label(seconds: i64) -> String {
+    match seconds {
+        ..60 => "baru saja".to_owned(),
+        60..3_600 => format!("{} mnt lalu", seconds / 60),
+        3_600..86_400 => format!("{} jam lalu", seconds / 3_600),
+        86_400..172_800 => "kemarin".to_owned(),
+        _ => format!("{} hari lalu", seconds / 86_400),
+    }
 }
 
 /// How far voicing is (US 51, 55).
@@ -260,6 +391,28 @@ pub async fn start_production(
     }
 }
 
+/// Dashboard: `POST /api/production/dashboard`. The stat tiles, the Niches
+/// to filter by, and the Productions of `niche` (every Niche when `None`).
+#[server(endpoint = "production/dashboard")]
+pub async fn load_dashboard(niche: Option<i64>) -> Result<DashboardView, ServerFnError> {
+    let studio = studio()?;
+    let stats = studio.production_stats().await.map_err(internal)?;
+    let niches = studio.niches().await.map_err(internal)?;
+    let rows = studio
+        .productions(niche.map(studio::NicheId::from))
+        .await
+        .map_err(internal)?;
+    let now = time::OffsetDateTime::now_utc();
+    Ok(DashboardView {
+        stats: convert::stats(&stats),
+        niches: niches
+            .into_iter()
+            .map(|niche| (niche.id.get(), niche.settings.name))
+            .collect(),
+        rows: rows.into_iter().map(|row| convert::row(row, now)).collect(),
+    })
+}
+
 /// Production detail: `POST /api/production/load`. `None` when the
 /// Production `id` does not exist.
 #[server(endpoint = "production/load")]
@@ -280,11 +433,15 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .production_voicing(id.into())
         .await
         .map_err(internal)?;
+    let storyboard = studio.storyboard(id.into()).await.map_err(internal)?;
     let mut view = convert::view(production, &spending, &activity);
     view.voicing = voicing.map(|voicing| VoicingView {
         voiced_lines: voicing.voiced_lines,
         lines: voicing.lines,
     });
+    view.scenes = storyboard
+        .map(|storyboard| convert::scene_thumbs(id, &view, &storyboard))
+        .unwrap_or_default();
     Ok(Some(view))
 }
 
@@ -336,11 +493,14 @@ fn internal(error: studio::Error) -> ServerFnError {
 #[cfg(feature = "ssr")]
 mod convert {
     use studio::{
-        Activity, Capability, Cost, Production, ProductionProblem, ProductionStatus, Provider,
-        SpendingEntry, StepState,
+        Activity, AspectRatio, Capability, Cost, Production, ProductionProblem, ProductionStats,
+        ProductionStatus, ProductionSummary, Provider, SpendingEntry, Step, StepState, Storyboard,
     };
 
-    use super::{ActivityView, ProductionFieldError, ProductionView, StepView};
+    use super::{
+        ActivityView, ProductionFieldError, ProductionRowView, ProductionView, SceneThumbView,
+        StatsView, StepView, ago_label, gate_name, media_url, step_title,
+    };
     use crate::niches::duration_label;
 
     pub fn field_error(problem: &ProductionProblem) -> ProductionFieldError {
@@ -456,6 +616,112 @@ mod convert {
                 })
                 .collect(),
             voicing: None,
+            scenes: Vec::new(),
+        }
+    }
+
+    /// The Scene thumbnails: a Scene with a still is done; while the
+    /// Storyboard step runs, the first Scene without one is being made.
+    pub fn scene_thumbs(
+        id: i64,
+        view: &ProductionView,
+        storyboard: &Storyboard,
+    ) -> Vec<SceneThumbView> {
+        let making_stills = view
+            .steps
+            .iter()
+            .any(|step| step.slug == "storyboard" && step.state == "running");
+        let mut active_taken = false;
+        storyboard
+            .scenes
+            .iter()
+            .map(|scene| {
+                let state = if scene.regenerating {
+                    "active"
+                } else if scene.still.is_some() {
+                    "done"
+                } else if making_stills && !active_taken {
+                    active_taken = true;
+                    "active"
+                } else {
+                    "pending"
+                };
+                SceneThumbView {
+                    number: scene.number,
+                    still: scene.still.as_deref().map(|key| media_url(id, key)),
+                    state: state.to_owned(),
+                }
+            })
+            .collect()
+    }
+
+    pub fn stats(stats: &ProductionStats) -> StatsView {
+        let mut running_meta = format!("{} Dry Run", stats.running_dry_runs);
+        if stats.queued > 0 {
+            running_meta.push_str(&format!(" · {} antre", stats.queued));
+        }
+        let waiting_meta = stats
+            .waiting_at
+            .iter()
+            .filter_map(|(step, count)| Some(format!("{} {count}", gate_name(step.slug())?)))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let change = i64::from(stats.done_this_month) - i64::from(stats.done_last_month);
+        StatsView {
+            running: stats.running,
+            running_meta,
+            waiting: stats.waiting,
+            waiting_meta,
+            done_this_month: stats.done_this_month,
+            done_meta: if change >= 0 {
+                format!("+{change} dari bulan lalu")
+            } else {
+                format!("−{} dari bulan lalu", -change)
+            },
+            done_up: change > 0,
+            spent_this_month: stats.spent_this_month.to_string(),
+        }
+    }
+
+    pub fn row(row: ProductionSummary, now: time::OffsetDateTime) -> ProductionRowView {
+        let step = row.step.slug();
+        let steps = u32::try_from(Step::ALL.len()).unwrap_or(1);
+        let progress_label = match row.status {
+            ProductionStatus::Queued => "Antre · menunggu giliran".to_owned(),
+            ProductionStatus::Running => step_title(step, "running").to_owned(),
+            ProductionStatus::Waiting => match gate_name(step) {
+                Some(gate) => format!("Menunggu review {gate}"),
+                None => "Menunggu keputusan".to_owned(),
+            },
+            ProductionStatus::Done => "Final Video siap".to_owned(),
+            ProductionStatus::Failed => format!("{} gagal", step_title(step, "pending")),
+            ProductionStatus::Rejected => "Ditolak di Review Gate".to_owned(),
+        };
+        ProductionRowView {
+            id: row.id.get(),
+            idea: if row.idea.is_empty() {
+                "Idea dari riset tren".to_owned()
+            } else {
+                row.idea
+            },
+            niche_name: row.niche_name,
+            format_label: format!(
+                "{} · {}",
+                row.format.aspect_ratio,
+                duration_label(row.format.duration_seconds)
+            ),
+            portrait: row.format.aspect_ratio == AspectRatio::Vertical,
+            updated: ago_label((now - row.updated_at).whole_seconds()),
+            status: status_code(row.status).to_owned(),
+            dry_run: row.dry_run,
+            step: step.to_owned(),
+            progress_label,
+            percent: (row.steps_done * 100 / steps).min(100),
+            spent: row.spent.to_string(),
+            thumbnail: row
+                .thumbnail
+                .as_deref()
+                .map(|key| media_url(row.id.get(), key)),
         }
     }
 }

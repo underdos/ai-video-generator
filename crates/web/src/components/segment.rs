@@ -6,7 +6,7 @@ use super::icon::{Icon, IconName};
 /// segmented control. A toggle button; `aria-pressed` follows `active`.
 #[component]
 pub fn Segment(
-    label: &'static str,
+    #[prop(into)] label: String,
     #[prop(into)] active: Signal<bool>,
     on_select: Callback<()>,
     #[prop(optional)] icon: Option<IconName>,

@@ -4,35 +4,46 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, PipelineStep, PipelineStepState, TopBar,
+    Alert, AlertTone, Badge, BadgeTone, Icon, IconName, PipelineStep, PipelineStepState, Progress,
+    TopBar,
 };
 use crate::final_video::final_video_path;
 use crate::idea_gate::idea_gate_path;
+use crate::live::on_production_change;
 use crate::productions::{
-    PRODUCTIONS_PATH, ProductionView, StepView, load_production, status_label, step_title,
-    storyboard_path,
+    PRODUCTIONS_PATH, ProductionView, SceneThumbView, StepView, load_production, status_label,
+    step_title, storyboard_path,
 };
 use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
 /// pipeline steps and their status (with voicing progress, `Line 3 dari
-/// 14`, and the voiced duration), the activity log, and spending. Live
-/// updates arrive with the dashboard ticket; for now the page shows the
-/// state when it was loaded.
+/// 14`, and the voiced duration), the Scene thumbnails, the activity log,
+/// and spending. A Dry Run shows the S1-15 banner (`OgKVQ`). The page
+/// reloads whenever this Production changes (US 91).
 #[component]
 pub fn ProductionDetail() -> impl IntoView {
     let params = use_params_map();
     // A path segment that is not a number names no Production.
     let id = move || params.with(|p| p.get("id").and_then(|id| id.parse::<i64>().ok()));
-    let production = Resource::new(id, |id| async move {
-        match id {
-            Some(id) => load_production(id).await,
-            None => Ok(None),
+    let version = RwSignal::new(0_u32);
+    on_production_change(move |change| {
+        if id().is_some_and(|id| change.touches(id)) {
+            version.update(|v| *v += 1);
         }
     });
+    let production = Resource::new(
+        move || (id(), version.get()),
+        |(id, _)| async move {
+            match id {
+                Some(id) => load_production(id).await,
+                None => Ok(None),
+            }
+        },
+    );
     view! {
         <Title text="Produksi · AI Video Studio" />
-        <Suspense fallback=|| view! { <TopBar crumbs=vec!["Produksi"] title="Produksi" /> }>
+        <Transition fallback=|| view! { <TopBar crumbs=vec!["Produksi"] title="Produksi" /> }>
             {move || Suspend::new(async move {
                 match production.await {
                     Ok(Some(production)) => view! { <Detail production /> }.into_any(),
@@ -52,7 +63,7 @@ pub fn ProductionDetail() -> impl IntoView {
                     }
                 }
             })}
-        </Suspense>
+        </Transition>
     }
 }
 
@@ -94,6 +105,43 @@ fn step_meta(step: &StepView) -> String {
         "waiting" => "Menunggu review Anda".into(),
         "failed" => step.detail.clone().unwrap_or_else(|| "Gagal".into()),
         _ => "Belum dimulai".into(),
+    }
+}
+
+/// One Scene's thumbnail on the live card: its still (or a placeholder)
+/// with `S<n>` and whether it is done, being made, or still to come.
+fn scene_thumb(scene: &SceneThumbView) -> impl IntoView + use<> {
+    let (frame, icon, icon_class) = match scene.state.as_str() {
+        "done" => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border border-[color:var(--border)]",
+            IconName::Check,
+            "text-[color:var(--success)]",
+        ),
+        "active" => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border-2 border-[color:var(--accent)]",
+            IconName::LoaderCircle,
+            "text-[color:var(--accent-hover)]",
+        ),
+        _ => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-[var(--surface-2)] border border-[color:var(--border)]",
+            IconName::Hourglass,
+            "text-[color:var(--text-muted)]",
+        ),
+    };
+    let label = format!("S{}", scene.number);
+    let still = scene.still.clone().map(|src| {
+        view! { <img src=src alt="" loading="lazy" class="absolute inset-0 size-full object-cover" /> }
+    });
+    view! {
+        <li class=frame aria-label=format!("Scene {}", scene.number)>
+            {still}
+            <span class="relative flex w-fit items-center gap-[var(--space-1)] px-[6px] py-[2px] rounded-[var(--radius-xs)] bg-[color-mix(in_srgb,var(--bg)_67%,transparent)]">
+                <Icon name=icon size=10 class=icon_class />
+                <span class="font-[family-name:var(--font-mono)] text-[10px] text-[color:var(--text-primary)]">
+                    {label}
+                </span>
+            </span>
+        </li>
     }
 }
 
@@ -258,6 +306,37 @@ fn Detail(production: ProductionView) -> impl IntoView {
             }
         })
         .collect_view();
+    let scenes = (!production.scenes.is_empty()).then(|| {
+        let thumbs = production.scenes.iter().map(scene_thumb).collect_view();
+        view! {
+            <ul data-pencil-id="zxzFz" aria-label="Scene" class="flex w-full gap-[10px]">
+                {thumbs}
+            </ul>
+        }
+    });
+    let live = (production.status == "running").then(|| {
+        view! {
+            <span data-pencil-id="Q0ze3V" class="flex shrink-0 items-center gap-[6px]">
+                <span
+                    class="size-[8px] rounded-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent-glow)]"
+                    aria-hidden="true"
+                ></span>
+                <span class="text-[length:var(--text-2xs)] font-semibold tracking-[1px] text-[color:var(--accent-hover)]">
+                    "LIVE"
+                </span>
+            </span>
+        }
+    });
+    let dry_run_banner = production.dry_run.then(|| {
+        view! {
+            <Alert
+                tone=AlertTone::Info
+                icon=IconName::FlaskConical
+                title="Dry Run — semua provider memakai stand-in"
+                description="Visual placeholder, suara sintetis lokal, video warna polos. Seluruh langkah dan Review Gate berjalan seperti produksi asli, tanpa biaya."
+            />
+        }
+    });
     let row = |key: &'static str, value: String| {
         view! {
             <div class="flex w-full justify-between gap-[var(--space-3)] text-[length:var(--text-xs)]">
@@ -274,6 +353,7 @@ fn Detail(production: ProductionView) -> impl IntoView {
                 data-pencil-id="A5Tih1"
                 class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
             >
+                {dry_run_banner}
                 {production
                     .error
                     .clone()
@@ -301,30 +381,18 @@ fn Detail(production: ProductionView) -> impl IntoView {
                             data-pencil-id="YQfxQ"
                             class="flex flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-live-card border border-[color:var(--accent-border)]"
                         >
-                            <h2 class="text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]">
-                                {now_title}
-                            </h2>
-                            <div data-pencil-id="E3wqS9" class="flex flex-col gap-[6px]">
-                                <div class="flex w-full justify-between text-[length:var(--text-xs)] text-[color:var(--text-secondary)]">
-                                    <span>{now_label}</span>
-                                    <span class="font-[family-name:var(--font-mono)]">
-                                        {format!("{percent}%")}
-                                    </span>
-                                </div>
-                                <div
-                                    role="progressbar"
-                                    aria-label="Kemajuan Produksi"
-                                    aria-valuemin="0"
-                                    aria-valuemax="100"
-                                    aria-valuenow=percent
-                                    class="h-[4px] w-full rounded-[var(--radius-pill)] bg-[var(--surface-3)]"
-                                >
-                                    <div
-                                        class="h-full rounded-[var(--radius-pill)] bg-gradient-progress shadow-[0_0_8px_var(--accent-glow)]"
-                                        style=format!("width: {percent}%")
-                                    ></div>
-                                </div>
+                            <div class="flex w-full items-center justify-between gap-[var(--space-3)]">
+                                <h2 class="text-[length:var(--text-h3)] font-normal text-[color:var(--text-primary)]">
+                                    {now_title}
+                                </h2>
+                                {live}
                             </div>
+                            <Progress
+                                label=now_label
+                                value=format!("{percent}%")
+                                percent=percent as u32
+                            />
+                            {scenes}
                             {idea_gate}
                             {story_gate}
                             {storyboard_link}

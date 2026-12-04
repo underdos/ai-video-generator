@@ -6,7 +6,6 @@
 //! (`pipeline/story.rs`); a revision re-runs that step.
 
 use providers::writer::{LineDraft, SceneDraft, StoryDraft};
-use queue::Queue;
 use sqlx::{PgConnection, Row};
 
 use crate::pipeline::{self, Gate, Step};
@@ -626,7 +625,7 @@ impl Studio {
         .await?;
         let message = format!("Revisi #{number} diminta: “{feedback}”");
         pipeline::log_event(&mut tx, id, Step::Story, &message, now).await?;
-        Queue::enqueue(&mut tx, &pipeline::advance_job(id, Step::Story, now)).await?;
+        pipeline::admit(&mut tx, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -671,6 +670,8 @@ impl Studio {
         .await?;
         let message = format!("Revisi #{number} dibatalkan");
         pipeline::log_event(&mut tx, id, Step::Story, &message, now).await?;
+        // A revision that was running gives its place back.
+        pipeline::admit(&mut tx, now).await?;
         tx.commit().await?;
         Ok(())
     }

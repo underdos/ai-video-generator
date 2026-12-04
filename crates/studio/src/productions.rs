@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use ledger::Ledger;
-use queue::Queue;
 use sqlx::Row;
 use time::OffsetDateTime;
 
@@ -83,7 +82,7 @@ impl From<sqlx::Error> for StartProductionError {
 /// Where a Production stands as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductionStatus {
-    /// Started, waiting for a worker.
+    /// Waiting in line for a place to run (at most two run at once).
     Queued,
     Running,
     /// Paused at a Review Gate or for a decision.
@@ -142,7 +141,7 @@ impl StepState {
         }
     }
 
-    fn from_code(code: &str) -> Option<Self> {
+    pub(crate) fn from_code(code: &str) -> Option<Self> {
         [
             StepState::Pending,
             StepState::Running,
@@ -198,6 +197,17 @@ pub struct Activity {
     pub at: OffsetDateTime,
     pub step: Step,
     pub message: String,
+}
+
+/// The Format stored on a Production row.
+pub(crate) fn parse_format(aspect_ratio: &str, duration_seconds: i32) -> Result<Format, Error> {
+    Ok(Format {
+        aspect_ratio: aspect_ratio
+            .parse::<AspectRatio>()
+            .map_err(|_| Error::Internal(format!("bad aspect ratio {aspect_ratio:?}")))?,
+        duration_seconds: u32::try_from(duration_seconds)
+            .map_err(|_| Error::Internal(format!("bad duration {duration_seconds}")))?,
+    })
 }
 
 impl Studio {
@@ -334,11 +344,8 @@ impl Studio {
             (true, true) => "Produksi dimulai · riset tren · Dry Run",
         };
         pipeline::log_event(&mut tx, ProductionId(id), first, message, now).await?;
-        Queue::enqueue(
-            &mut tx,
-            &pipeline::advance_job(ProductionId(id), first, now),
-        )
-        .await?;
+        // It runs now if a place is free, else waits in line.
+        pipeline::admit(&mut tx, now).await?;
         tx.commit().await?;
         tracing::info!(
             production = id,
@@ -405,13 +412,7 @@ impl Studio {
             niche: NicheId::from(row.try_get::<i64, _>("niche_id")?),
             niche_name: row.try_get("niche_name")?,
             idea: row.try_get("idea")?,
-            format: Format {
-                aspect_ratio: aspect_ratio
-                    .parse::<AspectRatio>()
-                    .map_err(|_| Error::Internal(format!("bad aspect ratio {aspect_ratio:?}")))?,
-                duration_seconds: u32::try_from(duration_seconds)
-                    .map_err(|_| Error::Internal(format!("bad duration {duration_seconds}")))?,
-            },
+            format: parse_format(&aspect_ratio, duration_seconds)?,
             video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
             dry_run: row.try_get("dry_run")?,
             status: ProductionStatus::from_code(&status)

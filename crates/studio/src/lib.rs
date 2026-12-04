@@ -8,6 +8,7 @@
 mod api_keys;
 mod assets;
 mod clock;
+mod dashboard;
 mod final_video;
 mod idea_gate;
 mod music_library;
@@ -31,6 +32,7 @@ pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, Sav
 pub use assets::{AssetKind, AssetStore};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
+pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};
 pub use final_video::{
     CostBreakdown, DEFAULT_WORKING_FILES_RETENTION, DeliveredFile, FinalVideo, PublishKit,
     StepCost, ThumbnailError, ThumbnailOption,
@@ -55,7 +57,7 @@ pub use operator_access::{
     CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
     SessionToken, SetupState, SignInError,
 };
-pub use pipeline::{AI_LABEL_REMINDER, Gate, Step};
+pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
     StartProductionError, StartResearch, StepProgress, StepState,

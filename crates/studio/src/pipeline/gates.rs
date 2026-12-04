@@ -5,11 +5,10 @@
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
 //! next one is queued, in the caller's transaction.
 
-use queue::Queue;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{Step, StepContext, StepError, StepOutcome, advance_job, log_event, set_step_state};
+use super::{Step, StepContext, StepError, StepOutcome, log_event, set_step_state};
 use crate::{ProductionId, StepState};
 
 /// A Review Gate.
@@ -59,7 +58,7 @@ pub(super) async fn review(
 }
 
 /// Passes `gate`, where `production` waits: its step is done, the
-/// Production moves to the next step and queues it, and `message` goes to
+/// Production moves to the next step and gets in line to run it, and `message` goes to
 /// the activity log. The caller has checked that the Production waits at
 /// `gate` and holds its row locked in `tx`.
 pub(crate) async fn pass(
@@ -71,15 +70,7 @@ pub(crate) async fn pass(
 ) -> Result<(), sqlx::Error> {
     let step = gate.step();
     set_step_state(tx, production, step, StepState::Done, None, now).await?;
+    log_event(tx, production, step, message, now).await?;
     let next = step.next().unwrap_or(step);
-    sqlx::query(
-        "UPDATE productions SET status = 'queued', step = $2, updated_at = $3 WHERE id = $1",
-    )
-    .bind(production.get())
-    .bind(next.slug())
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
-    Queue::enqueue(tx, &advance_job(production, next, now)).await?;
-    log_event(tx, production, step, message, now).await
+    super::places::queue(tx, production, next, now).await
 }

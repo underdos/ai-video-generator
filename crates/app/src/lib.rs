@@ -10,6 +10,7 @@
 mod access;
 mod config;
 mod http;
+mod live;
 mod worker;
 
 use std::net::SocketAddr;
@@ -113,7 +114,9 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
         http_addr = Some(listener.local_addr()?);
         tracing::info!(addr = %listener.local_addr()?, "serve role listening");
-        let router = http::router(pool.clone(), studio.clone(), config.leptos.clone());
+        let live = live::Live::new(shutdown_rx.clone());
+        tasks.spawn(live.clone().relay(studio.clone()));
+        let router = http::router(pool.clone(), studio.clone(), live, config.leptos.clone());
         let mut stop = shutdown_rx.clone();
         tasks.spawn(async move {
             axum::serve(listener, router)

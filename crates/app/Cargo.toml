@@ -16,6 +16,7 @@ anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
 db.workspace = true
+futures-util.workspace = true
 leptos = { workspace = true, features = ["ssr"] }
 leptos_axum.workspace = true
 providers.workspace = true

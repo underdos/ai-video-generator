@@ -6,6 +6,7 @@ pub mod api_keys;
 pub mod components;
 pub mod final_video;
 pub mod idea_gate;
+pub mod live;
 pub mod niche_style;
 pub mod niches;
 pub mod operator_access;
