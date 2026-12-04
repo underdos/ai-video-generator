@@ -10,14 +10,14 @@ Last updated 2026-12-04, on the second server (see ENV.md).
 - Rules (user): at most two agents at once on the second server (was one); remove each worktree and branch right after its merge. See ENV.md "Run rules".
 
 ## Status
-Merged into `spec/1-ai-video-generator` (17 of 30): #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14, #15, #17, #19, #25.
+Merged into `spec/1-ai-video-generator` (19 of 30): #2–#15, #17, #18, #19, #25, #26.
 
-In progress: #26 (implementer running in parallel).
+In progress: #22 (implementer).
 
-Not started: #16, #18, #20–#24, #27–#31.
+Not started: #16, #20, #21, #23, #24, #27–#31.
 
 ## Next, in order
-1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #18 (uses #19's expiry setting), #20, #21; #22 (#7, #12); #26 (#13, #12); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15); later #23, #24, #27, #28.
+1. Frontier, at most two agents at once (user allowed parallel on the second server), preferring tickets that unblock the most: #20, #21; #27 (#26, #19); #28 (#26); #29 (#13); #30 (#13, #10); #16 (#14, #3, #15); #31 (#14, #15); later #23, #24, #27, #28.
 2. When all are merged: run the `code-review` skill on the integration branch and fix its findings in one implementer. Then comment on and close #2–#31 and spec #1, and report the branch.
 
 ## Blocking graph (ticket <- blockers)
@@ -35,6 +35,8 @@ Next free migration number: 0015 (#15's branch may already use it; check `crates
 - #13: a real Production needs a Niche music library until #29. The DejaVu caption font was added to the Dockerfile and CI (unverified).
 - #14: retention is a fixed 14-day default (setting in #31). "Captions terbakar" follows the current Niche setting. Clipboard needs HTTPS.
 - #17: "Tolak semua" ends the Production. Ideas are scored by a second Opus call after unstructured web search. A missing YouTube key skips that source. The web_search tool version is unverified live.
+- #18: expired Backlog entries stay listed 7 days; "N kedaluwarsa minggu ini" = expired in the past week (could mean expiring this week).
+- #26: fal.ai video prices/clip lengths/field names are unverified live; the still goes as a base64 data URI (size limit untested); music isn't in the estimate; Storyboard Gate Autopilot holds when any Scene was downgraded.
 - #25: Dry Runs keep running at the limit; a running step finishes and can overshoot it. Default limit $150.
 - #19: Story Gate Autopilot passes only with no Content Rule violation and all claims evidenced; Backlog expiry range 1–30 days (default 7). Budget pause under Autopilot is for #26.
 - #15: `Queue::retry` now runs in the caller's transaction (fenced like complete/fail). The failed screen hides the live Now card, although the design still shows it.
