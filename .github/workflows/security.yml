@@ -1,0 +1,105 @@
+name: Security
+
+# DevSecOps checks (spec #1, US 102–104). The same commands run locally; see
+# README "Security checks".
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # New advisories appear without code changes: re-scan main weekly.
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+# Least privilege: the scans only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Not covered by Dependabot: bump the version and the SHA-256 of
+  # gitleaks_<version>_linux_x64.tar.gz (from the release's checksums.txt) together.
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  cargo-deny:
+    name: cargo-deny (advisories, licenses, bans, sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      # Policy: deny.toml. Fails on any vulnerability, unmaintained/unsound/yanked
+      # crate, disallowed license, banned crate, or unknown source.
+      - run: cargo deny --locked check --show-stats
+
+  gitleaks:
+    name: gitleaks (secrets in git history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: a secret removed in a later commit is still leaked.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      # Config: .gitleaks.toml (default rules + documented allowlists).
+      - name: Scan every commit
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --exit-code 1 .'
+
+  trivy-fs:
+    name: Trivy (repository filesystem)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: trivy
+      # Dependency vulnerabilities (Cargo.lock), committed secrets, and
+      # Dockerfile misconfigurations.
+      - name: Scan repository
+        run: >-
+          trivy fs --scanners vuln,secret,misconfig
+          --severity HIGH,CRITICAL --exit-code 1 --skip-dirs target .
+
+  trivy-image:
+    name: Trivy (Docker image)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: trivy
+      - name: Build image
+        run: docker build --tag ai-video-generator:scan .
+      # --ignore-unfixed: a HIGH/CRITICAL with no Debian fix yet can't be acted
+      # on and would block every build; fixable ones fail the job (the
+      # Dockerfile upgrades packages, so a fix lands on the next build).
+      - name: Scan image
+        run: >-
+          trivy image --scanners vuln,secret
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          ai-video-generator:scan
