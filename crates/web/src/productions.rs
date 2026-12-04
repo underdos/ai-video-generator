@@ -620,6 +620,7 @@ mod convert {
             Provider::Fal => "fal.ai",
             Provider::ElevenLabs => "ElevenLabs",
             Provider::YouTube => "YouTube",
+            Provider::Telegram => "Telegram",
         };
         format!("{what} ({who})")
     }

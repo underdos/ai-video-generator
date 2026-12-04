@@ -1,7 +1,7 @@
 //! The single binary's wiring: configuration, roles, and startup.
 //!
 //! One binary runs two roles (spec #1, "Process shape"):
-//! - `serve`: web UI, HTTP API, and the Schedule ticker (later also the Telegram bot),
+//! - `serve`: web UI, HTTP API, the Schedule ticker, and the Telegram bot,
 //! - `work`: the Production worker.
 //!
 //! With no subcommand both roles run in one process. Every role connects to
@@ -23,6 +23,7 @@ use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::research::youtube::YouTubeTrends;
 use providers::speech::ElevenLabsSpeech;
+use providers::telegram::HttpTelegram;
 use providers::video::FalVideo;
 use providers::voices::HttpVoiceCatalog;
 use studio::{AssetStore, Studio};
@@ -115,7 +116,13 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         ],
         ..Providers::unavailable()
     };
-    let studio = studio.with_providers(real_providers);
+    let telegram = Arc::new(HttpTelegram::new(
+        &config.provider_endpoints,
+        studio.key_store(),
+    ));
+    let studio = studio
+        .with_providers(real_providers)
+        .with_telegram(telegram);
 
     if role.serves() {
         let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
@@ -124,6 +131,11 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         let live = live::Live::new(shutdown_rx.clone());
         tasks.spawn(live.clone().relay(studio.clone()));
         tasks.spawn(schedules::run(studio.clone(), shutdown_rx.clone()));
+        let (bot_studio, bot_shutdown) = (studio.clone(), shutdown_rx.clone());
+        tasks.spawn(async move {
+            telegram::run(bot_studio, bot_shutdown).await;
+            Ok(())
+        });
         let router = http::router(pool.clone(), studio.clone(), live, config.leptos.clone());
         let mut stop = shutdown_rx.clone();
         tasks.spawn(async move {

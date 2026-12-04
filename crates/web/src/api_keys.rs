@@ -17,6 +17,8 @@ pub enum KeyProvider {
     Fal,
     ElevenLabs,
     YouTube,
+    /// The Telegram bot token, on its own settings tab.
+    Telegram,
 }
 
 impl KeyProvider {
@@ -27,6 +29,7 @@ impl KeyProvider {
             KeyProvider::Fal => "fal",
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::YouTube => "youtube",
+            KeyProvider::Telegram => "telegram",
         }
     }
 
@@ -37,6 +40,7 @@ impl KeyProvider {
             KeyProvider::Fal => "fal.ai",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::YouTube => "YouTube Data API",
+            KeyProvider::Telegram => "Telegram Bot",
         }
     }
 
@@ -47,6 +51,7 @@ impl KeyProvider {
             KeyProvider::Fal => "fal.ai",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::YouTube => "YouTube",
+            KeyProvider::Telegram => "Telegram",
         }
     }
 
@@ -57,12 +62,13 @@ impl KeyProvider {
             KeyProvider::Fal => "Gambar & video generatif",
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::YouTube => "Sinyal tren",
+            KeyProvider::Telegram => "Notifikasi & aksi gate",
         }
     }
 
     /// Productions cannot run without this key; the wizard waits for it.
     pub fn required(self) -> bool {
-        !matches!(self, KeyProvider::YouTube)
+        !matches!(self, KeyProvider::YouTube | KeyProvider::Telegram)
     }
 
     pub fn icon(self) -> IconName {
@@ -71,6 +77,7 @@ impl KeyProvider {
             KeyProvider::Fal => IconName::Image,
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::YouTube => IconName::Youtube,
+            KeyProvider::Telegram => IconName::Send,
         }
     }
 
@@ -81,6 +88,7 @@ impl KeyProvider {
             KeyProvider::Fal => "API key fal.ai",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::YouTube => "API key YouTube",
+            KeyProvider::Telegram => "Token bot Telegram",
         }
     }
 
@@ -91,6 +99,7 @@ impl KeyProvider {
             KeyProvider::Fal => "api-key-fal",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::YouTube => "api-key-youtube",
+            KeyProvider::Telegram => "api-key-telegram",
         }
     }
 }
@@ -103,6 +112,7 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::Fal => KeyProvider::Fal,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::YouTube => KeyProvider::YouTube,
+            studio::Provider::Telegram => KeyProvider::Telegram,
         }
     }
 }
@@ -115,6 +125,7 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::Fal => studio::Provider::Fal,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::YouTube => studio::Provider::YouTube,
+            KeyProvider::Telegram => studio::Provider::Telegram,
         }
     }
 }

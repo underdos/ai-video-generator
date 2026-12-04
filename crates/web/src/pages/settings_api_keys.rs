@@ -5,8 +5,8 @@ use super::api_key_list::ApiKeyList;
 use crate::components::{Icon, IconName, Tab, Tabs, TopBar};
 
 /// `/pengaturan` · S1-04 Pengaturan · API Keys (`HqoXy`): every provider
-/// key, masked, with replace. The Telegram and Password tabs arrive with
-/// their own tickets.
+/// key, masked, with replace. The Password tab arrives with its own
+/// ticket; Telegram is [`super::SettingsTelegram`].
 #[component]
 pub fn SettingsApiKeys() -> impl IntoView {
     view! {
@@ -26,7 +26,7 @@ pub fn SettingsApiKeys() -> impl IntoView {
         >
             <Tabs label="Pengaturan">
                 <Tab label="API Keys" active=true />
-                <Tab label="Telegram" />
+                <Tab label="Telegram" href=crate::telegram::TELEGRAM_SETTINGS_PATH.to_owned() />
                 <Tab label="Password" />
             </Tabs>
             <div data-pencil-id="N8Vgpe" class="flex w-[820px] max-w-full flex-col gap-[10px]">

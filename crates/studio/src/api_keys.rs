@@ -86,16 +86,21 @@ impl Studio {
     pub async fn api_keys(&self) -> Result<Vec<ApiKeyStatus>, Error> {
         let mut statuses = Vec::with_capacity(Provider::ALL.len());
         for provider in Provider::ALL {
-            let state = match self.stored_key(provider).await? {
-                Some((key, quota_used_percent)) => ApiKeyState::Saved {
-                    masked: mask(key.expose()),
-                    quota_used_percent,
-                },
-                None => ApiKeyState::Empty,
-            };
+            let state = self.api_key_state(provider).await?;
             statuses.push(ApiKeyStatus { provider, state });
         }
         Ok(statuses)
+    }
+
+    /// What the Operator sees of `provider`'s key.
+    pub(crate) async fn api_key_state(&self, provider: Provider) -> Result<ApiKeyState, Error> {
+        Ok(match self.stored_key(provider).await? {
+            Some((key, quota_used_percent)) => ApiKeyState::Saved {
+                masked: mask(key.expose()),
+                quota_used_percent,
+            },
+            None => ApiKeyState::Empty,
+        })
     }
 
     /// Tests `key` against `provider` and, if accepted, saves it encrypted,
@@ -139,6 +144,9 @@ impl Studio {
         .execute(&self.pool)
         .await?;
         tracing::info!(provider = provider.slug(), "API key saved");
+        if provider == Provider::Telegram {
+            self.telegram_bot_changed().await?;
+        }
 
         Ok(ApiKeyStatus {
             provider,

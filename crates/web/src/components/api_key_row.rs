@@ -22,6 +22,9 @@ pub fn ApiKeyRow(
     /// Show the entry form right away while no key is saved (setup wizard).
     #[prop(optional)]
     open_when_empty: bool,
+    /// Replaces the provider's row title, e.g. with the bot's `@username`.
+    #[prop(optional, into)]
+    title: Option<Signal<String>>,
 ) -> impl IntoView {
     let save = ServerAction::<SaveApiKey>::new();
     let key = RwSignal::new(String::new());
@@ -114,7 +117,7 @@ pub fn ApiKeyRow(
         view! {
             <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
                 <p class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]">
-                    {provider.title()}
+                    {move || title.map_or_else(|| provider.title().to_owned(), |title| title.get())}
                 </p>
                 <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
                     {provider.usage()}

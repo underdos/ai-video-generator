@@ -2,7 +2,7 @@
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
 //! [`image`], [`video`], [`music`], [`research`]; sound effects, Quality
-//! Check, and the notifier join later the same way). Each trait has a real HTTP adapter
+//! Check join later the same way; the notifier is [`telegram`]). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -18,6 +18,7 @@ pub mod music;
 pub mod research;
 pub mod speech;
 pub mod stand_in;
+pub mod telegram;
 pub mod video;
 pub mod voices;
 pub mod writer;

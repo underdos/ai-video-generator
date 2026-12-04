@@ -29,10 +29,14 @@ pub enum Provider {
     ElevenLabs,
     /// YouTube Data API: trend signals.
     YouTube,
+    /// Telegram bot token: notifications and gate actions. Entered on its
+    /// own settings tab, so it is not in [`Provider::ALL`].
+    Telegram,
 }
 
 impl Provider {
-    /// Every provider, in the order the UI lists them.
+    /// Every provider on the API Keys tab, in the order the UI lists them
+    /// (the Telegram bot has a tab of its own, and spends nothing).
     pub const ALL: [Provider; 4] = [
         Provider::Anthropic,
         Provider::Fal,
@@ -47,12 +51,14 @@ impl Provider {
             Provider::Fal => "fal",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
+            Provider::Telegram => "telegram",
         }
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
+            .chain([Provider::Telegram])
             .find(|provider| provider.slug() == slug)
     }
 }
@@ -85,6 +91,8 @@ pub struct ProviderEndpoints {
     pub fal_queue: String,
     pub elevenlabs: String,
     pub youtube: String,
+    /// The Telegram Bot API.
+    pub telegram: String,
 }
 
 impl ProviderEndpoints {
@@ -96,6 +104,7 @@ impl ProviderEndpoints {
             fal_queue: "https://queue.fal.run".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
+            telegram: "https://api.telegram.org".into(),
         }
     }
 
@@ -107,7 +116,8 @@ impl ProviderEndpoints {
             fal: base.clone(),
             fal_queue: base.clone(),
             elevenlabs: base.clone(),
-            youtube: base,
+            youtube: base.clone(),
+            telegram: base,
         }
     }
 }
@@ -174,6 +184,10 @@ impl HttpKeyValidator {
                     ("maxResults", "1"),
                     ("key", key),
                 ]),
+            // Who the bot is: free, and needs a valid token.
+            Provider::Telegram => self
+                .client
+                .get(format!("{}/bot{key}/getMe", self.endpoints.telegram)),
         };
 
         let response = match request.send().await {
@@ -213,7 +227,8 @@ impl KeyValidator for HttpKeyValidator {
     }
 }
 
-/// A failed request, described without its URL (YouTube's carries the key).
+/// A failed request, described without its URL (YouTube's and Telegram's
+/// carry the key).
 fn request_failed(error: &reqwest::Error) -> KeyCheck {
     if error.is_builder() {
         return KeyCheck::Rejected {
@@ -239,9 +254,15 @@ pub(crate) fn reason(status: StatusCode, body: &Value) -> String {
         Some(text) => format!("{} {text}", status.as_u16()),
         None => status.as_u16().to_string(),
     };
-    let message = ["/error/message", "/detail/message", "/detail", "/message"]
-        .into_iter()
-        .find_map(|pointer| body.pointer(pointer).and_then(Value::as_str));
+    let message = [
+        "/error/message",
+        "/detail/message",
+        "/detail",
+        "/message",
+        "/description",
+    ]
+    .into_iter()
+    .find_map(|pointer| body.pointer(pointer).and_then(Value::as_str));
     match message {
         Some(message) if !message.trim().is_empty() => format!("{status_line}: {}", message.trim()),
         _ => status_line,
