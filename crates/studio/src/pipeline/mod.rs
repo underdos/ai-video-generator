@@ -140,6 +140,10 @@ pub(crate) enum StepOutcome {
     Advance { detail: String },
     /// Pause at `gate` until the Operator answers it.
     Wait { gate: Gate, detail: String },
+    /// Pause for the Operator's budget decision (US 67): even with every
+    /// Scene Downgraded, `estimate` is over the Video Budget. Autopilot
+    /// never passes it.
+    BudgetPause { estimate: Cost },
 }
 
 /// Why a step did not finish.
@@ -521,6 +525,9 @@ impl Studio {
                 .await?;
                 // A Production waiting for the Operator does not hold a place.
                 admit(&mut tx, now).await?;
+            }
+            StepOutcome::BudgetPause { estimate } => {
+                crate::budget_pause::pause(&mut tx, production, step, estimate, now).await?;
             }
         }
         if Queue::complete(&mut tx, job, now).await? {

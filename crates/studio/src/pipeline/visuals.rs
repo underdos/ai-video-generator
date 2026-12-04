@@ -17,10 +17,12 @@
 //! Animated Stills cost nothing here; the Compositor makes them at
 //! assembly.
 //!
-//! Slice 4 (#27): when even Downgrading everything leaves the estimate over
-//! the Video Budget, the Production must pause for the Operator, even under
-//! Autopilot. For now it is logged and the Production goes on with Animated
-//! Stills only.
+//! When even Downgrading everything leaves the estimate over the Video
+//! Budget, the step ends in a budget decision pause
+//! ([`StepOutcome::BudgetPause`], US 67) instead, even under Autopilot; the
+//! Operator answers it with `Studio::decide_budget`. The Storyboard step's
+//! plan is not recorded then, so it is planned afresh when the step runs
+//! again.
 
 use std::time::Duration;
 
@@ -170,15 +172,24 @@ fn scene_list(numbers: &[u32]) -> String {
     }
 }
 
+/// What [`enforce_budget`] decided.
+struct Enforced {
+    /// The estimate before any Downgrade.
+    first_estimate: Cost,
+    /// The estimate after the Downgrade.
+    estimate: Cost,
+    /// The estimate fits the Video Budget.
+    fits: bool,
+}
+
 /// Downgrades as many of the Motion Clip Scenes that have no clip yet as
-/// the Video Budget needs, within `tx`. Returns the estimate before any
-/// Downgrade and the numbers of the Scenes Downgraded.
+/// the Video Budget needs, within `tx`.
 async fn enforce_budget(
     ctx: &StepContext<'_>,
     tx: &mut PgConnection,
     scenes: &mut [PlannedScene],
     model: &str,
-) -> Result<(Cost, Vec<u32>, bool), StepError> {
+) -> Result<Enforced, StepError> {
     let video = ctx.providers().video.as_ref();
     let spent = ledger::production_total(tx, ctx.production.id.get()).await?;
     let mut committed = spent;
@@ -201,6 +212,7 @@ async fn enforce_budget(
     let estimate = committed + planned.iter().copied().sum::<Cost>();
     let budget = Cost::from_cents(ctx.production.video_budget.cents());
     let decision = ledger::downgrade(budget, committed, &planned);
+    let kept: Cost = planned.iter().skip(decision.count).copied().sum();
     let mut downgraded: Vec<u32> = Vec::with_capacity(decision.count);
     for &index in candidates.iter().take(decision.count) {
         let scene = &mut scenes[index];
@@ -223,13 +235,19 @@ async fn enforce_budget(
         );
         super::log_event(tx, ctx.production.id, ctx.step, &message, ctx.now()).await?;
     }
-    Ok((estimate, downgraded, decision.fits))
+    Ok(Enforced {
+        first_estimate: estimate,
+        estimate: committed + kept,
+        fits: decision.fits,
+    })
 }
 
 /// Plans the visuals of every Scene once, at the end of the Storyboard
 /// step: Motion Clips on the Niche's video model, Downgraded as the Video
-/// Budget needs. Does nothing once planned.
-pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<(), StepError> {
+/// Budget needs. Does nothing once planned. Returns the estimate when even
+/// every Scene Downgraded is over the Video Budget: the plan is then not
+/// recorded, and the Production pauses for a budget decision.
+pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<Option<Cost>, StepError> {
     let mut tx = ctx.begin().await?;
     let planned: Option<i64> = sqlx::query_scalar(
         "SELECT first_estimate_micros FROM productions WHERE id = $1 FOR UPDATE",
@@ -238,7 +256,7 @@ pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<(), StepError> {
     .fetch_one(&mut *tx)
     .await?;
     if planned.is_some() {
-        return Ok(());
+        return Ok(None);
     }
     let estimate = match &ctx.production.niche.style.video_model {
         None => {
@@ -251,16 +269,21 @@ pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<(), StepError> {
             ledger::production_total(&mut tx, ctx.production.id.get()).await?
         }
         Some(model) => {
-            sqlx::query("UPDATE scenes SET visual_kind = 'motion_clip' WHERE production_id = $1")
-                .bind(ctx.production.id.get())
-                .execute(&mut *tx)
-                .await?;
+            // Planned afresh: a plan left by a budget decision pause goes.
+            sqlx::query(
+                "UPDATE scenes SET visual_kind = 'motion_clip', downgraded = false, \
+                 visual_kind_chosen = false WHERE production_id = $1",
+            )
+            .bind(ctx.production.id.get())
+            .execute(&mut *tx)
+            .await?;
             let mut scenes = planned_scenes(&mut tx, ctx.production.id).await?;
-            let (estimate, _, fits) = enforce_budget(ctx, &mut tx, &mut scenes, model).await?;
-            if !fits {
-                over_budget(ctx, &mut tx).await?;
+            let enforced = enforce_budget(ctx, &mut tx, &mut scenes, model).await?;
+            if !enforced.fits {
+                tx.commit().await?;
+                return Ok(Some(enforced.estimate));
             }
-            estimate
+            enforced.first_estimate
         }
     };
     sqlx::query("UPDATE productions SET first_estimate_micros = $2 WHERE id = $1")
@@ -269,7 +292,7 @@ pub(super) async fn plan(ctx: &StepContext<'_>) -> Result<(), StepError> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(None)
 }
 
 /// How many of the Production's Scenes are Downgraded: a budget decision
@@ -283,25 +306,17 @@ pub(super) async fn downgraded(ctx: &StepContext<'_>) -> Result<i64, StepError> 
     Ok(count)
 }
 
-/// Even with every Motion Clip Downgraded, the estimate is over the Video
-/// Budget. The budget decision pause (#27) goes here.
-async fn over_budget(ctx: &StepContext<'_>, tx: &mut PgConnection) -> Result<(), StepError> {
-    let message = format!(
-        "Perkiraan biaya tetap melebihi Video Budget {} meski semua Scene sudah Animated Still",
-        ctx.production.video_budget
-    );
-    super::log_event(tx, ctx.production.id, ctx.step, &message, ctx.now()).await?;
-    Ok(())
-}
-
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     let model = ctx.production.niche.style.video_model.clone();
     let mut tx = ctx.begin().await?;
     let mut scenes = planned_scenes(&mut tx, ctx.production.id).await?;
     if let Some(model) = &model {
-        let (_, _, fits) = enforce_budget(ctx, &mut tx, &mut scenes, model).await?;
-        if !fits {
-            over_budget(ctx, &mut tx).await?;
+        let enforced = enforce_budget(ctx, &mut tx, &mut scenes, model).await?;
+        if !enforced.fits {
+            tx.commit().await?;
+            return Ok(StepOutcome::BudgetPause {
+                estimate: enforced.estimate,
+            });
         }
     } else {
         // The Niche stopped making Motion Clips after the Storyboard Gate.

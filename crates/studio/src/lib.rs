@@ -7,6 +7,7 @@
 
 mod api_keys;
 mod assets;
+mod budget_pause;
 mod cast;
 mod character_references;
 mod clock;
@@ -39,6 +40,7 @@ use db::PgPool;
 
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
 pub use assets::{AssetKind, AssetStore};
+pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
 pub use clock::{Clock, ManualClock, SystemClock};

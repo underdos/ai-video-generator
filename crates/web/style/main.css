@@ -112,6 +112,15 @@
   );
 }
 
+/* S4-02 budget decision card (jZt6w): a soft warning glow from the top-left corner. */
+@utility bg-gradient-budget-decision {
+  background-image: radial-gradient(
+    120% 160% at 0% 0%,
+    color-mix(in srgb, var(--warning) 12%, transparent),
+    transparent
+  );
+}
+
 /* S1-14 "Now" card: a red glow from the top-left corner. */
 @utility bg-gradient-live-card {
   background-image: radial-gradient(

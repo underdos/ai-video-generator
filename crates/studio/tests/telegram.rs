@@ -238,6 +238,50 @@ async fn the_storyboard_gate_links_to_the_web_ui_and_the_final_video_to_its_down
 }
 
 #[tokio::test]
+async fn a_budget_decision_pause_is_sent_with_its_numbers_and_a_link_to_decide() {
+    let images = StandInImages::new();
+    images.script().charge(Cost::from_cents(4));
+    let providers = Providers {
+        images: Arc::new(images),
+        ..Providers::stand_ins()
+    };
+    let (harness, telegram) = linked(studio_with(providers).await).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Jembatan Ancol".into(),
+            format: None,
+            video_budget: Some(Usd::from_cents(10)),
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    work_to_storyboard_gate(studio, id).await;
+    studio.deliver_notifications().await.unwrap();
+
+    let message = last(&telegram);
+    assert_eq!(message.title, "⚖️ Keputusan biaya menunggu");
+    assert_eq!(
+        message.lines[1],
+        "Perkiraan $0.16 · Video Budget $0.10 · terpakai $0.16"
+    );
+    assert_eq!(
+        message.buttons,
+        vec![vec![link(
+            "Putuskan di web ↗",
+            &format!("/produksi/{}", id.get())
+        )]]
+    );
+    assert!(
+        !titles(&telegram).contains(&"✋ Storyboard Gate menunggu".to_owned()),
+        "{:?}",
+        titles(&telegram)
+    );
+}
+
+#[tokio::test]
 async fn a_failed_production_is_sent_with_its_step_and_a_retry_button() {
     let writer = StandInWriter::new();
     writer

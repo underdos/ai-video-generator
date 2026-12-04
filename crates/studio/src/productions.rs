@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::niches::{MAX_DURATION_SECONDS, MIN_DURATION_SECONDS};
 use crate::pipeline::{self, Step};
-use crate::{AspectRatio, Cost, Error, Format, NicheId, SpendingEntry, Studio, Usd};
+use crate::{AspectRatio, BudgetPause, Cost, Error, Format, NicheId, SpendingEntry, Studio, Usd};
 
 /// Identifies a Production.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -91,6 +91,8 @@ pub enum ProductionStatus {
     Failed,
     /// The Operator rejected it at a Review Gate; it ended there.
     Rejected,
+    /// The Operator cancelled it at a budget decision; it ended there.
+    Cancelled,
 }
 
 impl ProductionStatus {
@@ -102,6 +104,7 @@ impl ProductionStatus {
             ProductionStatus::Done => "done",
             ProductionStatus::Failed => "failed",
             ProductionStatus::Rejected => "rejected",
+            ProductionStatus::Cancelled => "cancelled",
         }
     }
 
@@ -113,6 +116,7 @@ impl ProductionStatus {
             ProductionStatus::Done,
             ProductionStatus::Failed,
             ProductionStatus::Rejected,
+            ProductionStatus::Cancelled,
         ]
         .into_iter()
         .find(|status| status.code() == code)
@@ -191,6 +195,8 @@ pub struct Production {
     /// Whether the Monthly Spending Limit holds it: it would run, but the
     /// month's spending has reached the limit.
     pub paused: bool,
+    /// The budget decision it waits for, if it paused for one (US 67).
+    pub budget_pause: Option<BudgetPause>,
     /// The Final Video file, once assembled.
     pub final_video: Option<PathBuf>,
     pub created_at: OffsetDateTime,
@@ -458,22 +464,29 @@ impl Studio {
             status,
             step_state,
         );
+        let video_budget = Usd::from_cents(row.try_get("video_budget_cents")?);
+        let spent = Ledger::new(self.pool.clone())
+            .production_total(id.0)
+            .await?;
+        let mut conn = self.pool.acquire().await?;
+        let budget_pause =
+            crate::budget_pause::budget_pause(&mut conn, id, video_budget, spent).await?;
+        drop(conn);
         Ok(Some(Production {
             id,
             niche: NicheId::from(row.try_get::<i64, _>("niche_id")?),
             niche_name: row.try_get("niche_name")?,
             idea: row.try_get("idea")?,
             format: parse_format(&aspect_ratio, duration_seconds)?,
-            video_budget: Usd::from_cents(row.try_get("video_budget_cents")?),
+            video_budget,
             dry_run,
             status,
             step,
             steps,
             error: row.try_get("error")?,
-            spent: Ledger::new(self.pool.clone())
-                .production_total(id.0)
-                .await?,
+            spent,
             paused,
+            budget_pause,
             final_video: final_video.map(|key| self.assets.path(id, &key)),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
