@@ -180,6 +180,7 @@ fn timeline(width: u32, height: u32, scenes: Vec<SceneVisual>) -> Timeline {
         voices: Vec::new(),
         music: None,
         ducking: Ducking::default(),
+        sound_effects: Vec::new(),
         captions: None,
     }
 }
@@ -312,6 +313,41 @@ async fn background_music_sits_at_the_chosen_ducking_level_under_a_line() {
             "music is {lowered:.1} dB lower under the Line, not {decibels} dB"
         );
     }
+}
+
+#[tokio::test]
+async fn a_sound_effect_plays_at_its_moment_without_ducking_the_music() {
+    let dir = TempDir::new();
+    let still = black_still(&dir);
+    let music = tone(&dir, "music.wav", 220, 2.5);
+    let effect = tone(&dir, "effect.wav", 3000, 1.0);
+    let output = dir.join("effect.mp4");
+    let mut timeline = timeline(160, 284, vec![still_scene(&still, Motion::ZoomIn, 5.0)]);
+    timeline.music = Some(music);
+    timeline.sound_effects = vec![PlacedAudio {
+        path: effect,
+        start: Duration::from_secs(2),
+    }];
+
+    Compositor::default()
+        .render(&timeline, &output)
+        .await
+        .expect("renders");
+
+    let effect_before = band_level(&output, 0.5, 3000);
+    let effect_at = band_level(&output, 2.0, 3000);
+    assert!(
+        effect_at - effect_before >= 20.0,
+        "the Sound Effect is not heard at its moment: {effect_before:.1} dB before, \
+         {effect_at:.1} dB at 2 s"
+    );
+    let music_before = band_level(&output, 0.5, 220);
+    let music_at = band_level(&output, 2.0, 220);
+    assert!(
+        (music_before - music_at).abs() <= 2.0,
+        "the music is ducked under a Sound Effect: {music_before:.1} dB before, \
+         {music_at:.1} dB during"
+    );
 }
 
 #[tokio::test]

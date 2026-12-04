@@ -719,6 +719,7 @@ mod convert {
             Capability::Video => "Motion Clip",
             Capability::Music => "Musik",
             Capability::Research => "Riset",
+            Capability::SoundEffects => "Sound Effect",
             Capability::Quality => "Quality Check",
         };
         let who = match provider {

@@ -69,6 +69,9 @@ pub struct StoryBrief {
     /// The Niche's Recurring Characters, whom the Story may cast by name
     /// next to the Narrator and any new Characters it invents.
     pub characters: Vec<CharacterBrief>,
+    /// Whether the Niche has Sound Effects on: only then does the writer
+    /// mark Sound Effect moments in the Scenes.
+    pub sound_effects: bool,
     /// Set when the Operator asked for a revision of an earlier Story.
     pub revision: Option<StoryRevision>,
 }
@@ -118,6 +121,22 @@ pub struct SceneDraft {
     /// What the Scene shows, as guidance for its still.
     pub visual_description: String,
     pub lines: Vec<LineDraft>,
+    /// The Sound Effect moments the Scene calls for; often none.
+    pub sound_effects: Vec<SoundEffectDraft>,
+}
+
+/// A Sound Effect moment the writer marked in a Scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundEffectDraft {
+    /// What it sounds like, a few words, e.g. `Pintu besi berderit`.
+    pub description: String,
+    /// The Line of the Scene it plays with (0 = the first).
+    pub line: u32,
+    /// The word of that Line it lands on; `None` plays it as the Line
+    /// starts.
+    pub word: Option<String>,
+    /// How long it lasts, in milliseconds.
+    pub duration_ms: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

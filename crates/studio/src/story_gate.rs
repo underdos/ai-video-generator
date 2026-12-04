@@ -253,7 +253,9 @@ pub(crate) async fn load_draft(
     };
     let mut scenes = Vec::new();
     for scene in scene_rows(conn, production).await? {
+        let sound_effects = crate::sound_effects::drafts(conn, scene.id.get()).await?;
         scenes.push(SceneDraft {
+            sound_effects,
             beat: scene.beat,
             title: scene.title,
             visual_description: scene.visual_description,
@@ -317,6 +319,7 @@ pub(crate) async fn replace_scenes(
             .execute(&mut *conn)
             .await?;
         }
+        crate::sound_effects::insert(conn, scene_id, &scene.sound_effects).await?;
     }
     Ok(())
 }

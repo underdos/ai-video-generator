@@ -12,10 +12,9 @@
 //! Scene's duration, scaled to the frame, and their own audio is never used
 //! (US 70, 72, 82). Captions are burned in from the word timestamps
 //! ([`Captions`], in `captions`), and the music is ducked under the voices
-//! to the [`Ducking`] level with a sidechain compressor.
-//!
-//! Extension point for later work: Sound Effects are a new [`Timeline`]
-//! field handled in `filter_graph`.
+//! to the [`Ducking`] level with a sidechain compressor. Sound Effects are
+//! placed at their moments on top of the mix; only the voices duck the
+//! music.
 
 mod captions;
 mod motion;
@@ -60,6 +59,9 @@ pub struct Timeline {
     pub music: Option<PathBuf>,
     /// How far the music is lowered while a voice speaks.
     pub ducking: Ducking,
+    /// Sound Effects, each starting at its moment on the timeline. They
+    /// are heard over the voices and music but never lower the music.
+    pub sound_effects: Vec<PlacedAudio>,
     /// Word-by-word Captions to burn in; `None` for none.
     pub captions: Option<Captions>,
 }
@@ -173,6 +175,8 @@ const MUSIC_VOLUME: f32 = 0.3;
 /// the [`Ducking`] level keeps sets how far the music is lowered.
 const DUCKING: &str =
     "sidechaincompress=threshold=0.01:ratio=20:attack=10:release=300:makeup=1:level_sc=64";
+/// Sound Effect level (linear gain): under the voices, over the music.
+const SOUND_EFFECT_VOLUME: f32 = 0.6;
 const AUDIO_RATE: u32 = 48_000;
 
 impl Compositor {
@@ -399,7 +403,7 @@ fn arguments(timeline: &Timeline, captions: Option<&Path>, output: &Path) -> Vec
     args.push(["-y", "-hide_banner", "-loglevel", "error"]);
 
     // Inputs, in the order `filter_graph` numbers them: Scene visuals, the
-    // silent base track, voices, music.
+    // silent base track, voices, music, Sound Effects.
     for scene in &timeline.scenes {
         match &scene.visual {
             Visual::AnimatedStill { image, .. } => {
@@ -424,6 +428,10 @@ fn arguments(timeline: &Timeline, captions: Option<&Path>, output: &Path) -> Vec
     if let Some(music) = &timeline.music {
         args.push(["-stream_loop", "-1", "-i"]);
         args.path(music);
+    }
+    for effect in &timeline.sound_effects {
+        args.push(["-i"]);
+        args.path(&effect.path);
     }
 
     args.push(["-filter_complex", &filter_graph(timeline, captions)]);
@@ -485,8 +493,8 @@ impl Args {
 
 /// The `-filter_complex` graph: every Scene's visual with its motion,
 /// concatenated and captioned into `[v]`; voices delayed to their start and
-/// mixed over a silent base track, with the music ducked under them, into
-/// `[a]`.
+/// mixed over a silent base track, with the music ducked under them and the
+/// Sound Effects at their moments, into `[a]`.
 fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
     let (width, height, fps) = (timeline.width, timeline.height, timeline.fps);
     let scenes = timeline.scenes.len();
@@ -543,34 +551,62 @@ fn filter_graph(timeline: &Timeline, captions: Option<&Path>) -> String {
         mix.push(format!("[a{offset}]"));
     }
     let voices = mix.len();
+    let music_input = base + 1 + timeline.voices.len();
     let music = timeline.music.as_ref().map(|_| {
-        let input = base + 1 + timeline.voices.len();
         format!(
-            "[{input}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,\
-             volume={MUSIC_VOLUME}"
+            "[{music_input}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,\
+             volume={MUSIC_VOLUME}[music]"
         )
     });
-    match (music, voices) {
-        (None, 1) => graph.push(format!("[{base}:a]anull[a]")),
-        (None, _) => graph.push(format!(
-            "{}amix=inputs={voices}:duration=first:normalize=0[a]",
-            mix.concat()
-        )),
-        (Some(music), 1) => graph.push(format!(
-            "{music}[music];[{base}:a][music]amix=inputs=2:duration=first:normalize=0[a]"
-        )),
-        (Some(music), _) => {
+    // What is heard, mixed last: the voices (over the silent base track,
+    // so the mix lasts the whole video), the music, the Sound Effects.
+    let mut heard = vec!["[voices]".to_owned()];
+    match music {
+        Some(music) if voices > 1 => {
             // The voices, mixed, are both heard and the key that ducks the
             // music.
             graph.push(format!(
                 "{}amix=inputs={voices}:duration=first:normalize=0,asplit=2[voices][key]",
                 mix.concat()
             ));
-            graph.push(format!("{music}[music]"));
+            graph.push(music);
             let mix = 1.0 - timeline.ducking.remaining();
             graph.push(format!("[music][key]{DUCKING}:mix={mix:.4}[ducked]"));
-            graph.push("[voices][ducked]amix=inputs=2:duration=first:normalize=0[a]".into());
+            heard.push("[ducked]".into());
         }
+        music => {
+            if voices > 1 {
+                graph.push(format!(
+                    "{}amix=inputs={voices}:duration=first:normalize=0[voices]",
+                    mix.concat()
+                ));
+            } else {
+                graph.push(format!("[{base}:a]anull[voices]"));
+            }
+            if let Some(music) = music {
+                graph.push(music);
+                heard.push("[music]".into());
+            }
+        }
+    }
+    let first_effect = music_input + usize::from(timeline.music.is_some());
+    for (offset, effect) in timeline.sound_effects.iter().enumerate() {
+        let delay = effect.start.as_millis();
+        graph.push(format!(
+            "[{}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,\
+             volume={SOUND_EFFECT_VOLUME},adelay=delays={delay}:all=1[s{offset}]",
+            first_effect + offset
+        ));
+        heard.push(format!("[s{offset}]"));
+    }
+    if heard.len() == 1 {
+        graph.push("[voices]anull[a]".into());
+    } else {
+        graph.push(format!(
+            "{}amix=inputs={}:duration=first:normalize=0[a]",
+            heard.concat(),
+            heard.len()
+        ));
     }
     graph.join(";")
 }

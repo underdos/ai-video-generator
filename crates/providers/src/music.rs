@@ -118,7 +118,7 @@ impl ElevenLabsMusic {
             .await
             .map_err(|_| ProviderError::retryable("ElevenLabs broke off its answer"))?;
         if !status.is_success() {
-            return Err(refusal(status, &bytes, &key));
+            return Err(refusal("the music", status, &bytes, &key));
         }
         if bytes.is_empty() {
             return Err(ProviderError::retryable(
@@ -165,7 +165,7 @@ fn prompt(mood: &str) -> String {
 }
 
 /// A request that got no answer, described without its URL or key.
-fn request_failed(error: &reqwest::Error) -> ProviderError {
+pub(crate) fn request_failed(error: &reqwest::Error) -> ProviderError {
     let reason = if error.is_timeout() {
         "ElevenLabs did not answer in time"
     } else if error.is_connect() {
@@ -176,12 +176,13 @@ fn request_failed(error: &reqwest::Error) -> ProviderError {
     ProviderError::retryable(reason)
 }
 
-/// An error answer: busy or down is worth retrying; a refused key, an
-/// exhausted quota, a refused prompt, or an invalid request is not.
-fn refusal(status: StatusCode, body: &[u8], key: &str) -> ProviderError {
+/// An error answer to a request for `what` (e.g. `the music`): busy or
+/// down is worth retrying; a refused key, an exhausted quota, a refused
+/// prompt, or an invalid request is not.
+pub(crate) fn refusal(what: &str, status: StatusCode, body: &[u8], key: &str) -> ProviderError {
     let json: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let message = format!(
-        "ElevenLabs refused the music: {}",
+        "ElevenLabs refused {what}: {}",
         redact(&describe(status, &json), key)
     );
     if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {

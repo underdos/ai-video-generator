@@ -1,8 +1,8 @@
 //! Provider traits, real adapters, and stand-ins.
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
-//! [`image`], [`video`], [`music`], [`research`], [`quality`]; sound effects
-//! join later the same way; the notifier is [`telegram`]). Each trait has a real HTTP adapter
+//! [`image`], [`video`], [`music`], [`sound_effects`], [`research`],
+//! [`quality`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -17,6 +17,7 @@ pub mod keys;
 pub mod music;
 pub mod quality;
 pub mod research;
+pub mod sound_effects;
 pub mod speech;
 pub mod stand_in;
 pub mod telegram;
@@ -50,18 +51,21 @@ pub enum Capability {
     Music,
     /// Trend research: web search and trend signals.
     Research,
+    /// Sound Effects.
+    SoundEffects,
     /// Quality Checks of generated Scene visuals.
     Quality,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 7] = [
+    pub const ALL: [Capability; 8] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
         Capability::Video,
         Capability::Music,
         Capability::Research,
+        Capability::SoundEffects,
         Capability::Quality,
     ];
 
@@ -74,6 +78,7 @@ impl Capability {
             Capability::Video => "video",
             Capability::Music => "music",
             Capability::Research => "research",
+            Capability::SoundEffects => "sound_effects",
             Capability::Quality => "quality",
         }
     }
@@ -134,6 +139,7 @@ pub struct Providers {
     pub video: Arc<dyn video::VideoGenerator>,
     pub quality: Arc<dyn quality::QualityChecker>,
     pub music: Arc<dyn music::MusicSource>,
+    pub sound_effects: Arc<dyn sound_effects::SoundEffects>,
     /// Where trend research looks, in order.
     pub trends: Vec<Arc<dyn research::TrendSource>>,
 }
@@ -148,6 +154,7 @@ impl Providers {
             video: Arc::new(stand_in::StandInVideo::new()),
             quality: Arc::new(stand_in::StandInQuality::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
+            sound_effects: Arc::new(stand_in::StandInSoundEffects::new()),
             trends: vec![
                 Arc::new(stand_in::StandInTrends::web_search()),
                 Arc::new(stand_in::StandInTrends::youtube()),
@@ -166,7 +173,8 @@ impl Providers {
             images: unavailable.clone(),
             video: unavailable.clone(),
             quality: unavailable.clone(),
-            music: unavailable,
+            music: unavailable.clone(),
+            sound_effects: unavailable,
             trends: Vec::new(),
         }
     }

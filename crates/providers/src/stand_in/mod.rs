@@ -9,8 +9,8 @@
 //! Output is placeholder but real: Stories sized to the Word Budget, WAV
 //! voices with word timings at a steady pace, PNG stills, MP4 Motion Clips
 //! (made with `ffmpeg`, with a tone on their own audio track that the
-//! Compositor must discard), and a WAV music bed, so the Compositor can
-//! assemble a playable Final Video from them.
+//! Compositor must discard), a WAV music bed, and WAV Sound Effects, so the
+//! Compositor can assemble a playable Final Video from them.
 //! Trend sources report a few placeholder signals (or the ones a test sets),
 //! and the writer proposes Ideas from them, scoring Novelty by how many
 //! words they share with the Niche's past videos.
@@ -31,11 +31,12 @@ use crate::research::{
     Evidence, IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource,
     TrendSourceKind, Trends,
 };
+use crate::sound_effects::{SoundEffectRequest, SoundEffects};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::video::{VideoGenerator, VideoRequest};
 use crate::writer::{
-    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft, StoryBrief,
-    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
+    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError};
 
@@ -509,6 +510,11 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
                 title: format!("Scene {}", scene + 1),
                 beat,
                 visual_description: format!("Scene {}: {}{feedback}", scene + 1, brief.idea),
+                sound_effects: if brief.sound_effects {
+                    placeholder_sound_effects(scene)
+                } else {
+                    Vec::new()
+                },
                 lines: (0..lines_per_scene)
                     .map(|line| {
                         let index = scene * lines_per_scene + line;
@@ -539,6 +545,32 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
         scenes,
     }
 }
+
+/// What the stand-in writer's Sound Effects sound like, in turn.
+pub const STAND_IN_SOUND_EFFECTS: [&str; 3] = [
+    "Langkah kaki di lorong",
+    "Pintu besi berderit",
+    "Notifikasi HP",
+];
+
+/// Every other Scene (the first, third, ...) calls for one Sound Effect,
+/// 1.5 s long, with its first Line: the first Scene's lands on the Story's
+/// second word (`itu` in Indonesian), the others as their Line starts.
+fn placeholder_sound_effects(scene: u32) -> Vec<SoundEffectDraft> {
+    if !scene.is_multiple_of(2) {
+        return Vec::new();
+    }
+    let description = STAND_IN_SOUND_EFFECTS[(scene / 2) as usize % STAND_IN_SOUND_EFFECTS.len()];
+    vec![SoundEffectDraft {
+        description: description.to_owned(),
+        line: 0,
+        word: (scene == 0).then(|| SOUND_EFFECT_WORD.to_owned()),
+        duration_ms: 1_500,
+    }]
+}
+
+/// The word the stand-in writer's first Sound Effect lands on.
+const SOUND_EFFECT_WORD: &str = "itu";
 
 fn vocabulary(language: &str) -> &'static [&'static str] {
     match language {
@@ -972,6 +1004,59 @@ impl MusicSource for StandInMusic {
     }
 }
 
+/// Stands in for ElevenLabs sound effects: a 2.5 kHz tone as long as
+/// asked. It keeps every request it was sent.
+#[derive(Debug, Clone, Default)]
+pub struct StandInSoundEffects {
+    script: Script,
+    requests: Arc<Mutex<Vec<SoundEffectRequest>>>,
+}
+
+impl StandInSoundEffects {
+    /// The pitch of every stand-in Sound Effect, in Hz.
+    pub const FREQUENCY: f32 = 2_500.0;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<SoundEffectRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+impl SoundEffects for StandInSoundEffects {
+    fn sound_effect<'a>(
+        &'a self,
+        request: &'a SoundEffectRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+        let result = self.script.bill(Provider::ElevenLabs, || {
+            let samples =
+                (u64::from(SAMPLE_RATE) * u64::from(request.duration_ms.max(100)) / 1000) as usize;
+            Media {
+                bytes: encode::wav(
+                    &encode::tone(Self::FREQUENCY, 0.3, samples, SAMPLE_RATE),
+                    SAMPLE_RATE,
+                ),
+                extension: "wav",
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
 /// A capability whose real adapter is not plugged in: every call fails
 /// fatally, so a Production says so instead of silently using stand-ins.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1069,5 +1154,14 @@ impl MusicSource for Unavailable {
         _request: &'a MusicRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
         unavailable("music")
+    }
+}
+
+impl SoundEffects for Unavailable {
+    fn sound_effect<'a>(
+        &'a self,
+        _request: &'a SoundEffectRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        unavailable("sound effects")
     }
 }

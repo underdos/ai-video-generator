@@ -44,6 +44,7 @@ async fn setup(clip: Cost) -> Setup {
         video: Arc::new(video.clone()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
+        sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
         trends: Vec::new(),
     })
     .await;
