@@ -416,7 +416,10 @@ fn Changes(view: ReopenView) -> impl IntoView {
     }
     .into_any();
 
-    view! {
+    // The live estimate waits in a Suspense of its own: read under the
+    // page's Suspense it would re-render `Changes` (and make a new
+    // estimate) every time it resolves, without end on the server.
+    let page = view! {
         <form data-pencil-id="u9D2y" on:submit=on_submit class="flex min-h-0 flex-1 flex-col">
             <TopBar crumbs=vec!["Produksi".to_owned(), crumb] title="Buka ulang Produksi">
                 <Button button_type="submit" icon=IconName::RefreshCw disabled=Signal::derive(move || !can_submit())>
@@ -460,4 +463,6 @@ fn Changes(view: ReopenView) -> impl IntoView {
             </main>
         </form>
     }
+    .into_any();
+    view! { <Transition>{page}</Transition> }
 }
