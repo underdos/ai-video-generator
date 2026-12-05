@@ -1,0 +1,66 @@
+# Production stack on the VPS (spec #1: app + Postgres + Caddy with automatic
+# HTTPS). Copy this file and the Caddyfile to /opt/ai-video-generator on the
+# VPS; docs/deploy.md has the full setup.
+#
+# Files next to it on the VPS (never in git, never in GitHub):
+#   .env     DOMAIN=studio.example.com  (deploy.sh adds and updates APP_TAG)
+#   app.env  DATABASE_URL and MASTER_KEY, chmod 600
+#   db.env   POSTGRES_PASSWORD, chmod 600
+#
+# The release workflow runs deploy/deploy.sh here, which sets APP_TAG and runs
+# `docker compose pull && docker compose up -d`.
+
+services:
+  app:
+    image: ghcr.io/underdos/ai-video-generator:${APP_TAG:?run deploy.sh <version>, or set APP_TAG in .env}
+    # No command: one container serves the UI and runs the worker.
+    env_file: app.env
+    volumes:
+      # Working Files, Final Videos, and Publish Kits (DATA_DIR).
+      - appdata:/app/data
+    # Not published on the host: only Caddy reaches it.
+    expose:
+      - "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    # Pinned by digest; Dependabot bumps it within Postgres 16.
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    env_file: db.env
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ai_video_generator
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_video_generator"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  caddy:
+    # Pinned by digest; Dependabot bumps it within Caddy 2.
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  appdata:
+  pgdata:
+  caddy_data:
+  caddy_config:

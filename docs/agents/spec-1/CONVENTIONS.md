@@ -753,3 +753,18 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Web: `web::quality_check` (`QualityCheckView`, server fn `decide_quality_check` `/api/production/quality`, Json `{id, choice}`),
   `ProductionView.quality_check`. Detail page renders `QualityCheckCard` (`yghNi` + pause rule alert) from Visuals on; on a pause,
   a decision block (no design node), badge "Dijeda · QC", Now card hidden. Gaya & Suara tab: Quality Check card (no design node).
+
+## Release and CD (from #16)
+
+- `.github/workflows/release.yml`: release-please (push to `main`) → image job (Trivy gate, CycloneDX SBOMs on the
+  Release, push `X.Y.Z` + `latest` to GHCR with BuildKit provenance, signed attestations only on public repos or with
+  repo var `SIGNED_ATTESTATIONS=true`) → deploy job (`environment: production`, SSH, `deploy/deploy.sh`). Chained with
+  `needs`, not `release: published` (GITHUB_TOKEN releases don't trigger workflows). `workflow_dispatch` re-deploys a tag.
+- release-please uses `release-type: simple` + toml `extra-files` (`$.workspace.package.version` in `Cargo.toml`,
+  `$.package[?(!@.source)].version` in `Cargo.lock`): the `rust` type can't handle our workspace (no root `[package]`,
+  glob members). Every crate must keep `version.workspace = true`; `workflows.rs` checks it and the manifest version.
+- `deploy/deploy.sh` (runs on the VPS) is tested in `crates/app/tests/deploy.rs` with a fake `docker` on `PATH`.
+  Production stack: `deploy/docker-compose.yml` + `deploy/Caddyfile`; secrets stay in `app.env`/`db.env` on the VPS.
+  No workflow line may mention `MASTER_KEY` (`workflows.rs`). Operator setup: `docs/deploy.md`.
+- Validate workflows locally with actionlint (release binary; it runs shellcheck on `run:` blocks if on PATH).
+

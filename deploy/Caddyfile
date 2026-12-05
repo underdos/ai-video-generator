@@ -1,0 +1,5 @@
+# Caddy in front of the studio: automatic HTTPS for DOMAIN (set in .env).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

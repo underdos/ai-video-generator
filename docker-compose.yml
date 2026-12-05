@@ -2,7 +2,7 @@
 #   export MASTER_KEY=$(openssl rand -hex 32)   # back it up; it encrypts API keys
 #   docker compose up --build
 # then open http://localhost:3000 (health: http://localhost:3000/health).
-# Production (Caddy, GHCR image, CD) is set up by the release ticket.
+# Production (Caddy, GHCR image, CD): deploy/docker-compose.yml and docs/deploy.md.
 
 services:
   app:

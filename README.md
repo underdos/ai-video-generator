@@ -65,5 +65,12 @@ docker build -t ai-video-generator:scan . && \
 ```
 
 Dependabot (`.github/dependabot.yml`) opens weekly update PRs for Cargo, GitHub Actions, the Dockerfile base images, and
-`docker-compose.yml`. Every action is pinned to a commit SHA and every workflow declares `permissions`;
+both compose files. Every action is pinned to a commit SHA and every workflow declares `permissions`;
 `crates/app/tests/workflows.rs` enforces both.
+
+## Releases and deployment
+
+Merge the release-please PR to cut a release (tag, `CHANGELOG.md`, GitHub Release). The `Release` workflow then pushes the
+image to GHCR with SBOMs and provenance and, after the Operator approves the `production` environment, deploys it to the
+VPS with an automatic rollback if the health check fails. How it works and the one-time Operator setup:
+[`docs/deploy.md`](docs/deploy.md).

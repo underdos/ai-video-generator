@@ -37,9 +37,10 @@ updates:
       docker-images:
         patterns: ["*"]
 
-  # docker-compose.yml service images (pinned by digest).
+  # docker-compose.yml service images (pinned by digest): the local stack and
+  # the production stack in deploy/.
   - package-ecosystem: docker-compose
-    directory: /
+    directories: ["/", "/deploy"]
     schedule:
       interval: weekly
       day: monday
