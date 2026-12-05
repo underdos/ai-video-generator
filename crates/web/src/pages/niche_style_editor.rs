@@ -525,16 +525,18 @@ fn CaptionsCard(
     }
 }
 
-/// Quality Check of each Scene visual (US 19, 73–75): on/off and how many
-/// Motion Clip attempts a Scene gets before its Downgrade. The design has
-/// no node for it; it follows the Captions card (`KubqP`).
+/// S1-08 `Vbjaz` · Quality Check of each Scene visual (US 19, 73–75): on/off
+/// and how many Motion Clip attempts a Scene gets before its Downgrade.
 #[component]
 fn QualityCheckCard(enabled: RwSignal<bool>, attempts: RwSignal<String>) -> impl IntoView {
     let options: Vec<(String, String)> = (1..=5)
         .map(|n: u8| (n.to_string(), format!("{n} percobaan")))
         .collect();
     view! {
-        <section class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]">
+        <section
+            data-pencil-id="Vbjaz"
+            class="flex w-full flex-col gap-[var(--space-4)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
             <div class="flex flex-col gap-[var(--space-1)]">
                 <h2 class="text-[16px] font-medium text-[color:var(--text-primary)]">
                     "Quality Check"

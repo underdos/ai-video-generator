@@ -127,6 +127,7 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     assert!(html.contains(r#"aria-checked="true""#));
     assert!(html.contains("Karaoke"));
     assert!(html.contains("Aktifkan Quality Check"), "{html}");
+    assert!(html.contains(r#"data-pencil-id="Vbjaz""#), "{html}");
     assert!(html.contains("Maks percobaan Motion Clip"), "{html}");
     // The music library with its track count and moods.
     assert!(html.contains(&library.0.display().to_string()));

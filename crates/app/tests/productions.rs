@@ -554,6 +554,7 @@ async fn a_failed_quality_check_shows_each_scene_and_takes_the_operators_answer(
         "{paused}"
     );
     assert!(paused.contains("Buat ulang still"), "{paused}");
+    assert!(paused.contains(r#"data-pencil-id="vWDP5""#), "{paused}");
     assert!(paused.contains("Dijeda · QC"), "{paused}");
     assert_eq!(accepted.status, 200, "{}", accepted.body);
     assert_eq!(accepted.body, r#""Decided""#);

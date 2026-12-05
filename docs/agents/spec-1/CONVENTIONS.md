@@ -752,7 +752,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   status `waiting`; not a gate, ignores Autopilot). RegenerateStill reuses `storyboard::regenerate` via `still_regenerating`.
 - Web: `web::quality_check` (`QualityCheckView`, server fn `decide_quality_check` `/api/production/quality`, Json `{id, choice}`),
   `ProductionView.quality_check`. Detail page renders `QualityCheckCard` (`yghNi` + pause rule alert) from Visuals on; on a pause,
-  a decision block (no design node), badge "Dijeda · QC", Now card hidden. Gaya & Suara tab: Quality Check card (no design node).
+  a decision block (`vWDP5`), badge "Dijeda · QC", Now card hidden. Gaya & Suara tab: Quality Check card (`Vbjaz`).
 
 ## Reopen and Working Files retention (from #31)
 

@@ -254,7 +254,7 @@ fn LinkState(
         None if saved.get() => view! {
             <div class="flex flex-col gap-[10px]">
                 <code
-                    data-testid="telegram-link-command"
+                    data-pencil-id="n8zQM7"
                     class="w-fit rounded-[var(--radius-sm)] border border-[color:var(--border)] bg-[var(--surface-2)] px-[14px] py-[10px] font-mono text-[14px] text-[color:var(--text-primary)] select-all"
                 >
                     {command}
@@ -264,6 +264,7 @@ fn LinkState(
                         .map(|href| {
                             view! {
                                 <a
+                                    data-pencil-id="j4NYY"
                                     href=href
                                     target="_blank"
                                     rel="noopener"

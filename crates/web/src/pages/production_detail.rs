@@ -499,9 +499,9 @@ fn quality_row(scene: &SceneQualityView) -> impl IntoView + use<> {
 }
 
 /// S4-03 `yghNi`: the Quality Check of each Scene, then the pause rule
-/// (`S35XT3`). When an Animated Still failed too, the Operator has the
-/// still made again, uses it anyway, or cancels (US 75; the design has no
-/// node for these options).
+/// (`S35XT3`). When an Animated Still failed too, the decision block
+/// (`vWDP5`) lets the Operator have the still made again, use it anyway, or
+/// cancel (US 75).
 #[component]
 fn QualityCheckCard(id: i64, quality: QualityCheckView, version: RwSignal<u32>) -> impl IntoView {
     let decide = ServerAction::<DecideQualityCheck>::new();
@@ -522,6 +522,7 @@ fn QualityCheckCard(id: i64, quality: QualityCheckView, version: RwSignal<u32>) 
     let decision = quality.pause.clone().map(|pause| {
         view! {
             <section
+                data-pencil-id="vWDP5"
                 aria-labelledby="quality-pause-title"
                 class="flex w-full flex-col gap-[var(--space-3)] p-[var(--space-5)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]"
             >
