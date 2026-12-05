@@ -1,0 +1,31 @@
+# Progress: implementing spec #41 (handoff)
+
+## How the work is run
+- **Skill:** `implement-spec`, vendored in `.claude/skills/`.
+- **Closing work:** the issue tracker closes work with `gh issue close`, so tickets get no PRs of their own. A draft PR (integration branch → `main`) runs CI on every push and is opened after the first merge. When the spec is done, mark it ready; merging it closes #41–#51.
+- **Integration branch:** `spec/2-operator-voice-subscription`, checked out in the primary checkout and pushed to origin.
+- **Implementers:** one subagent per ticket, each in its own worktree, briefed with `docs/agents/spec-2/IMPLEMENTER.md`.
+- **Merging:** if the implementer's branch already contains the integration tip and all its checks passed, fast-forward it. Otherwise use a merger briefed with `docs/agents/spec-2/MERGER.md`.
+- **Run rules** (from the user, still in force):
+  - At most two agents at once on the 4-core server.
+  - Remove each worktree and branch right after its merge.
+
+## Blocking graph (ticket <- blockers)
+- 42 (no blockers)
+- 43 (no blockers; human task)
+- 44 <- 43
+- 45 (no blockers)
+- 46 <- 43
+- 47 <- 44
+- 48 <- 46
+- 49 <- 47, 48
+- 50 <- 49, 44
+- 51 <- 45, 42, 46, 47, 49, 50
+
+#43 is the Operator's task: an Azure Speech F0 key and a `claude setup-token` token. Everything except #42 and #45 waits on it.
+
+## Status
+Merged: none yet.
+
+## Decisions made by implementers, for the user to review
+(none yet)
