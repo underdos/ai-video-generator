@@ -122,7 +122,7 @@ pub async fn choose_thumbnail(id: i64, key: String) -> Result<bool, ServerFnErro
 /// Between Studio's Final Video and the browser's.
 #[cfg(feature = "ssr")]
 mod convert {
-    use studio::{DeliveredFile, FinalVideo, Production, Step};
+    use studio::{DeliveredFile, FinalVideo, Production};
 
     use super::{DownloadView, FinalVideoView, ThumbnailView};
     use crate::productions::media_url;
@@ -201,7 +201,7 @@ mod convert {
                 .cost
                 .per_step
                 .iter()
-                .map(|entry| (step_label(entry.step).to_owned(), entry.cost.to_string()))
+                .map(|entry| (entry.step.label().to_owned(), entry.cost.to_string()))
                 .collect(),
             retention,
             reopenable: delivered.reopenable,
@@ -209,19 +209,6 @@ mod convert {
                 delivered.niche.get(),
                 &production.idea,
             ),
-        }
-    }
-
-    fn step_label(step: Step) -> &'static str {
-        match step {
-            Step::Idea => "Riset & Idea",
-            Step::Story => "Story",
-            Step::Voices => "Suara",
-            Step::Storyboard => "Storyboard",
-            Step::Visuals => "Visual",
-            Step::Music => "Musik",
-            Step::Assembly => "Penggabungan",
-            Step::PublishKit => "Publish Kit",
         }
     }
 

@@ -237,7 +237,7 @@ async fn enforce_budget(
         .map(|&index| motion_clip_cost(video, model, &scenes[index]))
         .collect();
     let estimate = committed + planned.iter().copied().sum::<Cost>();
-    let budget = Cost::from_cents(ctx.production.video_budget.cents());
+    let budget = Cost::from(ctx.production.video_budget);
     let decision = ledger::downgrade(budget, committed, &planned);
     let kept: Cost = planned.iter().skip(decision.count).copied().sum();
     let mut downgraded: Vec<u32> = Vec::with_capacity(decision.count);

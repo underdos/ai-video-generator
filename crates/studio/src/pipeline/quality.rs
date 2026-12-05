@@ -182,7 +182,7 @@ async fn retry_fits(
         .filter(|scene| scene.kind == VisualKind::MotionClip && scene.quality_status.is_none())
         .map(|scene| visuals::motion_clip_cost(video, model, scene))
         .sum();
-    let budget = Cost::from_cents(ctx.production.video_budget.cents());
+    let budget = Cost::from(ctx.production.video_budget);
     Ok(spent + retry + later <= budget)
 }
 

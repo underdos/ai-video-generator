@@ -366,7 +366,8 @@ pub struct ActivityView {
     pub message: String,
 }
 
-/// The step's title as the pipeline list shows it in `state`.
+/// The step's title as the pipeline list shows it in `state`; otherwise
+/// the step's name (`studio::Step::label`, which the browser cannot reach).
 pub fn step_title(slug: &str, state: &str) -> &'static str {
     match (slug, state) {
         ("idea", "done") => "Idea dipilih",
@@ -935,6 +936,18 @@ mod convert {
                 .thumbnail
                 .as_deref()
                 .map(|key| media_url(row.id.get(), key)),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use studio::Step;
+
+    #[test]
+    fn a_step_without_a_title_for_its_state_shows_studios_step_name() {
+        for step in Step::ALL {
+            assert_eq!(super::step_title(step.slug(), "pending"), step.label());
         }
     }
 }

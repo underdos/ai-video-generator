@@ -964,7 +964,7 @@ impl Studio {
 
     async fn spending_message(&self, threshold: Option<&str>) -> Result<Message, Error> {
         let month = self.monthly_spending().await?;
-        let limit = crate::Cost::from_cents(month.limit.cents());
+        let limit = crate::Cost::from(month.limit);
         Ok(if threshold == Some("100") {
             Message {
                 title: "⛔ Monthly Spending Limit tercapai".into(),

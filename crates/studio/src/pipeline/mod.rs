@@ -141,14 +141,16 @@ impl Step {
         Self::ALL.into_iter().find(|step| step.slug() == slug)
     }
 
-    /// The step's name for the Operator, e.g. `Penggabungan`.
+    /// The step's name for the Operator, e.g. `Penggabungan`. The one
+    /// source of step names: the web's `step_title` falls back to the same
+    /// (a test there keeps them equal).
     pub fn label(self) -> &'static str {
         match self {
             Step::Idea => "Idea",
             Step::Story => "Story",
             Step::Voices => "Suara",
             Step::Storyboard => "Storyboard",
-            Step::Visuals => "Visual",
+            Step::Visuals => "Visual Scene",
             Step::Music => "Background Music",
             Step::Assembly => "Penggabungan",
             Step::PublishKit => "Publish Kit",

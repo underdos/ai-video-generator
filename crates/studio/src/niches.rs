@@ -152,6 +152,12 @@ impl Usd {
     }
 }
 
+impl From<Usd> for crate::Cost {
+    fn from(usd: Usd) -> Self {
+        Self::from_cents(usd.cents)
+    }
+}
+
 impl std::fmt::Display for Usd {
     /// `$3.00`
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

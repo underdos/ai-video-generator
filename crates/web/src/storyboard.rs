@@ -352,7 +352,7 @@ mod convert {
             .filter(|scene| scene.visual_kind == VisualKind::MotionClip)
             .count();
         let stills = storyboard.scenes.len() - motion;
-        let budget = Cost::from_cents(storyboard.video_budget.cents());
+        let budget = Cost::from(storyboard.video_budget);
         let total = storyboard.spent + storyboard.estimated_cost;
         let whole = budget.max(total).micros().max(1) as f64;
         let parts = [
@@ -412,7 +412,7 @@ mod convert {
 
     pub fn view(storyboard: Storyboard, production: &Production) -> StoryboardView {
         let id = storyboard.production.get();
-        let budget = Cost::from_cents(storyboard.video_budget.cents());
+        let budget = Cost::from(storyboard.video_budget);
         let left = Cost::from_micros(
             budget.micros() - storyboard.spent.micros() - storyboard.estimated_cost.micros(),
         );

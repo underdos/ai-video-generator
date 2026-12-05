@@ -114,20 +114,8 @@ async fn production_file(
     Path((id, key)): Path<(i64, String)>,
     request: Request,
 ) -> Response {
-    match studio.production_asset(id.into(), &key).await {
-        Ok(Some(path)) => match ServeFile::new(path).try_call(request).await {
-            Ok(response) => response.map(Body::new),
-            Err(error) => {
-                tracing::error!(%error, "could not read a Production file");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            }
-        },
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(%error, "could not look up a Production file");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+    let path = studio.production_asset(id.into(), &key).await;
+    serve_file(path, request, "a Production file").await
 }
 
 /// `GET /media/characters/{id}/reference`: the Recurring Character's
@@ -137,17 +125,28 @@ async fn character_reference(
     Path(id): Path<i64>,
     request: Request,
 ) -> Response {
-    match studio.character_reference_file(id.into()).await {
+    let path = studio.character_reference_file(id.into()).await;
+    serve_file(path, request, "a Character Reference").await
+}
+
+/// Serves the file Studio found at `path` (with range requests); 404 when
+/// there is none. `what` names it in the log.
+async fn serve_file(
+    path: Result<Option<std::path::PathBuf>, studio::Error>,
+    request: Request,
+    what: &str,
+) -> Response {
+    match path {
         Ok(Some(path)) => match ServeFile::new(path).try_call(request).await {
             Ok(response) => response.map(Body::new),
             Err(error) => {
-                tracing::error!(%error, "could not read a Character Reference");
+                tracing::error!(%error, "could not read {what}");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
             }
         },
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
-            tracing::error!(%error, "could not look up a Character Reference");
+            tracing::error!(%error, "could not look up {what}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

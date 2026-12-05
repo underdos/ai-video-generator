@@ -185,7 +185,7 @@ impl Studio {
 
         match decision {
             BudgetDecision::RaiseBudget(budget) => {
-                if Cost::from_cents(budget.cents()) < estimate {
+                if Cost::from(budget) < estimate {
                     return Err(BudgetDecisionError::BudgetTooLow { estimate });
                 }
                 let before = Usd::from_cents(row.try_get("video_budget_cents")?);

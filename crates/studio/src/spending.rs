@@ -45,7 +45,7 @@ pub struct MonthlySpending {
 impl MonthlySpending {
     /// `spent` as a share of `limit`, in percent (may exceed 100).
     pub fn percent(&self) -> u32 {
-        let limit = Cost::from_cents(self.limit.cents()).micros();
+        let limit = Cost::from(self.limit).micros();
         if limit <= 0 {
             return 100;
         }
@@ -135,8 +135,7 @@ impl Studio {
             return Err(SetSpendingLimitError::NotPositive);
         }
         let mut conn = self.pool.acquire().await?;
-        ledger::set_monthly_limit(&mut conn, Cost::from_cents(limit.cents()), self.clock.now())
-            .await?;
+        ledger::set_monthly_limit(&mut conn, Cost::from(limit), self.clock.now()).await?;
         Ok(())
     }
 
