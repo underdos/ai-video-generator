@@ -754,6 +754,30 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `ProductionView.quality_check`. Detail page renders `QualityCheckCard` (`yghNi` + pause rule alert) from Visuals on; on a pause,
   a decision block (no design node), badge "Dijeda · QC", Now card hidden. Gaya & Suara tab: Quality Check card (no design node).
 
+## Reopen and Working Files retention (from #31)
+
+- Migration `0029_reopen_retention.sql` (0028 left for #28): `productions.caption_style` (reopen override; NULL = Niche's),
+  `productions.reopens`, `productions.working_files_deleted_at`.
+- Studio (`studio/src/reopen.rs`): `reopen_options(id) -> Option<ReopenOptions{expired, working_files_until, working_files,
+  music: ReopenMusic, scenes: Vec<ReopenScene{cost, clips, ..}>, lines: Vec<ReopenLine>, captions, ..}>` (None unless Done),
+  `estimate_reopen(id, &ReopenChanges)` / `reopen_production(id, ReopenChanges{music, scenes: Vec<SceneChange>, lines:
+  Vec<LineChange>, caption_style})` → `ReopenEstimate{cost, reused, working_files}` | `ReopenError`. A reopen clears what
+  changes (music asset, a Scene's clips + `still_regenerating`/`still_feedback`, a Line's voice + its Scene mix + voice
+  track, `final.mp4`, thumbnails when a Scene changes), resets steps from the earliest touched one and `queue_production`s it.
+- **Reopened Productions** (`ProductionRecord.reopens > 0`): `gates::review` passes every gate (logged), the Voices step never
+  fits the Story again, Visuals never adds clips to a Scene that has some, the Storyboard step remakes `still_regenerating`
+  Scenes via `storyboard::regenerate`. New steps must stay idempotent so a reopen reuses everything not cleared.
+- With the Quality Check on, a reopened Scene is checked again: the reopen also resets its `quality_status`/`_attempts`/
+  `_reasons`/`_note`, so `quality::check_scene` remakes and judges it (retry, Downgrade, pause as usual). Scenes with a verdict
+  keep it and their clips. The "keep clips" skip in `visuals::run` only applies with the check off.
+- Retention: `delete_expired_working_files()` (ticked by `app/src/schedules.rs`) deletes `kind='working'` rows and every
+  file of the Production but the Final ones once `final.mp4` is older than the retention (Config
+  `WORKING_FILES_RETENTION_DAYS`, 1–365, default 14). `FinalVideo.{reopenable, working_files_deleted_at}`.
+- Web: `web::reopen` (`load_reopen`, `estimate_reopen` / `reopen_production` Json `{id, form: ReopenForm}`), route
+  `/produksi/:id/buka-ulang` (`reopen_path`), page `pages::Reopen` (u9D2y); Final Video page shows *Buka ulang* or the expired
+  state (LQ34C). *Produksi Baru* reads `?ide=` (`reopen::new_production_from_idea`). Component `Checkbox` (c16YJO). Icons:
+  ArchiveX, Captions, Music, Recycle, TextCursorInput.
+
 ## Release and CD (from #16)
 
 - `.github/workflows/release.yml`: release-please (push to `main`) → image job (Trivy gate, CycloneDX SBOMs on the

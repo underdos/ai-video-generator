@@ -27,7 +27,9 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         let lines = voice_lines(ctx).await?;
         let total_ms = fit_scenes(ctx).await?;
         let within = within_tolerance(total_ms, target_ms);
-        if within || fits_so_far(ctx).await? >= MAX_FITS {
+        // A reopened Production keeps the Operator's edited Lines as they
+        // are; its Scenes follow their new length instead.
+        if within || ctx.production.reopens > 0 || fits_so_far(ctx).await? >= MAX_FITS {
             let tolerance = if within {
                 "dalam toleransi"
             } else {

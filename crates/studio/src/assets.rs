@@ -86,6 +86,23 @@ impl AssetStore {
         Ok(path)
     }
 
+    /// Deletes every file of `production` except the assets `keep`, and the
+    /// directories left empty. Returns how many files were deleted.
+    pub(crate) async fn remove_all_but(
+        &self,
+        production: ProductionId,
+        keep: Vec<String>,
+    ) -> std::io::Result<usize> {
+        let root = self
+            .root
+            .join("productions")
+            .join(production.get().to_string());
+        let keep: Vec<PathBuf> = keep.iter().map(|key| root.join(key)).collect();
+        tokio::task::spawn_blocking(move || remove_all_but(&root, &keep))
+            .await
+            .map_err(std::io::Error::other)?
+    }
+
     /// Creates the directory an asset at `path` goes in.
     pub(crate) async fn prepare(&self, path: &Path) -> std::io::Result<()> {
         match path.parent() {
@@ -93,4 +110,28 @@ impl AssetStore {
             None => Ok(()),
         }
     }
+}
+
+/// Deletes the files below `dir` that are not in `keep`, then `dir` itself
+/// if it is left empty. Returns how many files were deleted.
+fn remove_all_but(dir: &Path, keep: &[PathBuf]) -> std::io::Result<usize> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let mut removed = 0;
+    for entry in entries {
+        let path = entry?.path();
+        if path.is_dir() {
+            removed += remove_all_but(&path, keep)?;
+        } else if !keep.contains(&path) {
+            std::fs::remove_file(&path)?;
+            removed += 1;
+        }
+    }
+    if std::fs::read_dir(dir)?.next().is_none() {
+        std::fs::remove_dir(dir)?;
+    }
+    Ok(removed)
 }

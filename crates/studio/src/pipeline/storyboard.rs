@@ -23,7 +23,7 @@ pub(crate) const VOICE_TRACK: &str = "storyboard/voices.m4a";
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     let scenes = sqlx::query(
         "SELECT id, position, visual_description, still_asset IS NOT NULL AS drawn, \
-         audio_asset IS NOT NULL AS mixed, duration_ms \
+         audio_asset IS NOT NULL AS mixed, still_regenerating, duration_ms \
          FROM scenes WHERE production_id = $1 ORDER BY position",
     )
     .bind(ctx.production.id.get())
@@ -31,10 +31,15 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
     .await?;
     let references = references::prepare(ctx).await?;
     for scene in &scenes {
+        let id: i64 = scene.try_get("id")?;
+        if scene.try_get::<bool, _>("still_regenerating")? {
+            // A reopen asked for this Scene's still again, with feedback.
+            regenerate(ctx, id).await?;
+            continue;
+        }
         if scene.try_get::<bool, _>("drawn")? {
             continue;
         }
-        let id: i64 = scene.try_get("id")?;
         let number = scene.try_get::<i32, _>("position")? + 1;
         let request = still_request(
             &ctx.production.niche,

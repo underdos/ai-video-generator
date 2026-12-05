@@ -170,7 +170,9 @@ async fn from_library(
             ))),
         });
     };
-    let seed = u64::try_from(ctx.production.id.get()).unwrap_or_default();
+    // A reopen that changes the music picks another track when it can.
+    let seed = u64::try_from(ctx.production.id.get()).unwrap_or_default()
+        + u64::from(ctx.production.reopens);
     let picked = pick_track(folder, mood, seed).await.map_err(|problem| {
         StepError::Studio(Error::Internal(format!(
             "no Background Music: {why} and the music library {} is not usable: {problem}",

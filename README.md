@@ -45,7 +45,8 @@ loses no data, but every API key must be entered again.
 Optional: `DATA_DIR` (default `data`) holds Working Files and Final Videos. A step whose provider fails in a way worth
 retrying (timeout, rate limit, outage) is tried again up to `RETRY_MAX_ATTEMPTS` times in all (default 5), the first
 retry after `RETRY_BACKOFF_SECONDS` (default 10), doubling up to 10 minutes; then the Production fails and can be retried
-from that step. A worker that dies mid-step resumes it once its 10-minute job lease runs out.
+from that step. A worker that dies mid-step resumes it once its 10-minute job lease runs out. Working Files are deleted
+`WORKING_FILES_RETENTION_DAYS` days (default 14) after the Final Video is made; Final Videos and Publish Kits are kept.
 
 Tests create and drop their own throwaway databases on the `TEST_DATABASE_URL` server.
 
