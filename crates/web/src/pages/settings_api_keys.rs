@@ -2,11 +2,12 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::api_key_list::ApiKeyList;
-use crate::components::{Icon, IconName, Tab, Tabs, TopBar};
+use super::settings_tabs::{SettingsTab, SettingsTabs};
+use crate::components::{Icon, IconName, TopBar};
 
 /// `/pengaturan` · S1-04 Pengaturan · API Keys (`HqoXy`): every provider
-/// key, masked, with replace. The Password tab arrives with its own
-/// ticket; Telegram is [`super::SettingsTelegram`].
+/// key, masked, with replace. Telegram is [`super::SettingsTelegram`],
+/// Password [`super::SettingsPassword`].
 #[component]
 pub fn SettingsApiKeys() -> impl IntoView {
     view! {
@@ -24,11 +25,7 @@ pub fn SettingsApiKeys() -> impl IntoView {
             data-pencil-id="HqoXy"
             class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
         >
-            <Tabs label="Pengaturan">
-                <Tab label="API Keys" active=true />
-                <Tab label="Telegram" href=crate::telegram::TELEGRAM_SETTINGS_PATH.to_owned() />
-                <Tab label="Password" />
-            </Tabs>
+            <SettingsTabs active=SettingsTab::ApiKeys />
             <div data-pencil-id="N8Vgpe" class="flex w-[820px] max-w-full flex-col gap-[10px]">
                 <ApiKeyList footer=|_| () />
             </div>

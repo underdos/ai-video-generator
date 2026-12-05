@@ -2,9 +2,11 @@ use leptos::prelude::*;
 
 use super::icon::{Icon, IconName};
 use super::nav_item::NavItem;
+use crate::operator_access::SignOut;
 
 /// pen.dev `ZZSDG` · Sidebar: brand, the main navigation, and at the bottom
-/// `children` (the Spending Meter `L0Y1dt`, loaded by the app shell).
+/// `children` (the Spending Meter `L0Y1dt`, loaded by the app shell) and
+/// Keluar (`sObkj`), which signs this browser out.
 ///
 /// Nav counts arrive with the data they count.
 #[component]
@@ -39,6 +41,27 @@ pub fn Sidebar(#[prop(optional)] children: Option<Children>) -> impl IntoView {
             </nav>
             <div data-pencil-id="RfZX2" class="flex-1"></div>
             {children.map(|meter| meter())}
+            <SignOutItem />
         </aside>
+    }
+}
+
+/// pen.dev `sObkj` · Keluar: a Nav Item that posts the sign-out form, so it
+/// also works before the page hydrates. The server redirects to Login.
+#[component]
+fn SignOutItem() -> impl IntoView {
+    let sign_out = ServerAction::<SignOut>::new();
+    view! {
+        <ActionForm action=sign_out attr:class="w-full">
+            <button
+                type="submit"
+                data-pencil-id="sObkj"
+                disabled=move || sign_out.pending().get()
+                class="flex w-full items-center gap-[10px] px-[12px] py-[9px] rounded-[var(--radius-sm)] text-left text-[length:var(--text-body)] text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[var(--surface-2)]"
+            >
+                <Icon name=IconName::LogOut class="text-[color:var(--text-muted)]" />
+                <span class="flex-1">"Keluar"</span>
+            </button>
+        </ActionForm>
     }
 }
