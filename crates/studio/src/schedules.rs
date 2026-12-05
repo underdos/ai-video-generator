@@ -231,6 +231,7 @@ impl Studio {
                     idea: None,
                     format: niche.settings.format,
                     video_budget: niche.settings.video_budget,
+                    narrator_voice: None,
                     dry_run: false,
                 };
                 productions.push(insert_production(&mut tx, new, &message, now).await?);

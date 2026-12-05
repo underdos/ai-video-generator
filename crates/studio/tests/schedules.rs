@@ -284,6 +284,7 @@ async fn a_schedule_skips_its_run_while_the_monthly_spending_limit_is_reached() 
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

@@ -140,6 +140,7 @@ impl Studio {
             idea: Some(idea.get()),
             format: niche.settings.format,
             video_budget: niche.settings.video_budget,
+            narrator_voice: None,
             dry_run,
         };
         let id = insert_production(&mut tx, new, message, now).await?;

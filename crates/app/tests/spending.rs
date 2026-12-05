@@ -47,6 +47,7 @@ async fn at_story_gate(studio: &Studio) -> ProductionId {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

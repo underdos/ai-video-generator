@@ -50,6 +50,7 @@ fn research(niche: NicheId) -> StartResearch {
         format: None,
         video_budget: None,
         dry_run: false,
+        narrator_voice: None,
     }
 }
 
@@ -191,6 +192,7 @@ async fn ideas_below_the_niches_novelty_threshold_are_discarded() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -246,6 +248,7 @@ async fn a_novelty_threshold_of_zero_keeps_repeats() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -501,6 +504,7 @@ async fn the_idea_gate_answers_only_a_production_waiting_there() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

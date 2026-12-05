@@ -564,6 +564,7 @@ async fn usage_counts_the_niches_videos_a_recurring_character_speaks_in() {
                 format: None,
                 video_budget: None,
                 dry_run: false,
+                narrator_voice: None,
             })
             .await
             .unwrap();

@@ -52,6 +52,7 @@ async fn finished() -> Finished {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

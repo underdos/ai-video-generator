@@ -95,6 +95,7 @@ impl Setup {
                 format: None,
                 video_budget: budget,
                 dry_run: false,
+                narrator_voice: None,
             })
             .await
             .unwrap();
@@ -325,6 +326,7 @@ async fn autopilot_never_passes_a_failed_animated_still() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

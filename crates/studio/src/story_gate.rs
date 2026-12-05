@@ -402,7 +402,8 @@ impl Studio {
         else {
             return Ok(None);
         };
-        let Some(niche) = self.niche(production.niche).await? else {
+        // The Production's Niche, with its own Narrator voice if it has one.
+        let Some(niche) = self.production_record(id).await?.map(|record| record.niche) else {
             return Ok(None);
         };
         let language = niche.settings.language;

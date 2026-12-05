@@ -67,6 +67,7 @@ async fn voice_two_productions(elevenlabs: usize) -> usize {
                 format: None,
                 video_budget: None,
                 dry_run: false,
+                narrator_voice: None,
             })
             .await
             .unwrap();

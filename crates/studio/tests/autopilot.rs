@@ -34,6 +34,7 @@ fn research(niche: NicheId) -> StartResearch {
         format: None,
         video_budget: None,
         dry_run: false,
+        narrator_voice: None,
     }
 }
 
@@ -44,6 +45,7 @@ fn own_idea(niche: NicheId) -> StartProduction {
         format: None,
         video_budget: None,
         dry_run: false,
+        narrator_voice: None,
     }
 }
 

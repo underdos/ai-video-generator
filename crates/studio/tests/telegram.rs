@@ -62,6 +62,7 @@ async fn start(studio: &Studio, idea: &str) -> ProductionId {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap()
@@ -141,6 +142,7 @@ async fn ideas_waiting_at_the_idea_gate_can_each_be_chosen_researched_again_or_r
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -256,6 +258,7 @@ async fn a_budget_decision_pause_is_sent_with_its_numbers_and_a_link_to_decide()
             format: None,
             video_budget: Some(Usd::from_cents(10)),
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -458,6 +461,7 @@ async fn autopilot_approvals_come_as_one_summary_after_the_evening_hour() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

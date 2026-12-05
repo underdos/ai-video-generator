@@ -9,6 +9,7 @@ use crate::components::{
     SegmentedControl, Select, Textarea, ToggleRow,
 };
 use crate::idea_gate::idea_gate_path;
+use crate::niche_style::{NarratorVoicesOutcome, list_narrator_voices};
 use crate::niches::{
     DURATION_STEP_SECONDS, HORIZONTAL, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, NEW_NICHE_PATH,
     VERTICAL, duration_label,
@@ -125,6 +126,10 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     let aspect_ratio = RwSignal::new(first.aspect_ratio);
     let duration = RwSignal::new(first.duration_seconds);
     let budget = RwSignal::new(first.video_budget);
+    let language = RwSignal::new(first.language);
+    let niche_voice = RwSignal::new(first.narrator_voice);
+    // "" keeps the Niche's Narrator voice.
+    let voice_id = RwSignal::new(String::new());
     let dry_run = RwSignal::new(false);
 
     // Choosing another Niche brings back that Niche's defaults.
@@ -141,11 +146,51 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                 aspect_ratio.set(niche.aspect_ratio);
                 duration.set(niche.duration_seconds);
                 budget.set(niche.video_budget);
+                language.set(niche.language);
+                niche_voice.set(niche.narrator_voice);
+                voice_id.set(String::new());
                 editing.set(false);
             }
         }
         id
     });
+
+    // The voices to choose from, listed once the overrides are opened.
+    let voices = Resource::new(
+        move || editing.get().then(|| language.get()),
+        |language| async move {
+            match language {
+                Some(language) => match list_narrator_voices(language).await {
+                    Ok(NarratorVoicesOutcome::Listed(voices)) => voices
+                        .into_iter()
+                        .map(|voice| (voice.id, voice.name))
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                None => Vec::new(),
+            }
+        },
+    );
+    let voice_options = Signal::derive(move || {
+        let default = match niche_voice.get() {
+            Some(name) => format!("Default Niche · {name}"),
+            None => "Default Niche".to_owned(),
+        };
+        let mut options = vec![(String::new(), default)];
+        options.extend(voices.get().unwrap_or_default());
+        options
+    });
+    let voice_name = move || {
+        let id = voice_id.get();
+        if id.is_empty() {
+            return niche_voice.get();
+        }
+        voice_options
+            .get()
+            .into_iter()
+            .find(|(option, _)| *option == id)
+            .map(|(_, name)| name)
+    };
 
     let start = ServerAction::<StartProduction>::new();
     let outcome = move || start.value().get().and_then(Result::ok);
@@ -182,6 +227,8 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                 aspect_ratio: aspect_ratio.get(),
                 duration_seconds: duration.get(),
                 video_budget: budget.get(),
+                narrator_voice_id: voice_id.get(),
+                narrator_voice_name: voice_name().unwrap_or_default(),
                 dry_run: dry_run.get(),
             },
         });
@@ -280,6 +327,8 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                                 <Chip label=aspect_ratio.get() icon=aspect_icon() />
                                 <Chip label=duration_label(duration.get()) icon=IconName::Timer />
                                 <Chip label=format!("Budget ${}", budget.get()) icon=IconName::Wallet />
+                                {voice_name()
+                                    .map(|name| view! { <Chip label=name icon=IconName::Mic /> })}
                             }
                         }}
                     </div>
@@ -288,6 +337,8 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                             aspect_ratio
                             duration
                             budget
+                            voice_id
+                            voice_options
                             duration_error=error(
                                 ProductionFieldError::Duration,
                                 "Durasi harus 15 detik sampai 3 menit.",
@@ -318,12 +369,14 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     }
 }
 
-/// The per-Production Format and Video Budget overrides.
+/// The per-Production Format, Video Budget, and Narrator voice overrides.
 #[component]
 fn FormatEditor(
     aspect_ratio: RwSignal<String>,
     duration: RwSignal<u32>,
     budget: RwSignal<String>,
+    voice_id: RwSignal<String>,
+    voice_options: Signal<Vec<(String, String)>>,
     duration_error: Signal<Option<String>>,
     budget_error: Signal<Option<String>>,
 ) -> impl IntoView {
@@ -380,6 +433,12 @@ fn FormatEditor(
                 name="override_budget"
                 value=budget
                 error=budget_error
+            />
+            <Select
+                label="Suara Narator"
+                name="override_narrator_voice"
+                value=voice_id
+                options=voice_options
             />
         </div>
     }

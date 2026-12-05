@@ -59,6 +59,7 @@ impl Setup {
                 format: None,
                 video_budget: None,
                 dry_run: false,
+                narrator_voice: None,
             })
             .await
             .unwrap();
@@ -351,6 +352,7 @@ async fn a_dry_run_also_waits_at_the_storyboard_gate() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

@@ -810,7 +810,7 @@ impl Studio {
         let row = sqlx::query(
             "SELECT p.niche_id, i.text AS idea, i.angle, i.evidence, p.dry_run, p.aspect_ratio, \
              p.duration_seconds, p.video_budget_cents, p.status, p.step, p.reopens, \
-             p.caption_style FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+             p.caption_style, p.narrator_voice_id, p.narrator_voice_name FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
         .bind(id.get())
         .fetch_optional(&self.pool)
@@ -819,9 +819,14 @@ impl Studio {
             return Ok(None);
         };
         let niche_id: i64 = row.try_get("niche_id")?;
-        let Some(niche) = self.niche(niche_id.into()).await? else {
+        let Some(mut niche) = self.niche(niche_id.into()).await? else {
             return Ok(None);
         };
+        // A Production's own Narrator voice stands in for the Niche's in
+        // every step (US 22).
+        if let Some(voice) = crate::productions::narrator_voice(&row)? {
+            niche.style.narrator_voice = Some(voice);
+        }
         let aspect_ratio: String = row.try_get("aspect_ratio")?;
         let duration_seconds: i32 = row.try_get("duration_seconds")?;
         let status: String = row.try_get("status")?;

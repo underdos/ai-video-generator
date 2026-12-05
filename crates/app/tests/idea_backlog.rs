@@ -25,6 +25,7 @@ async fn shelved(url: &str) -> (Studio, Vec<BacklogIdea>) {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

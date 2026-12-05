@@ -30,6 +30,7 @@ fn manual(niche: studio::NicheId, dry_run: bool) -> StartProduction {
         format: None,
         video_budget: None,
         dry_run,
+        narrator_voice: None,
     }
 }
 

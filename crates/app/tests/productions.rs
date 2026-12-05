@@ -50,6 +50,7 @@ async fn the_work_role_runs_a_dry_run_to_its_final_video() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -140,6 +141,8 @@ async fn starting_from_the_modal_reaches_studio() {
             "aspect_ratio": "16:9",
             "duration_seconds": 30,
             "video_budget": "1.50",
+            "narrator_voice_id": "pNInz6obpgDQGcFmaJgB",
+            "narrator_voice_name": "Sari",
             "dry_run": true,
         }}),
     )
@@ -153,6 +156,13 @@ async fn starting_from_the_modal_reaches_studio() {
     assert!(production.dry_run);
     assert_eq!(production.format.duration_seconds, 30);
     assert_eq!(production.format.aspect_ratio.to_string(), "16:9");
+    assert_eq!(
+        production.narrator_voice,
+        Some(studio::NarratorVoice {
+            id: "pNInz6obpgDQGcFmaJgB".into(),
+            name: "Sari".into(),
+        })
+    );
     app.shutdown().await;
 }
 
@@ -200,6 +210,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -260,6 +271,7 @@ async fn the_detail_page_shows_voicing_progress_and_then_the_voiced_duration() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -338,6 +350,7 @@ async fn a_failed_production_shows_its_failing_step_and_retries_from_it() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -394,6 +407,7 @@ async fn a_production_paused_for_a_budget_decision_shows_the_numbers_and_takes_a
             format: None,
             video_budget: Some(Usd::from_cents(10)),
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -493,6 +507,7 @@ async fn a_failed_quality_check_shows_each_scene_and_takes_the_operators_answer(
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

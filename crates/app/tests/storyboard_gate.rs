@@ -94,6 +94,7 @@ async fn at_gate_with(characters: Option<StandInWriter>) -> AtGate {
             format: None,
             video_budget: None,
             dry_run,
+            narrator_voice: None,
         })
         .await
         .unwrap();

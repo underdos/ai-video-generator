@@ -10,7 +10,10 @@ use time::OffsetDateTime;
 
 use crate::niches::{MAX_DURATION_SECONDS, MIN_DURATION_SECONDS};
 use crate::pipeline::{self, Step};
-use crate::{AspectRatio, BudgetPause, Cost, Error, Format, NicheId, SpendingEntry, Studio, Usd};
+use crate::{
+    AspectRatio, BudgetPause, Cost, Error, Format, NarratorVoice, NicheId, SpendingEntry, Studio,
+    Usd,
+};
 
 /// Identifies a Production.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -38,6 +41,8 @@ pub struct StartProduction {
     pub format: Option<Format>,
     /// Overrides the Niche's Video Budget for this Production only.
     pub video_budget: Option<Usd>,
+    /// Overrides the Niche's Narrator voice for this Production only.
+    pub narrator_voice: Option<NarratorVoice>,
     /// Use stand-in providers and spend nothing.
     pub dry_run: bool,
 }
@@ -51,6 +56,8 @@ pub struct StartResearch {
     pub format: Option<Format>,
     /// Overrides the Niche's Video Budget for this Production only.
     pub video_budget: Option<Usd>,
+    /// Overrides the Niche's Narrator voice for this Production only.
+    pub narrator_voice: Option<NarratorVoice>,
     /// Use stand-in providers and spend nothing.
     pub dry_run: bool,
 }
@@ -182,6 +189,9 @@ pub struct Production {
     pub idea: String,
     pub format: Format,
     pub video_budget: Usd,
+    /// The Narrator voice chosen for this Production only; `None` uses the
+    /// Niche's.
+    pub narrator_voice: Option<NarratorVoice>,
     pub dry_run: bool,
     pub status: ProductionStatus,
     /// The step the Production is at (the last one once done).
@@ -218,6 +228,8 @@ pub(crate) struct NewProduction {
     pub idea: Option<i64>,
     pub format: Format,
     pub video_budget: Usd,
+    /// Overrides the Niche's Narrator voice.
+    pub narrator_voice: Option<NarratorVoice>,
     pub dry_run: bool,
 }
 
@@ -232,8 +244,9 @@ pub(crate) async fn insert_production(
     let first = Step::ALL[0];
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
-         duration_seconds, video_budget_cents, status, step, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8) RETURNING id",
+         duration_seconds, video_budget_cents, status, step, created_at, updated_at, \
+         narrator_voice_id, narrator_voice_name) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8, $9, $10) RETURNING id",
     )
     .bind(new.niche.get())
     .bind(new.idea)
@@ -243,6 +256,8 @@ pub(crate) async fn insert_production(
     .bind(new.video_budget.cents())
     .bind(first.slug())
     .bind(now)
+    .bind(new.narrator_voice.as_ref().map(|voice| voice.id.as_str()))
+    .bind(new.narrator_voice.as_ref().map(|voice| voice.name.as_str()))
     .fetch_one(&mut *tx)
     .await?;
     for step in Step::ALL {
@@ -278,6 +293,24 @@ pub(crate) async fn insert_production(
     Ok(ProductionId(id))
 }
 
+/// The per-Production overrides of a Niche's defaults (US 22).
+struct Overrides {
+    format: Option<Format>,
+    video_budget: Option<Usd>,
+    narrator_voice: Option<NarratorVoice>,
+}
+
+/// The Narrator voice override stored on a Production row (columns
+/// `narrator_voice_id`, `narrator_voice_name`).
+pub(crate) fn narrator_voice(row: &sqlx::postgres::PgRow) -> Result<Option<NarratorVoice>, Error> {
+    let id: Option<String> = row.try_get("narrator_voice_id")?;
+    let name: Option<String> = row.try_get("narrator_voice_name")?;
+    Ok(id.map(|id| NarratorVoice {
+        id,
+        name: name.unwrap_or_default(),
+    }))
+}
+
 /// The Format stored on a Production row.
 pub(crate) fn parse_format(aspect_ratio: &str, duration_seconds: i32) -> Result<Format, Error> {
     Ok(Format {
@@ -305,8 +338,11 @@ impl Studio {
         self.start(
             request.niche,
             Some(idea),
-            request.format,
-            request.video_budget,
+            Overrides {
+                format: request.format,
+                video_budget: request.video_budget,
+                narrator_voice: request.narrator_voice,
+            },
             request.dry_run,
             problems,
         )
@@ -323,8 +359,11 @@ impl Studio {
         self.start(
             request.niche,
             None,
-            request.format,
-            request.video_budget,
+            Overrides {
+                format: request.format,
+                video_budget: request.video_budget,
+                narrator_voice: request.narrator_voice,
+            },
             request.dry_run,
             Vec::new(),
         )
@@ -337,11 +376,17 @@ impl Studio {
         &self,
         niche: NicheId,
         idea: Option<String>,
-        format: Option<Format>,
-        video_budget: Option<Usd>,
+        overrides: Overrides,
         dry_run: bool,
         mut problems: Vec<ProductionProblem>,
     ) -> Result<ProductionId, StartProductionError> {
+        let Overrides {
+            format,
+            video_budget,
+            narrator_voice,
+        } = overrides;
+        // A voice without an id is no override.
+        let narrator_voice = narrator_voice.filter(|voice| !voice.id.trim().is_empty());
         if let Some(format) = format
             && !(MIN_DURATION_SECONDS..=MAX_DURATION_SECONDS).contains(&format.duration_seconds)
         {
@@ -390,6 +435,7 @@ impl Studio {
             idea: idea_id,
             format,
             video_budget,
+            narrator_voice,
             dry_run,
         };
         let id = insert_production(&mut tx, new, message, now).await?;
@@ -402,7 +448,8 @@ impl Studio {
         let row = sqlx::query(
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
-             p.step, p.error, p.created_at, p.updated_at \
+             p.step, p.error, p.created_at, p.updated_at, p.narrator_voice_id, \
+             p.narrator_voice_name \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
@@ -479,6 +526,7 @@ impl Studio {
             idea: row.try_get("idea")?,
             format: parse_format(&aspect_ratio, duration_seconds)?,
             video_budget,
+            narrator_voice: narrator_voice(&row)?,
             dry_run,
             status,
             step,

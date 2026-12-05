@@ -55,6 +55,7 @@ async fn finished(retention: time::Duration) -> Finished {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

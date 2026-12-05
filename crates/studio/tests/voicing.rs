@@ -61,6 +61,7 @@ async fn produce(studio: &Studio, niche: NicheId) -> ProductionId {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -84,6 +85,59 @@ fn assert_within_tolerance(actual_ms: u32, target_ms: u32) {
         (actual - target).abs() <= target * 0.1,
         "voiced total {actual_ms} ms is not within ±10% of {target_ms} ms"
     );
+}
+
+#[tokio::test]
+async fn a_production_can_override_the_niches_narrator_voice() {
+    let scripted = Scripted::new();
+    let harness = studio_with(scripted.providers()).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    with_narrator(studio, niche).await;
+    let other = NarratorVoice {
+        id: "pNInz6obpgDQGcFmaJgB".into(),
+        name: "Sari".into(),
+    };
+
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: IDEA.into(),
+            format: None,
+            video_budget: None,
+            narrator_voice: Some(other.clone()),
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    work_through_gates(studio, id).await;
+
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    assert_eq!(production.narrator_voice, Some(other.clone()));
+    let spoken = scripted.speech.spoken();
+    assert!(!spoken.is_empty());
+    assert!(
+        spoken.iter().all(|request| request.voice == other.id),
+        "{spoken:?}"
+    );
+    // The Niche keeps its own Narrator for its other Productions.
+    let style = studio.niche(niche).await.unwrap().unwrap().style;
+    assert_eq!(
+        style.narrator_voice.map(|voice| voice.id),
+        Some(NARRATOR.into())
+    );
+    let next = produce(studio, niche).await;
+    assert_eq!(
+        studio
+            .production(next)
+            .await
+            .unwrap()
+            .unwrap()
+            .narrator_voice,
+        None
+    );
+    assert!(scripted.speech.spoken().last().unwrap().voice == NARRATOR);
 }
 
 #[tokio::test]
@@ -240,6 +294,7 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

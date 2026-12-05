@@ -40,6 +40,10 @@ pub struct NicheChoice {
     pub duration_seconds: u32,
     /// Dollars, e.g. `3.00`.
     pub video_budget: String,
+    /// The Niche's language code (`id`, `en`), for listing voices.
+    pub language: String,
+    /// The Niche's Narrator voice name, if it chose one.
+    pub narrator_voice: Option<String>,
 }
 
 /// The modal's form.
@@ -56,6 +60,12 @@ pub struct NewProductionForm {
     pub duration_seconds: u32,
     /// Dollars as typed.
     pub video_budget: String,
+    /// An ElevenLabs voice for this Production's Narrator (with the
+    /// overrides above); empty keeps the Niche's.
+    #[serde(default)]
+    pub narrator_voice_id: String,
+    #[serde(default)]
+    pub narrator_voice_name: String,
     pub dry_run: bool,
 }
 
@@ -415,6 +425,8 @@ pub async fn new_production_choices() -> Result<Vec<NicheChoice>, ServerFnError>
             aspect_ratio: niche.settings.format.aspect_ratio.to_string(),
             duration_seconds: niche.settings.format.duration_seconds,
             video_budget: niche.settings.video_budget.amount(),
+            language: niche.settings.language.code().to_owned(),
+            narrator_voice: niche.style.narrator_voice.map(|voice| voice.name),
         })
         .collect())
 }
@@ -424,8 +436,17 @@ pub async fn new_production_choices() -> Result<Vec<NicheChoice>, ServerFnError>
 pub async fn start_production(
     form: NewProductionForm,
 ) -> Result<StartProductionOutcome, ServerFnError> {
-    use studio::{Format, StartProduction, StartProductionError, StartResearch, Usd};
+    use studio::{
+        Format, NarratorVoice, StartProduction, StartProductionError, StartResearch, Usd,
+    };
 
+    let narrator_voice =
+        (form.override_format && !form.narrator_voice_id.trim().is_empty()).then(|| {
+            NarratorVoice {
+                id: form.narrator_voice_id.trim().to_owned(),
+                name: form.narrator_voice_name.trim().to_owned(),
+            }
+        });
     let (format, video_budget) = if form.override_format {
         let Ok(aspect_ratio) = form.aspect_ratio.parse() else {
             return Ok(StartProductionOutcome::Invalid(vec![
@@ -450,6 +471,7 @@ pub async fn start_production(
                 format,
                 video_budget,
                 dry_run: form.dry_run,
+                narrator_voice: narrator_voice.clone(),
             })
             .await
     } else {
@@ -460,6 +482,7 @@ pub async fn start_production(
                 format,
                 video_budget,
                 dry_run: form.dry_run,
+                narrator_voice,
             })
             .await
     };

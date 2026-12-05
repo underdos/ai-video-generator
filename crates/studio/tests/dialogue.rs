@@ -97,6 +97,7 @@ async fn start(studio: &Studio, niche: NicheId) -> ProductionId {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap()

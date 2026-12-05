@@ -69,6 +69,7 @@ impl Setup {
                 format: None,
                 video_budget: Some(budget),
                 dry_run: false,
+                narrator_voice: None,
             })
             .await
             .unwrap();

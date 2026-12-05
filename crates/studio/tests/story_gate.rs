@@ -65,6 +65,7 @@ async fn at_story_gate(scripted: &Scripted) -> (Harness, ProductionId) {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -326,6 +327,7 @@ async fn the_automatic_checks_cover_word_budget_story_template_content_rules_and
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -378,6 +380,7 @@ async fn a_dry_run_waits_at_the_story_gate_too() {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();

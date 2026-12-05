@@ -17,6 +17,7 @@ fn manual(niche: NicheId, idea: &str) -> StartProduction {
         format: None,
         video_budget: None,
         dry_run: true,
+        narrator_voice: None,
     }
 }
 

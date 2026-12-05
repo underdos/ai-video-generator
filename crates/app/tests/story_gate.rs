@@ -32,6 +32,7 @@ async fn at_story_gate(url: &str) -> (Studio, ProductionId) {
             format: None,
             video_budget: None,
             dry_run: true,
+            narrator_voice: None,
         })
         .await
         .unwrap();
@@ -118,6 +119,7 @@ async fn a_dialogue_story_shows_its_cast_with_voices() {
             format: None,
             video_budget: None,
             dry_run: false,
+            narrator_voice: None,
         })
         .await
         .unwrap();

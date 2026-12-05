@@ -806,3 +806,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   all Studio clones). Non-pipeline paid calls take a slot with `studio.provider_slots.take(provider)`.
 - `StepContext.last_attempt`: true on the job's last attempt (a retryable failure now is final).
 - Storyboard Gate regeneration jobs share `Studio::regenerate_now(job, Regeneration::{Still, Reference})`.
+- `StartProduction`/`StartResearch` gained `narrator_voice: Option<NarratorVoice>` (test literals need it), stored in
+  `productions.narrator_voice_id/_name` (migration 0031); `production_record` puts it in `niche.style.narrator_voice`,
+  so every step (and `story_review`'s cast) uses it. `Production.narrator_voice`. *Produksi Baru* lists voices with
+  `niche_style::list_narrator_voices` inside the Format override.
