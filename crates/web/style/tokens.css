@@ -1,0 +1,74 @@
+/*
+ * Design tokens: one CSS custom property per pen.dev variable, same name
+ * ($accent -> --accent), same value (ADR-0006). Source of truth is
+ * design/ai-video-studio.pen; design/tokens.json is its GetVariables()
+ * snapshot, and crates/web/tests/tokens.rs keeps this file in sync with it.
+ *
+ * Use these through Tailwind arbitrary values, e.g. bg-[var(--accent)],
+ * text-[color:var(--text-muted)], text-[length:var(--text-sm)].
+ * Never hard-code hex in components.
+ */
+:root {
+  /* Surfaces */
+  --bg: #0A0606;
+  --bg-raised: #100909;
+  --surface: #150D0D;
+  --surface-2: #1C1111;
+  --surface-3: #241616;
+  --border: #2A1A1A;
+  --border-strong: #3E2424;
+
+  /* Text */
+  --text-primary: #F7EFEF;
+  --text-secondary: #B8A6A6;
+  --text-muted: #7D6A6A;
+  --text-headline: #A99797;
+
+  /* Accent */
+  --accent: #E5141B;
+  --accent-hover: #FF2B31;
+  --accent-deep: #7A0A0E;
+  --accent-soft: #E5141B1F;
+  --accent-border: #E5141B66;
+  --accent-glow: #FF1A2266;
+  --on-accent: #FFFFFF;
+
+  /* Status */
+  --success: #3DD68C;
+  --success-soft: #3DD68C1A;
+  --warning: #F5B13D;
+  --warning-soft: #F5B13D1A;
+  --danger: #FF5A5F;
+  --danger-soft: #FF5A5F1A;
+  --info: #8FA8FF;
+  --info-soft: #8FA8FF1A;
+
+  /* Typography */
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --text-display: 44px;
+  --text-h1: 30px;
+  --text-h2: 22px;
+  --text-h3: 17px;
+  --text-body: 14px;
+  --text-sm: 13px;
+  --text-xs: 12px;
+  --text-2xs: 11px;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+}

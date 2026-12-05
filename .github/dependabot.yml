@@ -1,0 +1,52 @@
+# Automated dependency update PRs (spec #1, US 105). Commit messages use the
+# `chore(deps)` conventional-commit prefix so release automation can read them.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      # One PR for all compatible bumps; semver-major bumps get their own PRs.
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Dockerfile base images (pinned by digest).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-images:
+        patterns: ["*"]
+
+  # docker-compose.yml service images (pinned by digest): the local stack and
+  # the production stack in deploy/.
+  - package-ecosystem: docker-compose
+    directories: ["/", "/deploy"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore(deps)
+    ignore:
+      # A Postgres major upgrade needs a data migration: do it deliberately.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]

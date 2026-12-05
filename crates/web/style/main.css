@@ -1,0 +1,206 @@
+/* Tailwind v4 entry point, compiled by cargo-leptos (tailwind-input-file). */
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Class names are scanned from the Leptos components. */
+@source "../src";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+  }
+}
+
+/*
+ * Gradients from the design that a single token can't express. Built from
+ * tokens only; the pen.dev hex stops are approximated with color-mix().
+ */
+@utility bg-gradient-brand-mark {
+  background-image: linear-gradient(
+    180deg,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent) 50%, var(--accent-deep))
+  );
+}
+
+@utility bg-gradient-primary {
+  background-image: linear-gradient(
+    180deg,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent) 75%, var(--accent-deep))
+  );
+}
+
+/* S1-01 Login brand panel: a red glow from the top-left corner. */
+@utility bg-gradient-login-brand {
+  background-image: radial-gradient(
+    160% 140% at 15% 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--accent) 70%, var(--accent-deep)) 53%, transparent),
+    color-mix(in srgb, var(--accent-deep) 45%, var(--bg)) 45%,
+    var(--bg) 100%
+  );
+}
+
+/* S1-02 Setup Wizard: a soft red glow at the top centre. */
+@utility bg-gradient-setup {
+  background-image: radial-gradient(
+    120% 70% at 50% 0%,
+    color-mix(in srgb, var(--accent-deep) 33%, transparent),
+    transparent
+  );
+}
+
+/* Input focus state: an accent glow around the field. */
+@utility shadow-focus-ring {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+@utility bg-gradient-nav-active {
+  background-image: linear-gradient(
+    -90deg,
+    color-mix(in srgb, var(--accent) 19%, transparent),
+    color-mix(in srgb, var(--accent) 3%, transparent)
+  );
+}
+
+/* Segment (nw8P1), active state: an accent wash from top to bottom. */
+@utility bg-gradient-segment-active {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 25%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent)
+  );
+}
+
+/* Empty State (nFIUT): a faint red glow from the top centre. */
+@utility bg-gradient-empty-state {
+  background-image: radial-gradient(
+    120% 120% at 50% 0%,
+    color-mix(in srgb, var(--accent) 8%, transparent),
+    transparent
+  );
+}
+
+/* S1-06 Niche card (hover) and S1-07 Ringkasan panel: a red glow from the top. */
+@utility bg-gradient-card-glow {
+  background-image: radial-gradient(
+    140% 120% at 10% 0%,
+    color-mix(in srgb, var(--accent) 12%, transparent),
+    transparent
+  );
+}
+
+/* xbtjG Modal header: a faint red glow from the top centre. */
+@utility bg-gradient-modal-header {
+  background-image: radial-gradient(
+    160% 200% at 50% 0%,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent
+  );
+}
+
+/* S1-16 failure card (qDEr3): a soft danger glow from the top-left corner. */
+@utility bg-gradient-failure-card {
+  background-image: radial-gradient(
+    120% 200% at 0% 0%,
+    color-mix(in srgb, var(--danger) 12%, transparent),
+    transparent
+  );
+}
+
+/* S4-02 budget decision card (jZt6w): a soft warning glow from the top-left corner. */
+@utility bg-gradient-budget-decision {
+  background-image: radial-gradient(
+    120% 160% at 0% 0%,
+    color-mix(in srgb, var(--warning) 12%, transparent),
+    transparent
+  );
+}
+
+/* S1-14 "Now" card: a red glow from the top-left corner. */
+@utility bg-gradient-live-card {
+  background-image: radial-gradient(
+    120% 200% at 0% 0%,
+    color-mix(in srgb, var(--accent) 15%, transparent),
+    transparent
+  );
+}
+
+/* S4-04 JjbJg: the month card's glow from its top-left corner. */
+@utility bg-gradient-spending-month {
+  background-image: radial-gradient(
+    60% 100% at 0% 0%,
+    color-mix(in srgb, var(--accent) 15%, transparent),
+    transparent
+  );
+}
+
+/* E3wqS9 Progress fill. */
+@utility bg-gradient-progress {
+  background-image: linear-gradient(90deg, var(--accent-deep), var(--accent-hover));
+}
+/* Image slots (style presets, stills) before generated content: a dark red
+   fade from the top. */
+@utility bg-gradient-image-placeholder {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-deep) 45%, var(--bg)),
+    color-mix(in srgb, var(--accent-deep) 14%, var(--bg)) 60%,
+    var(--bg-raised)
+  );
+}
+
+/* S1-13 Storyboard Gate decision bar: a red glow from the right edge. */
+@utility bg-gradient-decision-bar {
+  background-image: radial-gradient(
+    100% 300% at 100% 50%,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent
+  );
+}
+
+/* Vi6YX Storyboard Tile, still being made again: a muted red fade. */
+@utility bg-gradient-still-pending {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-deep) 10%, var(--bg-raised)),
+    color-mix(in srgb, var(--accent-deep) 16%, var(--bg-raised)) 50%,
+    color-mix(in srgb, var(--accent-deep) 10%, var(--bg-raised))
+  );
+}
+
+/* S1-11 Story Head: a faint red glow from the top-left corner. */
+@utility bg-gradient-story-head {
+  background-image: radial-gradient(
+    140% 160% at 0% 0%,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    transparent
+  );
+}
+
+/* NkwNL Skeleton Block bars: a soft band across the bar. */
+@utility bg-gradient-skeleton {
+  background-image: linear-gradient(90deg, var(--surface-2), var(--border), var(--surface-2));
+}
+
+/* S2-01 Research card: a red glow from the top centre. */
+@utility bg-gradient-research {
+  background-image: radial-gradient(
+    100% 140% at 50% 0%,
+    color-mix(in srgb, var(--accent) 18%, transparent),
+    transparent
+  );
+}
+
+/* S2-04 gate card on Autopilot: a red glow from the right edge. */
+@utility bg-gradient-gate-autopilot {
+  background-image: radial-gradient(
+    80% 300% at 100% 50%,
+    color-mix(in srgb, var(--accent) 11%, transparent),
+    transparent
+  );
+}

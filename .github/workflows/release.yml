@@ -1,0 +1,209 @@
+name: Release
+
+# Release automation and CD (spec #1, US 106–109). Operator setup: docs/deploy.md.
+#
+# 1. release-please keeps a release PR open from the conventional commits on
+#    main. Merging it creates the semver tag, CHANGELOG.md, and GitHub Release.
+# 2. The release's image goes to GHCR (version + latest tags) with a CycloneDX
+#    SBOM and build provenance.
+# 3. After the Operator approves the `production` environment, the deploy job
+#    runs deploy/deploy.sh on the VPS over SSH: `docker compose pull && docker
+#    compose up -d`, a health check, and a rollback to the previous tag if the
+#    release is unhealthy.
+#
+# The jobs are chained in one workflow instead of listening for `release:
+# published`, because a release created with GITHUB_TOKEN does not trigger
+# other workflows. `workflow_dispatch` re-deploys an existing release (a retry,
+# or a manual rollback to an older tag).
+#
+# The app's MASTER_KEY never enters GitHub: it lives only on the VPS (ADR-0005).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to deploy, e.g. 1.4.0 (its image must already be in GHCR)
+        required: true
+        type: string
+
+# Least privilege: jobs that write declare their own permissions.
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/underdos/ai-video-generator
+
+jobs:
+  release-please:
+    name: Release PR / tag
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # tag, GitHub Release, release branch
+      pull-requests: write # the release PR
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          # A PR opened with GITHUB_TOKEN does not trigger CI. The optional
+          # RELEASE_PLEASE_TOKEN (fine-grained PAT) makes CI run on the release
+          # PR; see docs/deploy.md.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  image:
+    name: Image (GHCR, SBOM, provenance)
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write # upload the SBOMs to the GitHub Release
+      packages: write # push to GHCR
+      id-token: write # sign attestations (Sigstore)
+      attestations: write # store attestations
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: trivy
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Build once into the local daemon, and refuse to publish an image with
+      # fixable HIGH/CRITICAL vulnerabilities (same policy as security.yml).
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: ai-video-generator:release
+      - name: Scan image
+        run: >-
+          trivy image --scanners vuln,secret
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          ai-video-generator:release
+      # CycloneDX SBOMs: the image (Debian packages, ffmpeg, ...) and the Rust
+      # crates compiled into the binary (Cargo.lock).
+      - name: Generate SBOMs
+        run: |
+          trivy image --format cyclonedx --output sbom-image.cdx.json ai-video-generator:release
+          trivy fs --format cyclonedx --output sbom-crates.cdx.json Cargo.lock
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Same builder and inputs as above, so every layer comes from its cache.
+      # BuildKit attaches SLSA provenance to the image index in GHCR.
+      - name: Push image
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          provenance: mode=max
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Attach SBOMs to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" sbom-image.cdx.json sbom-crates.cdx.json --clobber
+
+      # Signed GitHub attestations (`gh attestation verify oci://...`). GitHub
+      # offers them for public repositories, and for private ones only on
+      # Enterprise Cloud: set the repository variable SIGNED_ATTESTATIONS=true
+      # there. The BuildKit provenance and the release SBOMs exist either way.
+      - name: Attest build provenance
+        if: ${{ !github.event.repository.private || vars.SIGNED_ATTESTATIONS == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          # Storage records exist only for organization-owned repositories.
+          create-storage-record: false
+      - name: Attest SBOM
+        if: ${{ !github.event.repository.private || vars.SIGNED_ATTESTATIONS == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom-image.cdx.json
+          push-to-registry: true
+
+  deploy:
+    name: Deploy to VPS
+    needs: [release-please, image]
+    # After a new release's image is pushed, or on a manual re-deploy.
+    if: >-
+      ${{ !cancelled() && (needs.image.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Required reviewers on this environment: nothing deploys without the
+    # Operator's approval. It also holds the SSH secrets.
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release-please.outputs.version || inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version
+        run: |
+          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a release version (expected e.g. 1.4.0, no leading v)"
+            exit 1
+          fi
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      # deploy.sh pulls the image, restarts the stack, health-checks it, and
+      # rolls back to the previous tag on failure (exit 1 or 2 fails this job).
+      - name: Deploy ${{ env.VERSION }}
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: >-
+          ssh -i ~/.ssh/deploy_key
+          -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+          -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+          -o ServerAliveInterval=15
+          -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST"
+          bash -s -- "$VERSION" < deploy/deploy.sh
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

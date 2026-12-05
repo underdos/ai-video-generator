@@ -1,0 +1,37 @@
+[package]
+name = "studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+compositor.workspace = true
+db.workspace = true
+ledger.workspace = true
+providers.workspace = true
+queue.workspace = true
+scheduler.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+compositor.workspace = true
+providers.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+db = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

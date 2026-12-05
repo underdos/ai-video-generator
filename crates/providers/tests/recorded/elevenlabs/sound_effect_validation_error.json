@@ -1,0 +1,1 @@
+{"detail": [{"type": "less_than_equal", "loc": ["body", "duration_seconds"], "msg": "Input should be less than or equal to 30", "input": 45.0, "ctx": {"le": 30.0}}]}

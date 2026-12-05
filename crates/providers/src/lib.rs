@@ -1,0 +1,206 @@
+//! Provider traits, real adapters, and stand-ins.
+//!
+//! One trait per capability, in a module of its own ([`writer`], [`speech`],
+//! [`image`], [`video`], [`music`], [`sound_effects`], [`research`],
+//! [`quality`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
+//! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
+//! (ADR-0001).
+//!
+//! Every call that can cost money returns a [`Billed`] value: what the
+//! provider made, who made it, and what it cost as the adapter reports or
+//! prices it. The pipeline records that cost in the spending ledger, so
+//! prices live in the adapters, not in the pipeline.
+
+pub mod claude;
+pub mod image;
+pub mod keys;
+pub mod music;
+pub mod quality;
+pub mod research;
+pub mod sound_effects;
+pub mod speech;
+pub mod stand_in;
+pub mod telegram;
+pub mod video;
+pub mod voices;
+pub mod writer;
+
+mod cost;
+mod fal;
+mod media;
+
+use std::sync::Arc;
+
+pub use cost::Cost;
+pub use keys::{BoxFuture, Provider};
+pub use media::Media;
+
+/// What a provider is asked to do. Recorded with every charge, so spending
+/// can be broken down per capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Capability {
+    /// Writing with a language model: Story, Publish Kit, small tasks.
+    Writing,
+    /// Voicing Lines.
+    Speech,
+    /// Generating stills and Character References.
+    Image,
+    /// Generating Motion Clips.
+    Video,
+    /// Background Music.
+    Music,
+    /// Trend research: web search and trend signals.
+    Research,
+    /// Sound Effects.
+    SoundEffects,
+    /// Quality Checks of generated Scene visuals.
+    Quality,
+}
+
+impl Capability {
+    pub const ALL: [Capability; 8] = [
+        Capability::Writing,
+        Capability::Speech,
+        Capability::Image,
+        Capability::Video,
+        Capability::Music,
+        Capability::Research,
+        Capability::SoundEffects,
+        Capability::Quality,
+    ];
+
+    /// Stable identifier, used in the database.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Capability::Writing => "writing",
+            Capability::Speech => "speech",
+            Capability::Image => "image",
+            Capability::Video => "video",
+            Capability::Music => "music",
+            Capability::Research => "research",
+            Capability::SoundEffects => "sound_effects",
+            Capability::Quality => "quality",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.slug() == slug)
+    }
+}
+
+/// A provider call that failed. Adapters classify it: a retryable error
+/// (timeout, rate limit, outage) is worth trying again later; a fatal one
+/// (bad key, refused request) is not.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct ProviderError {
+    pub retryable: bool,
+    pub message: String,
+}
+
+impl ProviderError {
+    pub fn retryable(message: impl Into<String>) -> Self {
+        Self {
+            retryable: true,
+            message: message.into(),
+        }
+    }
+
+    pub fn fatal(message: impl Into<String>) -> Self {
+        Self {
+            retryable: false,
+            message: message.into(),
+        }
+    }
+
+    /// A provider's refusal with the HTTP `status`: retryable when the
+    /// status is [`transient`], fatal otherwise.
+    pub(crate) fn from_status(status: reqwest::StatusCode, message: impl Into<String>) -> Self {
+        if transient(status) {
+            Self::retryable(message)
+        } else {
+            Self::fatal(message)
+        }
+    }
+}
+
+/// A rate limit, timeout, or outage (any 5xx, e.g. Claude's 529
+/// "overloaded"): worth asking again later.
+pub(crate) fn transient(status: reqwest::StatusCode) -> bool {
+    use reqwest::StatusCode;
+    status == StatusCode::TOO_MANY_REQUESTS
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status.is_server_error()
+}
+
+/// What a provider made, which provider made it, and what it cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Billed<T> {
+    pub value: T,
+    pub provider: Provider,
+    pub cost: Cost,
+}
+
+/// Where real adapters get the Operator's API keys (stored encrypted by
+/// Studio, ADR-0005). Studio implements it; see `Studio::key_store`.
+pub trait KeyStore: Send + Sync + 'static {
+    /// The decrypted key for `provider`, or `None` when none is saved.
+    fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
+}
+
+/// One provider per capability: the set a Production runs with. Studio
+/// holds a real set and a stand-in set for Dry Runs.
+#[derive(Clone)]
+pub struct Providers {
+    pub writer: Arc<dyn writer::Writer>,
+    pub speech: Arc<dyn speech::Speech>,
+    pub images: Arc<dyn image::ImageGenerator>,
+    pub video: Arc<dyn video::VideoGenerator>,
+    pub quality: Arc<dyn quality::QualityChecker>,
+    pub music: Arc<dyn music::MusicSource>,
+    pub sound_effects: Arc<dyn sound_effects::SoundEffects>,
+    /// Where trend research looks, in order.
+    pub trends: Vec<Arc<dyn research::TrendSource>>,
+}
+
+impl Providers {
+    /// Stand-ins for every capability: free, instant, placeholder output.
+    pub fn stand_ins() -> Self {
+        Self {
+            writer: Arc::new(stand_in::StandInWriter::new()),
+            speech: Arc::new(stand_in::StandInSpeech::new()),
+            images: Arc::new(stand_in::StandInImages::new()),
+            video: Arc::new(stand_in::StandInVideo::new()),
+            quality: Arc::new(stand_in::StandInQuality::new()),
+            music: Arc::new(stand_in::StandInMusic::new()),
+            sound_effects: Arc::new(stand_in::StandInSoundEffects::new()),
+            trends: vec![
+                Arc::new(stand_in::StandInTrends::web_search()),
+                Arc::new(stand_in::StandInTrends::youtube()),
+            ],
+        }
+    }
+
+    /// Every capability refuses with a fatal error, and research has no
+    /// trend source. The starting point for the real set until each
+    /// capability's adapter is plugged in.
+    pub fn unavailable() -> Self {
+        let unavailable = Arc::new(stand_in::Unavailable);
+        Self {
+            writer: unavailable.clone(),
+            speech: unavailable.clone(),
+            images: unavailable.clone(),
+            video: unavailable.clone(),
+            quality: unavailable.clone(),
+            music: unavailable.clone(),
+            sound_effects: unavailable,
+            trends: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Providers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Providers { .. }")
+    }
+}

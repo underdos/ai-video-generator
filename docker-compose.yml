@@ -1,0 +1,45 @@
+# Local stack: the app (serve + work in one process) and Postgres.
+#   export MASTER_KEY=$(openssl rand -hex 32)   # back it up; it encrypts API keys
+#   docker compose up --build
+# then open http://localhost:3000 (health: http://localhost:3000/health).
+# Production (Caddy, GHCR image, CD): deploy/docker-compose.yml and docs/deploy.md.
+
+services:
+  app:
+    build: .
+    image: ai-video-generator:local
+    # No command: the combined default role. Use `command: serve` or
+    # `command: work` to split roles into separate containers.
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/ai_video_generator
+      # Encrypts provider API keys (ADR-0005). Never commit it.
+      MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY to 64 hex characters, from openssl rand -hex 32}
+    volumes:
+      # Working Files, Final Videos, and Publish Kits (DATA_DIR).
+      - appdata:/app/data
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    # Pinned by digest; Dependabot bumps it within Postgres 16.
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ai_video_generator
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_video_generator"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  appdata:
+  pgdata:

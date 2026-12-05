@@ -1,0 +1,215 @@
+//! The `serve` role's HTTP surface: health endpoint, Production files,
+//! Character References (served and uploaded), live Production updates, and the Leptos UI, all behind the access guard.
+
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, FromRef, Multipart, Path, Request, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+use axum::{Json, Router, middleware};
+use db::PgPool;
+use leptos::config::LeptosOptions;
+use leptos::prelude::provide_context;
+use leptos_axum::{LeptosRoutes, generate_route_list};
+use serde_json::{Value, json};
+use studio::{CharacterError, MAX_REFERENCE_UPLOAD_BYTES, Studio};
+use tower_http::services::ServeFile;
+use tower_http::trace::TraceLayer;
+use web::recurring_characters::{CHARACTER_REFERENCE_ROUTE, UPLOAD_FIELD, UploadOutcome};
+
+use crate::access;
+use crate::live::{self, Live};
+
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+    leptos: LeptosOptions,
+    studio: Studio,
+    live: Live,
+}
+
+impl FromRef<AppState> for LeptosOptions {
+    fn from_ref(state: &AppState) -> Self {
+        state.leptos.clone()
+    }
+}
+
+impl FromRef<AppState> for Live {
+    fn from_ref(state: &AppState) -> Self {
+        state.live.clone()
+    }
+}
+
+impl FromRef<AppState> for Studio {
+    fn from_ref(state: &AppState) -> Self {
+        state.studio.clone()
+    }
+}
+
+pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -> Router {
+    let routes = generate_route_list(web::App);
+    let state = AppState {
+        studio,
+        live,
+        pool,
+        leptos: leptos.clone(),
+    };
+    // Server functions reach Studio through the Leptos context.
+    let studio = state.studio.clone();
+    let provide_studio = move || provide_context(studio.clone());
+    Router::new()
+        .route("/health", get(health))
+        .route(web::productions::MEDIA_ROUTE, get(production_file))
+        .route(
+            CHARACTER_REFERENCE_ROUTE,
+            get(character_reference)
+                .post(upload_character_reference)
+                // Room for the image and the multipart framing around it.
+                .layer(DefaultBodyLimit::max(
+                    MAX_REFERENCE_UPLOAD_BYTES + 64 * 1024,
+                )),
+        )
+        .route(web::live::LIVE_PATH, get(live::events))
+        .leptos_routes_with_context(&state, routes, provide_studio, move || {
+            web::shell(leptos.clone())
+        })
+        .fallback(leptos_axum::file_and_error_handler::<AppState, _>(
+            web::shell,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            access::require_operator,
+        ))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+/// `GET /health`: 200 when the app and its database are healthy, else 503.
+async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let database = match db::status(&state.pool).await {
+        db::Status::Available { pending_migrations } => {
+            json!({ "status": "ok", "pending_migrations": pending_migrations })
+        }
+        db::Status::Unavailable => json!({ "status": "unavailable" }),
+    };
+    let healthy = database["status"] == "ok";
+    let body = json!({
+        "status": if healthy { "ok" } else { "degraded" },
+        "version": env!("CARGO_PKG_VERSION"),
+        "database": database,
+    });
+    let code = if healthy {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (code, Json(body))
+}
+
+/// `GET /media/produksi/{id}/{*key}`: a file the Production `id` recorded
+/// (a still, a Scene's audio, the Final Video), with range requests so
+/// audio and video can seek. 404 for any key the Production did not record.
+async fn production_file(
+    State(studio): State<Studio>,
+    Path((id, key)): Path<(i64, String)>,
+    request: Request,
+) -> Response {
+    let path = studio.production_asset(id.into(), &key).await;
+    serve_file(path, request, "a Production file").await
+}
+
+/// `GET /media/characters/{id}/reference`: the Recurring Character's
+/// current Character Reference. 404 when it has none.
+async fn character_reference(
+    State(studio): State<Studio>,
+    Path(id): Path<i64>,
+    request: Request,
+) -> Response {
+    let path = studio.character_reference_file(id.into()).await;
+    serve_file(path, request, "a Character Reference").await
+}
+
+/// Serves the file Studio found at `path` (with range requests); 404 when
+/// there is none. `what` names it in the log.
+async fn serve_file(
+    path: Result<Option<std::path::PathBuf>, studio::Error>,
+    request: Request,
+    what: &str,
+) -> Response {
+    match path {
+        Ok(Some(path)) => match ServeFile::new(path).try_call(request).await {
+            Ok(response) => response.map(Body::new),
+            Err(error) => {
+                tracing::error!(%error, "could not read {what}");
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
+        },
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look up {what}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `POST /media/characters/{id}/reference` (multipart, field `file`): an
+/// uploaded Character Reference. Redirects back to the Niche's
+/// *Characters* tab, saying how the upload went.
+async fn upload_character_reference(
+    State(studio): State<Studio>,
+    Path(id): Path<i64>,
+    mut form: Multipart,
+) -> Response {
+    let niche = match studio.recurring_character(id.into()).await {
+        Ok(Some(character)) => character.niche.get(),
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look up a Recurring Character");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let outcome = match uploaded_file(&mut form).await {
+        Ok(Some(bytes)) => match studio.upload_character_reference(id.into(), &bytes).await {
+            Ok(()) => UploadOutcome::Uploaded,
+            Err(CharacterError::UnsupportedImage) => UploadOutcome::Unsupported,
+            Err(CharacterError::TooLarge) => UploadOutcome::TooLarge,
+            Err(CharacterError::Generating) => UploadOutcome::Generating,
+            Err(error) => {
+                tracing::error!(%error, "could not store a Character Reference");
+                UploadOutcome::Failed
+            }
+        },
+        Ok(None) => UploadOutcome::Unsupported,
+        Err(outcome) => outcome,
+    };
+    Redirect::to(&outcome.redirect(niche, id)).into_response()
+}
+
+/// The bytes of the form's `file` field, if it has one.
+async fn uploaded_file(form: &mut Multipart) -> Result<Option<Vec<u8>>, UploadOutcome> {
+    loop {
+        match form.next_field().await {
+            Ok(Some(field)) if field.name() == Some(UPLOAD_FIELD) => {
+                return match field.bytes().await {
+                    Ok(bytes) => Ok(Some(bytes.to_vec())),
+                    Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                        Err(UploadOutcome::TooLarge)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not read an uploaded file");
+                        Err(UploadOutcome::Failed)
+                    }
+                };
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => return Ok(None),
+            Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return Err(UploadOutcome::TooLarge);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read an upload form");
+                return Err(UploadOutcome::Failed);
+            }
+        }
+    }
+}

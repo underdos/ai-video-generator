@@ -1,0 +1,54 @@
+//! Vision Quality Check (Claude): judges whether a generated Scene visual
+//! matches its visual description and is free of visible defects (broken
+//! hands, garbled text, melted faces), US 74.
+//!
+//! A still is judged as it is; a Motion Clip by frames sampled from it.
+//! The verdict's summary and defects are written for the Operator, in
+//! Bahasa Indonesia.
+//!
+//! `claude::ClaudeQualityCheck` is the real adapter;
+//! `stand_in::StandInQuality` is the scriptable stand-in.
+
+use crate::{Billed, BoxFuture, Media, ProviderError};
+
+/// Quality Checks generated Scene visuals.
+pub trait QualityChecker: Send + Sync + 'static {
+    fn check<'a>(
+        &'a self,
+        request: &'a QualityRequest,
+    ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>>;
+}
+
+/// Which kind of Scene visual is judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QualitySubject {
+    /// A still, shown with slow camera motion (an Animated Still).
+    Still,
+    /// A Motion Clip, judged by frames sampled from it in playing order.
+    MotionClip,
+}
+
+/// One visual to judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QualityRequest {
+    pub subject: QualitySubject,
+    /// What the Scene should show.
+    pub visual_description: String,
+    /// The Niche's visual style; may be empty.
+    pub style: String,
+    /// The still, or frames of the Motion Clip in playing order.
+    pub frames: Vec<Media>,
+}
+
+/// What the Quality Check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    /// The visual matches its description and has no visible defect.
+    pub passed: bool,
+    /// One short line for the Operator, e.g. `Cocok dengan deskripsi ·
+    /// tanpa cacat`.
+    pub summary: String,
+    /// Each visible defect or mismatch, short, e.g. `tangan cacat`; empty
+    /// when it passed.
+    pub defects: Vec<String>,
+}

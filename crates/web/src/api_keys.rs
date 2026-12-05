@@ -1,0 +1,226 @@
+//! Provider API keys from the browser: the server functions behind the
+//! Setup Wizard · API Keys (S1-03) and Pengaturan · API Keys (S1-04)
+//! screens. Studio tests, encrypts, and masks; this module only translates.
+//! The browser never receives a saved key, only its mask.
+
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
+use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::components::IconName;
+
+/// A provider whose key the Operator enters; mirrors `studio::Provider`
+/// (the browser bundle cannot depend on Studio). Serialised as its slug.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyProvider {
+    Anthropic,
+    Fal,
+    ElevenLabs,
+    YouTube,
+    /// The Telegram bot token, on its own settings tab.
+    Telegram,
+}
+
+impl KeyProvider {
+    /// The value the browser posts in the `provider` field.
+    pub fn slug(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "anthropic",
+            KeyProvider::Fal => "fal",
+            KeyProvider::ElevenLabs => "elevenlabs",
+            KeyProvider::YouTube => "youtube",
+            KeyProvider::Telegram => "telegram",
+        }
+    }
+
+    /// Row title.
+    pub fn title(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "Anthropic (Claude)",
+            KeyProvider::Fal => "fal.ai",
+            KeyProvider::ElevenLabs => "ElevenLabs",
+            KeyProvider::YouTube => "YouTube Data API",
+            KeyProvider::Telegram => "Telegram Bot",
+        }
+    }
+
+    /// Name in messages ("Key ElevenLabs valid dan tersimpan").
+    pub fn name(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "Anthropic",
+            KeyProvider::Fal => "fal.ai",
+            KeyProvider::ElevenLabs => "ElevenLabs",
+            KeyProvider::YouTube => "YouTube",
+            KeyProvider::Telegram => "Telegram",
+        }
+    }
+
+    /// What the studio uses the provider for.
+    pub fn usage(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "Riset, Story, Publish Kit, Quality Check",
+            KeyProvider::Fal => "Gambar & video generatif",
+            KeyProvider::ElevenLabs => "Suara, musik, sound effect",
+            KeyProvider::YouTube => "Sinyal tren",
+            KeyProvider::Telegram => "Notifikasi & aksi gate",
+        }
+    }
+
+    /// Productions cannot run without this key; the wizard waits for it.
+    pub fn required(self) -> bool {
+        !matches!(self, KeyProvider::YouTube | KeyProvider::Telegram)
+    }
+
+    pub fn icon(self) -> IconName {
+        match self {
+            KeyProvider::Anthropic => IconName::Brain,
+            KeyProvider::Fal => IconName::Image,
+            KeyProvider::ElevenLabs => IconName::AudioLines,
+            KeyProvider::YouTube => IconName::Youtube,
+            KeyProvider::Telegram => IconName::Send,
+        }
+    }
+
+    /// The key field's (visually hidden) label.
+    pub fn field_label(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "API key Anthropic",
+            KeyProvider::Fal => "API key fal.ai",
+            KeyProvider::ElevenLabs => "API key ElevenLabs",
+            KeyProvider::YouTube => "API key YouTube",
+            KeyProvider::Telegram => "Token bot Telegram",
+        }
+    }
+
+    /// The key field's element id (unique per page).
+    pub fn field_id(self) -> &'static str {
+        match self {
+            KeyProvider::Anthropic => "api-key-anthropic",
+            KeyProvider::Fal => "api-key-fal",
+            KeyProvider::ElevenLabs => "api-key-elevenlabs",
+            KeyProvider::YouTube => "api-key-youtube",
+            KeyProvider::Telegram => "api-key-telegram",
+        }
+    }
+}
+
+#[cfg(feature = "ssr")]
+impl From<studio::Provider> for KeyProvider {
+    fn from(provider: studio::Provider) -> Self {
+        match provider {
+            studio::Provider::Anthropic => KeyProvider::Anthropic,
+            studio::Provider::Fal => KeyProvider::Fal,
+            studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
+            studio::Provider::YouTube => KeyProvider::YouTube,
+            studio::Provider::Telegram => KeyProvider::Telegram,
+        }
+    }
+}
+
+#[cfg(feature = "ssr")]
+impl From<KeyProvider> for studio::Provider {
+    fn from(provider: KeyProvider) -> Self {
+        match provider {
+            KeyProvider::Anthropic => studio::Provider::Anthropic,
+            KeyProvider::Fal => studio::Provider::Fal,
+            KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
+            KeyProvider::YouTube => studio::Provider::YouTube,
+            KeyProvider::Telegram => studio::Provider::Telegram,
+        }
+    }
+}
+
+/// One provider's key as the browser sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiKeyView {
+    pub provider: KeyProvider,
+    /// `None` when no key is saved.
+    pub saved: Option<SavedKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedKey {
+    /// `••••••••` and the key's last four characters.
+    pub masked: String,
+    pub quota_used_percent: Option<u8>,
+    /// Quota use is high enough to warn about.
+    pub quota_warning: bool,
+}
+
+#[cfg(feature = "ssr")]
+impl From<studio::ApiKeyStatus> for ApiKeyView {
+    fn from(status: studio::ApiKeyStatus) -> Self {
+        let quota_warning = status.quota_warning();
+        let saved = match status.state {
+            studio::ApiKeyState::Empty => None,
+            studio::ApiKeyState::Saved {
+                masked,
+                quota_used_percent,
+            } => Some(SavedKey {
+                masked,
+                quota_used_percent,
+                quota_warning,
+            }),
+        };
+        Self {
+            provider: status.provider.into(),
+            saved,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SaveApiKeyOutcome {
+    /// The provider accepted the key; it is saved encrypted.
+    Saved(ApiKeyView),
+    Empty,
+    /// The provider refused the key, with its reason (e.g. `401 Unauthorized`).
+    Rejected {
+        reason: String,
+    },
+    /// The provider could not be reached; nothing was saved.
+    Unavailable {
+        reason: String,
+    },
+}
+
+/// Every provider's key status: `POST /api/api-keys`.
+#[server(endpoint = "api-keys")]
+pub async fn list_api_keys() -> Result<Vec<ApiKeyView>, ServerFnError> {
+    let statuses = studio()?.api_keys().await.map_err(internal)?;
+    Ok(statuses.into_iter().map(ApiKeyView::from).collect())
+}
+
+/// Tests and saves one key: `POST /api/api-keys/save`.
+#[server(endpoint = "api-keys/save")]
+pub async fn save_api_key(
+    provider: KeyProvider,
+    key: String,
+) -> Result<SaveApiKeyOutcome, ServerFnError> {
+    use studio::SaveApiKeyError;
+
+    match studio()?.save_api_key(provider.into(), &key).await {
+        Ok(status) => Ok(SaveApiKeyOutcome::Saved(status.into())),
+        Err(SaveApiKeyError::Empty) => Ok(SaveApiKeyOutcome::Empty),
+        Err(SaveApiKeyError::Rejected { reason }) => Ok(SaveApiKeyOutcome::Rejected { reason }),
+        Err(SaveApiKeyError::ProviderUnavailable { reason }) => {
+            Ok(SaveApiKeyOutcome::Unavailable { reason })
+        }
+        Err(SaveApiKeyError::Studio(error)) => Err(internal(error)),
+    }
+}
+
+/// The mask the server will show, computed in the browser for the key being
+/// tested (`••••••••` plus the last four characters of a long enough key).
+pub fn mask(key: &str) -> String {
+    let key = key.trim();
+    let count = key.chars().count();
+    if count < 12 {
+        return "••••••••".to_owned();
+    }
+    let last_four: String = key.chars().skip(count - 4).collect();
+    format!("••••••••{last_four}")
+}

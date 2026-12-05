@@ -1,0 +1,50 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The single binary: `serve` (web UI, HTTP API) and `work` (Production worker) roles."
+
+[[bin]]
+name = "ai-video-generator"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum = { workspace = true, features = ["multipart"] }
+clap.workspace = true
+db.workspace = true
+futures-util.workspace = true
+leptos = { workspace = true, features = ["ssr"] }
+leptos_axum.workspace = true
+providers.workspace = true
+queue.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+studio.workspace = true
+telegram.workspace = true
+time.workspace = true
+tokio.workspace = true
+tower-http = { workspace = true, features = ["fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+web = { workspace = true, features = ["ssr"] }
+
+[dev-dependencies]
+clap.workspace = true
+compositor.workspace = true
+db = { workspace = true, features = ["testing"] }
+providers.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+studio.workspace = true
+time.workspace = true
+web = { workspace = true, features = ["ssr"] }
+wiremock.workspace = true
+
+[lints]
+workspace = true
