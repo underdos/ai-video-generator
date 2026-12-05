@@ -591,7 +591,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   research, Niche Format/budget; activity "Produksi dimulai · Jadwal HH:MM · riset tren"), `last_run_at = run`. Saving a
   Schedule never fires a run whose time already passed. **Release row locks explicitly (`tx.rollback()`) on early return**: a
   dropped tx rolls back later, and the next tick would SKIP the still-locked rows.
-- App: `app/src/schedules.rs` ticks `run_schedules` every 30 s in the `serve` role. #21 Telegram can notify from `ScheduledRun`.
+- App: `app/src/ticker.rs` ticks `run_schedules` (and `delete_expired_working_files`) every 30 s in the `serve` role. #21 Telegram can notify from `ScheduledRun`.
 - Web: `web::schedules` (`load_schedule`, `save_schedule` Json `{id, form}` → `SaveScheduleOutcome::Saved(upcoming)`), route
   `/niche/:id/jadwal` (`NicheTab::Schedule`), page `pages::EditNicheSchedule` (EEg8M). The gate reminder (Alert Accent) says how
   far a scheduled Production gets from the Niche's Review Gate modes. Icon added: CalendarClock.
@@ -770,7 +770,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - With the Quality Check on, a reopened Scene is checked again: the reopen also resets its `quality_status`/`_attempts`/
   `_reasons`/`_note`, so `quality::check_scene` remakes and judges it (retry, Downgrade, pause as usual). Scenes with a verdict
   keep it and their clips. The "keep clips" skip in `visuals::run` only applies with the check off.
-- Retention: `delete_expired_working_files()` (ticked by `app/src/schedules.rs`) deletes `kind='working'` rows and every
+- Retention: `delete_expired_working_files()` (ticked by `app/src/ticker.rs`) deletes `kind='working'` rows and every
   file of the Production but the Final ones once `final.mp4` is older than the retention (Config
   `WORKING_FILES_RETENTION_DAYS`, 1–365, default 14). `FinalVideo.{reopenable, working_files_deleted_at}`.
 - Web: `web::reopen` (`load_reopen`, `estimate_reopen` / `reopen_production` Json `{id, form: ReopenForm}`), route

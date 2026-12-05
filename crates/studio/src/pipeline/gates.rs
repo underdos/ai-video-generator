@@ -27,6 +27,17 @@ pub enum Gate {
 }
 
 impl Gate {
+    pub const ALL: [Gate; 3] = [Gate::Idea, Gate::Story, Gate::Storyboard];
+
+    /// Stable identifier (its step's slug), stored with notifications.
+    pub fn slug(self) -> &'static str {
+        self.step().slug()
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|gate| gate.slug() == slug)
+    }
+
     /// Its name in the UI.
     pub fn label(self) -> &'static str {
         match self {

@@ -1,5 +1,5 @@
-//! The Schedule ticker (part of the `serve` role): asks Studio to start
-//! every due Schedule run, twice a minute, and to delete the Working Files
+//! The ticker (part of the `serve` role): twice a minute, asks Studio to start
+//! every due Schedule run and to delete the Working Files
 //! whose retention has passed. Studio makes each run happen
 //! once (and logs it), so several `serve` processes can tick side by side.
 
@@ -12,7 +12,7 @@ use tokio::sync::watch;
 const TICK: Duration = Duration::from_secs(30);
 
 pub async fn run(studio: Studio, mut shutdown: watch::Receiver<bool>) -> anyhow::Result<()> {
-    tracing::info!("Schedule ticker started");
+    tracing::info!("ticker started");
     loop {
         if let Err(error) = studio.run_schedules().await {
             tracing::error!(%error, "running Schedules failed");
@@ -25,6 +25,6 @@ pub async fn run(studio: Studio, mut shutdown: watch::Receiver<bool>) -> anyhow:
             _ = shutdown.wait_for(|stop| *stop) => break,
         }
     }
-    tracing::info!("Schedule ticker stopped");
+    tracing::info!("ticker stopped");
     Ok(())
 }

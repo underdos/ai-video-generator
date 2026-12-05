@@ -1,7 +1,8 @@
 //! The single binary's wiring: configuration, roles, and startup.
 //!
 //! One binary runs two roles (spec #1, "Process shape"):
-//! - `serve`: web UI, HTTP API, the Schedule ticker, and the Telegram bot,
+//! - `serve`: web UI, HTTP API, the ticker (Schedules, Working Files
+//!   cleanup), and the Telegram bot,
 //! - `work`: the Production worker.
 //!
 //! With no subcommand both roles run in one process. Every role connects to
@@ -11,7 +12,7 @@ mod access;
 mod config;
 mod http;
 mod live;
-mod schedules;
+mod ticker;
 mod worker;
 
 use std::net::SocketAddr;
@@ -145,7 +146,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         tracing::info!(addr = %listener.local_addr()?, "serve role listening");
         let live = live::Live::new(shutdown_rx.clone());
         tasks.spawn(live.clone().relay(studio.clone()));
-        tasks.spawn(schedules::run(studio.clone(), shutdown_rx.clone()));
+        tasks.spawn(ticker::run(studio.clone(), shutdown_rx.clone()));
         let (bot_studio, bot_shutdown) = (studio.clone(), shutdown_rx.clone());
         tasks.spawn(async move {
             telegram::run(bot_studio, bot_shutdown).await;

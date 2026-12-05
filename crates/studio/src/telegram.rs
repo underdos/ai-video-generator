@@ -242,9 +242,7 @@ pub(crate) async fn notify(
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let (kind, toggle, detail, dedupe_key) = match event {
-        NotificationEvent::GateWaiting(gate) => {
-            ("gate", "notify_gate", Some(gate_slug(gate)), None)
-        }
+        NotificationEvent::GateWaiting(gate) => ("gate", "notify_gate", Some(gate.slug()), None),
         NotificationEvent::FinalVideo => ("final_video", "notify_final_video", None, None),
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
         NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
@@ -252,12 +250,8 @@ pub(crate) async fn notify(
         NotificationEvent::AutopilotPassed(gate) => (
             "autopilot",
             "notify_autopilot",
-            Some(gate_slug(gate)),
-            Some(format!(
-                "autopilot:{}:{}",
-                production.get(),
-                gate_slug(gate)
-            )),
+            Some(gate.slug()),
+            Some(format!("autopilot:{}:{}", production.get(), gate.slug())),
         ),
     };
     sqlx::query(&format!(
@@ -274,16 +268,6 @@ pub(crate) async fn notify(
     .execute(conn)
     .await?;
     Ok(())
-}
-
-fn gate_slug(gate: Gate) -> &'static str {
-    gate.step().slug()
-}
-
-fn gate_from_slug(slug: &str) -> Option<Gate> {
-    [Gate::Idea, Gate::Story, Gate::Storyboard]
-        .into_iter()
-        .find(|gate| gate_slug(*gate) == slug)
 }
 
 /// A pending notification row.
@@ -555,7 +539,7 @@ impl Studio {
     pub async fn ask_telegram_feedback(&self, request: FeedbackRequest) -> Result<(), Error> {
         sqlx::query("UPDATE telegram_settings SET feedback_production = $1, feedback_gate = $2")
             .bind(request.production.get())
-            .bind(gate_slug(request.gate))
+            .bind(request.gate.slug())
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -577,7 +561,7 @@ impl Studio {
         .await?;
         tx.commit().await?;
         Ok(match row {
-            (Some(production), Some(gate)) => gate_from_slug(&gate).map(|gate| FeedbackRequest {
+            (Some(production), Some(gate)) => Gate::from_slug(&gate).map(|gate| FeedbackRequest {
                 production: production.into(),
                 gate,
             }),
@@ -764,7 +748,7 @@ impl Studio {
         };
         let message = match pending.kind.as_str() {
             "gate" => {
-                let Some(gate) = pending.detail.as_deref().and_then(gate_from_slug) else {
+                let Some(gate) = pending.detail.as_deref().and_then(Gate::from_slug) else {
                     return Ok(None);
                 };
                 if production.status != ProductionStatus::Waiting
@@ -1041,7 +1025,7 @@ impl Studio {
             };
             let gate = gate
                 .as_deref()
-                .and_then(gate_from_slug)
+                .and_then(Gate::from_slug)
                 .map_or("Review Gate", Gate::label);
             lines.push(format!("• “{idea}” · {gate}"));
         }

@@ -66,6 +66,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         video_models,
         caption_styles,
         music_library,
+        quality_check_attempt_choices,
     } = data;
 
     let visual_style = RwSignal::new(style.visual_style);
@@ -77,7 +78,8 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
     let music_folder = RwSignal::new(style.music_folder);
     let music_check = RwSignal::new(music_library);
     let quality_check = RwSignal::new(style.quality_check);
-    let quality_attempts = RwSignal::new(style.quality_check_attempts.to_string());
+    let saved_attempts = style.quality_check_attempts;
+    let quality_attempts = RwSignal::new(saved_attempts.to_string());
 
     let form = move || NicheStyleForm {
         visual_style: visual_style.get(),
@@ -88,7 +90,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         music_folder: music_folder.get(),
         video_model: video_model.get(),
         quality_check: quality_check.get(),
-        quality_check_attempts: quality_attempts.get().parse().unwrap_or(3),
+        quality_check_attempts: quality_attempts.get().parse().unwrap_or(saved_attempts),
     };
 
     let save = ServerAction::<SaveNicheStyle>::new();
@@ -186,7 +188,11 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
                     <NarratorCard language voice />
                     <CaptionsCard captions caption_style caption_styles />
                 </div>
-                <QualityCheckCard enabled=quality_check attempts=quality_attempts />
+                <QualityCheckCard
+                    enabled=quality_check
+                    attempts=quality_attempts
+                    choices=quality_check_attempt_choices
+                />
                 <MusicCard music_folder music_check save_error=music_error />
             </main>
         </form>
@@ -528,9 +534,15 @@ fn CaptionsCard(
 /// S1-08 `Vbjaz` · Quality Check of each Scene visual (US 19, 73–75): on/off
 /// and how many Motion Clip attempts a Scene gets before its Downgrade.
 #[component]
-fn QualityCheckCard(enabled: RwSignal<bool>, attempts: RwSignal<String>) -> impl IntoView {
-    let options: Vec<(String, String)> = (1..=5)
-        .map(|n: u8| (n.to_string(), format!("{n} percobaan")))
+fn QualityCheckCard(
+    enabled: RwSignal<bool>,
+    attempts: RwSignal<String>,
+    /// The attempt counts to choose from.
+    choices: Vec<u8>,
+) -> impl IntoView {
+    let options: Vec<(String, String)> = choices
+        .into_iter()
+        .map(|n| (n.to_string(), format!("{n} percobaan")))
         .collect();
     view! {
         <section

@@ -74,6 +74,9 @@ pub struct NicheStyleEditorData {
     pub caption_styles: Vec<(String, String)>,
     /// The saved music folder as it is now, if one is saved.
     pub music_library: Option<MusicFolderCheck>,
+    /// The Quality Check attempt counts to choose from
+    /// (`studio::QUALITY_CHECK_ATTEMPTS`).
+    pub quality_check_attempt_choices: Vec<u8>,
 }
 
 /// What a music folder holds, or why it is not usable.
@@ -174,7 +177,7 @@ pub enum SaveNicheStyleOutcome {
 /// `id` does not exist.
 #[server(endpoint = "niche/style/load")]
 pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, ServerFnError> {
-    use studio::{CaptionStyle, IMAGE_MODELS, VIDEO_MODELS, VisualStyle};
+    use studio::{CaptionStyle, IMAGE_MODELS, QUALITY_CHECK_ATTEMPTS, VIDEO_MODELS, VisualStyle};
 
     let studio = studio()?;
     let Some(niche) = studio.niche(id.into()).await.map_err(internal)? else {
@@ -211,6 +214,7 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
             .map(|style| (style.slug().to_owned(), style.name().to_owned()))
             .collect(),
         music_library,
+        quality_check_attempt_choices: QUALITY_CHECK_ATTEMPTS.collect(),
     }))
 }
 
