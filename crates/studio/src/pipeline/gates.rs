@@ -7,6 +7,8 @@
 //! Storyboard as made) and the activity log records it; a Story that breaks
 //! the Content Rules still waits. Budget decisions pause even under
 //! Autopilot: a Storyboard with Downgraded Scenes waits for the Operator.
+//! A reopened Production passes its gates on their own: the Operator chose
+//! what changes when reopening it.
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
 //! next one is queued, in the caller's transaction.
 
@@ -50,6 +52,13 @@ pub(super) async fn review(
     gate: Gate,
     detail: String,
 ) -> Result<StepOutcome, StepError> {
+    if ctx.production.reopens > 0 {
+        // The Operator chose what changes when reopening; there is nothing
+        // left for them to review.
+        ctx.log(format!("{} dilewati · Produksi dibuka ulang", gate.label()))
+            .await?;
+        return Ok(StepOutcome::Advance { detail });
+    }
     if ctx.production.niche.review_gates.mode(gate) == GateMode::Manual {
         return Ok(StepOutcome::Wait { gate, detail });
     }

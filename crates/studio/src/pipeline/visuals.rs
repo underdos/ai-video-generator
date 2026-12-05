@@ -354,6 +354,8 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
 
     let check = ctx.production.niche.style.quality_check;
     if check.enabled {
+        // A reopen clears the Quality Check of each Scene it makes again;
+        // Scenes checked before keep their verdict and their clips.
         for index in 0..scenes.len() {
             if let Some(scene) =
                 super::quality::check_scene(ctx, &mut scenes, index, model.as_deref(), check)
@@ -367,6 +369,11 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
             .iter()
             .filter(|scene| scene.kind == VisualKind::MotionClip)
         {
+            if ctx.production.reopens > 0 && !scene.clips.is_empty() {
+                // A reopened Production keeps the clips it has, even when an
+                // edited Line made the Scene longer: the last frame holds.
+                continue;
+            }
             make_motion_clip(ctx, scene, model).await?;
         }
     }

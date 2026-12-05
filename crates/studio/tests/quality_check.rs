@@ -17,8 +17,8 @@ use providers::stand_in::{
 use providers::{Cost, Providers};
 use studio::{
     Capability, GateMode, NicheId, NicheStyle, ProductionId, ProductionStatus,
-    QualityCheckSettings, QualityDecision, QualityDecisionError, QualityStatus, ReviewGateSettings,
-    StartProduction, Step, Usd, VisualKind,
+    QualityCheckSettings, QualityDecision, QualityDecisionError, QualityStatus, ReopenChanges,
+    ReviewGateSettings, SceneChange, StartProduction, Step, Usd, VisualKind,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -410,4 +410,57 @@ async fn with_the_quality_check_off_no_scene_visual_is_checked() {
     assert!(setup.quality.requests().is_empty());
     assert!(setup.quality_charges(id).await.is_empty());
     assert_eq!(setup.studio().quality_check(id).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_reopen_quality_checks_the_scene_it_makes_again_and_keeps_the_other_verdicts() {
+    let setup = setup(Cost::from_cents(10), attempts(3)).await;
+    let id = setup.produce(None).await;
+    assert_eq!(setup.status(id).await.0, ProductionStatus::Done);
+    let before = setup.studio().quality_check(id).await.unwrap().unwrap();
+    let options = setup.studio().reopen_options(id).await.unwrap().unwrap();
+    let scene = options.scenes[1].clone();
+    let videos = setup.video.requests().len();
+    let checks = setup.quality.requests().len();
+
+    // The remade Scene 2's first new Motion Clip fails; the next passes.
+    setup.quality.find_defects_next(1, &["wajah meleleh"]);
+    setup
+        .studio()
+        .reopen_production(
+            id,
+            ReopenChanges {
+                scenes: vec![SceneChange {
+                    scene: scene.id,
+                    feedback: "Lebih gelap.".into(),
+                }],
+                ..ReopenChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    setup.harness.clock.advance(time::Duration::minutes(5));
+    setup.studio().work_until_idle().await.unwrap();
+
+    assert_eq!(setup.status(id).await.0, ProductionStatus::Done);
+    assert_eq!(
+        setup.quality.requests().len(),
+        checks + 2,
+        "only Scene 2 is checked, twice"
+    );
+    assert_eq!(
+        setup.video.requests().len(),
+        videos + 2 * scene.clips as usize,
+        "Scene 2's clips are made again after the failed check"
+    );
+    let after = setup.studio().quality_check(id).await.unwrap().unwrap();
+    for (old, new) in before.scenes.iter().zip(&after.scenes) {
+        if new.number == 2 {
+            assert_eq!(new.status, QualityStatus::Passed, "{new:?}");
+            assert_eq!(new.visual_kind, VisualKind::MotionClip);
+            assert_eq!(new.reasons, vec!["wajah meleleh".to_owned()]);
+        } else {
+            assert_eq!(new, old, "the other verdicts are kept");
+        }
+    }
 }

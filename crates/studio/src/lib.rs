@@ -25,6 +25,7 @@ mod pipeline;
 mod productions;
 mod quality_check;
 mod recurring_characters;
+mod reopen;
 mod retry;
 mod review_gates;
 mod schedules;
@@ -97,6 +98,10 @@ pub use recurring_characters::{
     CharacterError, CharacterId, CharacterProblem, CharacterReference, CharacterSettings,
     CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,
     RecurringCharacter, ReferenceSource,
+};
+pub use reopen::{
+    LineChange, ReopenChanges, ReopenError, ReopenEstimate, ReopenLine, ReopenMusic, ReopenOptions,
+    ReopenScene, SceneChange,
 };
 pub use retry::RetryProductionError;
 pub use review_gates::{

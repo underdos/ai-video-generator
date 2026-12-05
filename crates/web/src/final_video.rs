@@ -34,6 +34,10 @@ pub struct FinalVideoView {
     pub cost_per_step: Vec<(String, String)>,
     /// `Working Files disimpan sampai 14 Des (14 hari). …`
     pub retention: String,
+    /// It can still be reopened (its Working Files are kept).
+    pub reopenable: bool,
+    /// *Produksi baru dari Idea ini*, for when it can no longer be reopened.
+    pub new_production: String,
 }
 
 /// A file to download.
@@ -156,9 +160,30 @@ mod convert {
         summary.push("Background Music di-duck saat Line diucapkan.".into());
         let kit = &delivered.publish_kit;
         let until = delivered.working_files_until;
+        let date = |at: time::OffsetDateTime| {
+            format!(
+                "{} {}",
+                at.day(),
+                MONTHS[usize::from(u8::from(at.month())) - 1]
+            )
+        };
+        let days = delivered.working_files_retention.whole_days();
+        let retention = if delivered.reopenable {
+            format!(
+                "Working Files disimpan sampai {} ({days} hari). Final Video & Publish Kit \
+                 disimpan permanen.",
+                date(until)
+            )
+        } else {
+            format!(
+                "Working Files dihapus {} (retensi {days} hari). Final Video & Publish Kit tetap \
+                 tersedia permanen.",
+                date(delivered.working_files_deleted_at.unwrap_or(until))
+            )
+        };
         FinalVideoView {
             id,
-            idea: production.idea,
+            idea: production.idea.clone(),
             aspect_ratio: delivered.aspect_ratio.to_string(),
             summary: summary.join(" · "),
             video: download(&delivered.video, "Final Video.mp4"),
@@ -186,12 +211,11 @@ mod convert {
                 .iter()
                 .map(|entry| (step_label(entry.step).to_owned(), entry.cost.to_string()))
                 .collect(),
-            retention: format!(
-                "Working Files disimpan sampai {} {} ({} hari). Final Video & Publish Kit \
-                 disimpan permanen.",
-                until.day(),
-                MONTHS[usize::from(u8::from(until.month())) - 1],
-                delivered.working_files_retention.whole_days()
+            retention,
+            reopenable: delivered.reopenable,
+            new_production: crate::reopen::new_production_from_idea(
+                delivered.niche.get(),
+                &production.idea,
             ),
         }
     }

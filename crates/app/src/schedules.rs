@@ -1,5 +1,6 @@
 //! The Schedule ticker (part of the `serve` role): asks Studio to start
-//! every due Schedule run, twice a minute. Studio makes each run happen
+//! every due Schedule run, twice a minute, and to delete the Working Files
+//! whose retention has passed. Studio makes each run happen
 //! once (and logs it), so several `serve` processes can tick side by side.
 
 use std::time::Duration;
@@ -15,6 +16,9 @@ pub async fn run(studio: Studio, mut shutdown: watch::Receiver<bool>) -> anyhow:
     loop {
         if let Err(error) = studio.run_schedules().await {
             tracing::error!(%error, "running Schedules failed");
+        }
+        if let Err(error) = studio.delete_expired_working_files().await {
+            tracing::error!(%error, "deleting expired Working Files failed");
         }
         tokio::select! {
             () = tokio::time::sleep(TICK) => {}

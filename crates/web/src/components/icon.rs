@@ -76,6 +76,11 @@ pub enum IconName {
     Scale,
     Scissors,
     CircleStop,
+    ArchiveX,
+    Captions,
+    Music,
+    Recycle,
+    TextCursorInput,
 }
 
 #[component]
@@ -165,6 +170,41 @@ pub fn Icon(
             <circle cx="12" cy="12" r="10" />
             <path d="M12 16v-4" />
             <path d="M12 8h.01" />
+        }
+        .into_any(),
+        IconName::ArchiveX => view! {
+            <rect width="20" height="5" x="2" y="3" rx="1" />
+            <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+            <path d="m9.5 17 5-5" />
+            <path d="m9.5 12 5 5" />
+        }
+        .into_any(),
+        IconName::Captions => view! {
+            <rect width="18" height="14" x="3" y="5" rx="2" ry="2" />
+            <path d="M7 15h4M15 15h2M7 11h2M13 11h4" />
+        }
+        .into_any(),
+        IconName::Music => view! {
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+        }
+        .into_any(),
+        IconName::Recycle => view! {
+            <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5" />
+            <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12" />
+            <path d="m14 16-3 3 3 3" />
+            <path d="M8.293 13.596 7.196 9.5 3.1 10.598" />
+            <path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843" />
+            <path d="m13.378 9.633 4.096 1.098 1.097-4.096" />
+        }
+        .into_any(),
+        IconName::TextCursorInput => view! {
+            <path d="M12 20h-1a2 2 0 0 1-2-2 2 2 0 0 1-2 2H6" />
+            <path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7" />
+            <path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1" />
+            <path d="M6 4h1a2 2 0 0 1 2 2 2 2 0 0 1 2-2h1" />
+            <path d="M9 6v12" />
         }
         .into_any(),
         IconName::Lock => view! {
