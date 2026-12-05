@@ -65,22 +65,21 @@ pub(super) async fn review(
     let passed = match gate {
         Gate::Idea => idea::choose_top_idea(ctx, gate.label()).await?,
         Gate::Story => story::passes_content_rules(ctx, gate.label()).await?,
-        Gate::Storyboard => match super::visuals::downgraded(ctx).await? {
-            0 => {
-                ctx.log(format!("{} lolos otomatis (Autopilot)", gate.label()))
-                    .await?;
-                true
-            }
-            count => {
-                ctx.log(format!(
-                    "Autopilot menahan {}: {count} Scene di-Downgrade ke Animated Still \
-                     demi Video Budget, perlu keputusan Operator",
+        Gate::Storyboard => {
+            // A Downgrade already fixed the budget overrun (US 66): note it
+            // and go on. Only an overrun no Downgrade can fix pauses, as a
+            // budget decision before the gate.
+            let message = match super::visuals::downgraded(ctx).await? {
+                0 => format!("{} lolos otomatis (Autopilot)", gate.label()),
+                count => format!(
+                    "{} lolos otomatis (Autopilot) · {count} Scene di-Downgrade ke \
+                     Animated Still demi Video Budget",
                     gate.label()
-                ))
-                .await?;
-                false
-            }
-        },
+                ),
+            };
+            ctx.log(message).await?;
+            true
+        }
     };
     if passed {
         let mut conn = ctx.pool().acquire().await?;

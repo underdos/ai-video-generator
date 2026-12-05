@@ -19,7 +19,7 @@ use providers::stand_in::{
 use providers::{Cost, ProviderError, Providers};
 use studio::{
     Capability, GateMode, NicheId, ProductionId, ProductionStatus, ReviewGateSettings,
-    StartProduction, Step, StoryboardGateError, Usd, VisualKind,
+    StartProduction, StoryboardGateError, Usd, VisualKind,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -308,25 +308,30 @@ async fn on_autopilot(setup: &Setup, budget: Usd) -> (ProductionId, Vec<String>)
 }
 
 #[tokio::test]
-async fn a_downgrade_holds_the_storyboard_gate_even_on_autopilot() {
+async fn after_a_downgrade_the_storyboard_gate_on_autopilot_passes_and_logs_it() {
     let setup = setup(Cost::from_cents(100)).await;
 
     let (id, log) = on_autopilot(&setup, Usd::from_cents(250)).await;
 
     let production = setup.studio().production(id).await.unwrap().unwrap();
     assert_eq!(
-        (production.status, production.step),
-        (ProductionStatus::Waiting, Step::Storyboard),
-        "a budget decision waits for the Operator: {log:?}"
+        production.status,
+        ProductionStatus::Done,
+        "a budget overrun fixes itself on Autopilot: {log:?}"
     );
     assert!(
         log.iter().any(
-            |message| message.starts_with("Autopilot menahan Storyboard Gate")
-                && message.contains("di-Downgrade")
+            |message| message.starts_with("Storyboard Gate lolos otomatis (Autopilot)")
+                && message.contains("2 Scene di-Downgrade")
         ),
         "{log:?}"
     );
-    assert!(setup.video.requests().is_empty(), "no Motion Clip yet");
+    assert_eq!(setup.kinds(id).await, [Motion, Still, Motion, Still]);
+    assert!(
+        production.spent <= Cost::from_cents(250),
+        "spent {}",
+        production.spent
+    );
 }
 
 #[tokio::test]
