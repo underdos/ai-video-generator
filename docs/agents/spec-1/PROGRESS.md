@@ -12,7 +12,7 @@ Last updated 2026-12-04, on the second server (see ENV.md).
 ## Status
 Merged into `spec/1-ai-video-generator` (30 of 30): #2–#31.
 
-In progress: none. Final code review done; its findings fixed on the branch (34290bb). Remaining: CI on PR #32, then close tickets and mark PR #32 ready.
+Done. Final code review findings fixed (34290bb); all 8 CI/Security checks passed on 5b3ba99. PR #32 is ready for review and closes #1–#31 on merge. Left for the user: review the decisions below, the review items left open (Kontext for reference stills, global login lockout, ElevenLabs speech-only keys, design scope creep), and the manual deploy setup in `docs/deploy.md`.
 
 Not started: none.
 
