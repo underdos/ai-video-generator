@@ -10,9 +10,9 @@ Last updated 2026-12-04, on the second server (see ENV.md).
 - Rules (user): at most two agents at once on the second server (was one); remove each worktree and branch right after its merge. See ENV.md "Run rules".
 
 ## Status
-Merged into `spec/1-ai-video-generator` (28 of 30): #2–#15, #17–#30.
+Merged into `spec/1-ai-video-generator` (29 of 30): #2–#15, #17–#31.
 
-In progress: #31 (implementer).
+In progress: #16 (implementer).
 
 Not started: #16.
 
@@ -35,6 +35,7 @@ Next free migration number: 0015 (#15's branch may already use it; check `crates
 - #13: a real Production needs a Niche music library until #29. The DejaVu caption font was added to the Dockerfile and CI (unverified).
 - #14: retention is a fixed 14-day default (setting in #31). "Captions terbakar" follows the current Niche setting. Clipboard needs HTTPS.
 - #17: "Tolak semua" ends the Production. Ideas are scored by a second Opus call after unstructured web search. A missing YouTube key skips that source. The web_search tool version is unverified live.
+- #31: reopened Productions auto-pass gates, never re-fit the Story, keep existing Motion Clips (unless a redone Scene is re-checked by Quality Check); retention `WORKING_FILES_RETENTION_DAYS` (default 14); reopen cost estimates use list prices.
 - #28: an Animated Still is never remade automatically (fails → pause); a Scene is Downgraded early if the budget can't pay another clip attempt; pause buttons and the Niche toggle card have no pen.dev node; real Claude quality adapter (Sonnet 5.5) unverified live.
 - #30: refused Sound Effects are logged and skipped; SFX never duck the music; price $0.30 per 1k credits (40 credits/s fallback), unverified live.
 - #27: "Back to Story Gate" just returns there (no auto-shorten, no shorter-story estimate; the estimate can't drop once paused); Raise suggests the estimate rounded up to $0.50; new status `cancelled`; dashboard waiting tile still counts a paused row under Storyboard.
