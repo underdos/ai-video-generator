@@ -1,0 +1,814 @@
+# Panduan Pengguna AI Video Studio
+
+Panduan ini untuk **Operator**: satu orang yang menjalankan studio, mengatur Niche, dan menjawab Review Gate. Anda tidak
+perlu tahu soal kode atau server. Cara memasang studio di server ada di [Panduan Setup](setup.md).
+
+Istilah seperti Niche, Production, Story, atau Review Gate sengaja ditulis dalam bahasa Inggris, sama seperti di layar
+studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
+
+## Isi
+
+1. [Apa ini](#1-apa-ini)
+2. [Pertama kali masuk](#2-pertama-kali-masuk)
+3. [Membuat Niche](#3-membuat-niche)
+4. [Membuat Production](#4-membuat-production)
+5. [Biaya](#5-biaya)
+6. [Hasil: Final Video dan Publish Kit](#6-hasil-final-video-dan-publish-kit)
+7. [Telegram](#7-telegram)
+8. [Kalau ada masalah](#8-kalau-ada-masalah)
+9. [Daftar istilah](#daftar-istilah)
+
+---
+
+## 1. Apa ini
+
+AI Video Studio membuat video pendek dari awal sampai akhir. Anda menentukan arah konten (sebuah **Niche**), lalu studio
+mencari Idea yang sedang tren, menulis Story, membuat suara, gambar, video, musik, dan Captions, lalu menggabungkannya
+menjadi **Final Video** 1080p 30fps dalam format 9:16 atau 16:9. Setiap Final Video datang dengan **Publish Kit** (judul,
+deskripsi, hashtag, thumbnail) yang siap Anda upload sendiri ke YouTube, TikTok, atau Instagram. Studio tidak meng-upload
+apa pun secara otomatis.
+
+Anda bisa berhenti di tiga titik untuk memeriksa hasil (**Review Gate**), atau membiarkan studio berjalan sendiri dengan
+**Autopilot**.
+
+### Alur satu Production
+
+| # | Langkah | Nama di layar | Yang terjadi |
+|---|---|---|---|
+| 1 | Idea | Idea / Riset tren | Studio meriset tren dan mengusulkan 5 Idea, atau memakai Idea yang Anda tulis sendiri. |
+| 2 | Idea Gate | Idea Gate | Anda memilih satu Idea (hanya untuk Idea hasil riset). |
+| 3 | Story | Menulis Story | Claude menulis Story: hook, Scene, dan setiap Line. |
+| 4 | Story Gate | Story Gate | Anda menyetujui, mengedit, meminta revisi, atau menolak Story. |
+| 5 | Voices | Suara | Setiap Line disuarakan. Panjang tiap Scene mengikuti panjang suaranya. |
+| 6 | Storyboard | Storyboard | Character Reference dan satu still per Scene dibuat. |
+| 7 | Storyboard Gate | Storyboard Gate | Anda memeriksa still dan suara tiap Scene, lalu menyetujui. |
+| 8 | Visuals | Visual Scene | Tiap Scene dibuat menjadi Motion Clip atau Animated Still, dengan Quality Check. |
+| 9 | Music + Sound Effects | Background Music | Background Music dan Sound Effect dibuat. |
+| 10 | Assembly | Penggabungan | Visual, suara, musik, Sound Effect, dan Captions digabung menjadi Final Video. |
+| 11 | Publish Kit | Publish Kit | Judul, deskripsi, hashtag, dan pilihan thumbnail dibuat. |
+
+Paling banyak **2 Production berjalan bersamaan**. Production berikutnya menunggu giliran dengan status **Antre**.
+Production yang sedang menunggu di Review Gate tidak memakai giliran.
+
+### Menu utama
+
+Menu di sisi kiri:
+
+| Menu | Alamat | Isi |
+|---|---|---|
+| **Produksi** | `/` | Daftar semua Production dan ringkasan bulan ini. |
+| **Niche** | `/niche` | Daftar Niche dan pengaturannya. |
+| **Cadangan Ide** | `/cadangan-ide` | Idea Backlog: Idea hasil riset yang belum dipakai. |
+| **Pengeluaran** | `/pengeluaran` | Biaya bulan ini dan Monthly Spending Limit. |
+| **Pengaturan** | `/pengaturan` | API key provider dan Telegram. |
+
+Di bawah menu ada meter **Bulan ini** yang menunjukkan berapa persen Monthly Spending Limit sudah terpakai.
+
+---
+
+## 2. Pertama kali masuk
+
+### 2.1 Membuat password Operator
+
+Saat studio baru dipasang, alamat studio langsung membuka halaman setup (`/setup`).
+
+1. Di halaman **Buat password Operator**, isi **Password** (minimal 12 karakter).
+2. Isi lagi di **Ulangi password**. Meter **Kekuatan** menunjukkan seberapa kuat password Anda.
+3. Klik **Lanjut ke API Keys**.
+
+Password disimpan sebagai hash, bukan teks asli. Lakukan langkah ini segera setelah studio dipasang: sebelum password
+dibuat, siapa pun yang membuka alamat studio bisa membuatnya.
+
+### 2.2 Memasukkan API key provider
+
+Langkah kedua setup (`/setup/api-keys`) berjudul **Hubungkan provider AI**. Studio memakai layanan AI berbayar milik
+Anda sendiri, jadi setiap provider butuh API key.
+
+| Provider (di layar) | Dipakai untuk | Wajib? | Tempat membuat key |
+|---|---|---|---|
+| **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check | Ya | console.anthropic.com, menu API Keys |
+| **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
+| **ElevenLabs** | Suara, musik, sound effect | Ya | elevenlabs.io, menu API Keys di akun Anda |
+| **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
+
+Untuk setiap provider:
+
+1. Kalau kolom key belum terbuka, klik **Isi** di baris provider.
+2. Tempel key di kolom **Tempel API key…**.
+3. Klik **Tes & Simpan**.
+
+Studio langsung mengetes key ke provider-nya:
+
+- Kalau benar, muncul pesan "Key … valid dan tersimpan (terenkripsi)." dan badge **Valid**.
+- Kalau ditolak, key tidak disimpan. Periksa lagi key-nya, lalu simpan ulang.
+- Kalau provider tidak bisa dihubungi, key juga belum disimpan. Coba lagi nanti.
+
+Key ElevenLabs harus boleh dipakai untuk suara, musik, dan Sound Effect. Key yang dibatasi hanya untuk suara akan
+ditolak.
+
+Key disimpan terenkripsi dengan master key server. Setelah tersimpan, key hanya tampil tersamar (misalnya `••••••••a1b2`)
+dan tidak bisa dibaca lagi dari layar. Untuk mengganti key, klik **Ganti** di barisnya dan simpan key baru.
+
+Tombol **Selesai** baru aktif setelah ketiga key wajib (Anthropic, fal.ai, ElevenLabs) valid. Tanpa key YouTube, riset
+tren tetap berjalan, hanya tanpa sumber YouTube.
+
+Key bisa diubah kapan saja di **Pengaturan**, tab **API Keys** (`/pengaturan`). Token bot Telegram diisi di tab
+**Telegram** (lihat [bagian 7](#7-telegram)).
+
+### 2.3 Masuk
+
+Halaman **Masuk** (`/login`) hanya meminta **Password**. Setelah masuk, Anda tetap masuk di browser itu selama 30 hari.
+
+Kalau password salah 5 kali berturut-turut, login dikunci 15 menit. Password belum bisa diganti dari studio (tab
+**Password** di Pengaturan belum aktif). Kalau lupa password, lihat [bagian 8](#88-lupa-password).
+
+---
+
+## 3. Membuat Niche
+
+Niche adalah arah konten: topik, bahasa, gaya visual, suara, dan pengaturan default yang dipakai setiap Idea dan Story di
+dalamnya. Setiap Production selalu dibuat di dalam satu Niche.
+
+1. Buka menu **Niche** (`/niche`).
+2. Klik **Buat Niche** (`/niche/baru`).
+3. Isi tab **Umum**, lalu klik **Simpan**.
+
+Tab lain baru bisa dibuka setelah Niche disimpan. Alamat Niche adalah `/niche/<nomor>`. Setiap tab punya tombol **Simpan**
+sendiri, dan perubahan berlaku untuk Production berikutnya, bukan yang sedang berjalan.
+
+### 3.1 Tab Umum (`/niche/<nomor>`)
+
+**Identitas & Arah Konten**
+
+| Kolom | Isi |
+|---|---|
+| **Nama Niche** | Nama untuk Anda sendiri. Wajib. |
+| **Arah konten** | Arah konten dalam kalimat bebas, misalnya "kisah horor urban legend Indonesia". Dipakai di setiap riset dan Story. Wajib. |
+| **Bahasa** | **Bahasa Indonesia** atau **English**. Riset, Story, suara, dan Captions memakai bahasa ini. |
+| **Story Template** | Urutan beat yang diikuti setiap Story (lihat di bawah). |
+
+**Story Template** default: Hook (3 detik pertama), Build, Payoff, lalu CTA (opsional). Anda bisa:
+
+- mengubah nama dan keterangan tiap beat,
+- menggeser urutan beat (seret, atau tombol panah atas/bawah),
+- menandai beat sebagai **opsional** (penulis boleh melewatinya),
+- menambah beat dengan **Tambah beat**, atau menghapusnya.
+
+Kalau template sudah diubah, pilih **Kembalikan ke default: …** di kolom Story Template untuk kembali ke template awal.
+
+**Format default**
+
+| Kolom | Isi |
+|---|---|
+| **Rasio** | **9:16 Vertikal** (Shorts, Reels, TikTok) atau **16:9 Horizontal** (YouTube biasa). |
+| **Durasi target** | 15 detik sampai 3 menit, per 5 detik. Hasil akhir boleh meleset ±10%. Di bawahnya tampil perkiraan Word Budget (jumlah kata Story). |
+
+Format bisa diubah untuk satu Production saja (lihat [bagian 4.1](#41-produksi-baru)).
+
+**Content Rules**
+
+Tiga aturan selalu berlaku untuk semua Niche:
+
+- Tidak menggambarkan orang nyata yang bisa dikenali.
+- Tidak memakai karakter atau merek berhak cipta.
+- Klaim faktual wajib bersumber di Trend Evidence.
+
+Di **Daftar hindari**, tambahkan topik yang tidak boleh muncul di Niche ini. Ketik topik, lalu tekan Enter atau koma.
+
+**Ringkasan** dan **Video Budget (USD)**
+
+Kotak Ringkasan menampilkan rasio, durasi, bahasa, dan Video Budget. **Video Budget (USD)** adalah batas biaya satu
+Production (default $3.00). Lihat [bagian 5](#5-biaya).
+
+### 3.2 Tab Gaya & Suara (`/niche/<nomor>/gaya-suara`)
+
+**Gaya visual**: dipakai untuk Character Reference, still Storyboard, dan Motion Clip.
+
+| Kolom | Isi |
+|---|---|
+| Preset gaya | **Sinematik Gelap**, **Ilustrasi Cat Air**, **Anime Noir**, atau **Foto Dokumenter**. Klik salah satu. |
+| **Model gambar (fal.ai)** | Model untuk still, misalnya FLUX 1.1 Pro atau FLUX 1.1 Pro Ultra. Model yang lebih bagus biasanya lebih mahal. |
+| **Model video (fal.ai)** | Model untuk Motion Clip, misalnya Kling 2.1 Standard, Kling 2.1 Pro, atau Hailuo 02 Standard (paling murah). Pilih **Tanpa Motion Clip · Animated Still saja** kalau semua Scene cukup berupa Animated Still. |
+
+**Suara Narator**: pilih suara Narrator dari daftar suara di akun ElevenLabs Anda, sesuai bahasa Niche. Klik tombol putar
+untuk mendengar contohnya. Daftar ini butuh API key ElevenLabs. Kalau daftarnya kosong, tambahkan suara dari Voice
+Library ke akun ElevenLabs Anda dulu.
+
+**Captions**: teks per kata yang dibakar ke video, mengikuti suara.
+
+- **Aktifkan Captions**: disarankan untuk 9:16, karena banyak penonton menonton tanpa suara.
+- **Gaya Captions**: **Bold Pop**, **Minimal**, atau **Karaoke**.
+
+**Quality Check**: Claude memeriksa setiap visual Scene, apakah sesuai deskripsinya dan bebas cacat yang terlihat (tangan
+rusak, teks kacau, dan sejenisnya).
+
+- **Aktifkan Quality Check**: nyalakan atau matikan. Mematikannya menghemat biaya.
+- **Maks percobaan Motion Clip**: 1 sampai 5 kali (default 3).
+
+Cara kerjanya:
+
+1. Motion Clip yang gagal dibuat ulang, sampai batas percobaan.
+2. Kalau tetap gagal, atau Video Budget tidak cukup untuk percobaan lagi, Scene itu di-Downgrade menjadi Animated Still.
+3. Animated Still juga diperiksa. Kalau gagal, Production dijeda dan Anda yang memutuskan (lihat
+   [bagian 4.7](#47-jeda-quality-check)). Jeda ini tetap terjadi meski Autopilot aktif.
+
+**Background Music (folder musik)**: folder library musik di server, dipakai sebagai cadangan atau sumber utama musik.
+
+1. Klik **Pilih folder** (atau **Ganti folder**).
+2. Isi **Folder musik di server** dengan path lengkap, misalnya `/music/horror`.
+3. Klik **Periksa**. Studio menghitung track dan mood yang ditemukan.
+
+Setiap sub-folder adalah satu mood, misalnya `tegang/` dan `sedih/`. Format yang dibaca: mp3, wav, m4a, aac, ogg, opus,
+flac. Studio memilih track yang mood-nya paling cocok dengan Story. Folder harus ada di server dan bisa dibaca oleh
+studio. Cara menaruh file musik di server ada di [Panduan Setup](setup.md#library-musik).
+
+### 3.3 Tab Review Gate (`/niche/<nomor>/review-gate`)
+
+Setiap gate bisa diatur **Manual** (Production berhenti dan menunggu Anda) atau **Autopilot** (gate menyetujui sendiri).
+
+| Gate | Manual | Autopilot |
+|---|---|---|
+| **Idea Gate** | Anda memilih Idea dari hasil riset. | Idea dengan skor tertinggi dipilih otomatis. |
+| **Story Gate** | Anda me-review, mengedit, atau meminta revisi Story. | Story disetujui otomatis hanya kalau tidak melanggar Content Rules dan semua klaim faktual punya sumber. Kalau tidak, Production tetap menunggu Anda. |
+| **Storyboard Gate** | Anda memeriksa still per Scene sebelum visual mahal dibuat. | Storyboard disetujui otomatis, juga kalau ada Scene yang di-Downgrade. Disarankan tetap Manual untuk Niche yang memakai Motion Clip. |
+
+Autopilot tetap berhenti untuk keputusan biaya dan untuk jeda Quality Check.
+
+**Riset & Cadangan Ide**
+
+| Kolom | Isi |
+|---|---|
+| **Idea per riset** | Tetap 5. |
+| **Kedaluwarsa Cadangan Ide (hari)** | 1 sampai 30 hari (default 7). Berapa lama Idea yang tidak dipilih tetap ada di Idea Backlog. Untuk Niche yang cepat basi, pakai 2–3 hari. |
+| **Ambang Novelty minimum** | 0 sampai 100. Idea dengan Novelty di bawah angka ini dibuang karena terlalu mirip video lama Niche ini. |
+
+### 3.4 Tab Characters (`/niche/<nomor>/characters`)
+
+Di sini Anda membuat **Recurring Character**: tokoh tetap Niche yang tampil dan bersuara sama di setiap video. Character
+lain dibuat baru oleh penulis untuk setiap Story. Character tidak di-lip-sync.
+
+1. Klik **Tambah Recurring Character**.
+2. Isi **Nama** (misalnya "Mbah Sarmi").
+3. Isi **Penampilan (untuk Character Reference)**: usia, wajah, rambut, pakaian, ciri khas.
+4. Isi **Peran & sifat**: perannya di setiap cerita dan cara bicaranya.
+5. Pilih **Suara (ElevenLabs)**. Setiap Recurring Character di satu Niche harus punya suara yang berbeda.
+6. Klik **Simpan Character**.
+
+Setelah disimpan, studio membuat **Character Reference** (gambar acuan) dengan fal.ai. Ini memakan biaya kecil. Gambar ini
+dipakai di setiap Scene agar wajah dan pakaian tokoh konsisten. Untuk Character Reference Anda bisa:
+
+- klik **Buat ulang** untuk membuat gambar baru,
+- klik **Unggah gambar** untuk memakai gambar sendiri (PNG, JPEG, atau WebP, paling besar 10 MB).
+
+Untuk menghapus, pilih Character, klik **Hapus**, lalu **Ya, hapus Character**.
+
+Penulis memakai Recurring Character kalau nama tokoh di Story sama dengan namanya. Character baru di sebuah Story
+otomatis mendapat suara yang berbeda dari Narrator dan dari Character lain.
+
+### 3.5 Tab Jadwal (`/niche/<nomor>/jadwal`)
+
+Schedule membuat Production baru secara otomatis, misalnya satu video setiap hari jam 06:00.
+
+| Kolom | Isi |
+|---|---|
+| **Jadwal aktif** | Nyalakan untuk mengaktifkan Schedule. |
+| **Hari** | Pilih hari: Sen, Sel, Rab, Kam, Jum, Sab, Min. Minimal satu. |
+| **Jam mulai** | Format JJ:MM, dalam **WIB (Asia/Jakarta)**. |
+| **Video per hari** | 1 sampai 5. |
+
+Bagian **Berikutnya** menampilkan beberapa jadwal mendatang. Ada juga pengingat sampai mana Production terjadwal akan
+berjalan, sesuai pengaturan Review Gate:
+
+| Pengaturan Review Gate | Production terjadwal… |
+|---|---|
+| Semua di Autopilot | berjalan sendiri dari riset sampai Final Video. |
+| Idea & Story Gate di Autopilot | berjalan sampai Storyboard Gate, lalu menunggu Anda. |
+| Hanya Idea Gate di Autopilot | berjalan sampai Story Gate, lalu menunggu Anda. |
+| Idea Gate Manual | meriset tren, lalu menunggu Anda memilih Idea. |
+
+Yang perlu diketahui:
+
+- Production terjadwal selalu dimulai dengan riset tren, memakai Format dan Video Budget default Niche.
+- Menyimpan Schedule tidak menjalankan jadwal yang jamnya sudah lewat.
+- Kalau server mati beberapa waktu, setelah hidup lagi hanya jadwal terakhir yang terlewat yang dijalankan. Jadwal lain
+  yang terlewat tidak dikejar.
+- Saat Monthly Spending Limit tercapai, jadwal dilewati (tidak diganti kemudian).
+- Kalau sudah ada 2 Production berjalan, Production terjadwal masuk antrean.
+
+### 3.6 Tab Musik & SFX (`/niche/<nomor>/musik`)
+
+**Sumber Background Music**
+
+| Pilihan | Artinya |
+|---|---|
+| **Generate AI, library sebagai cadangan** | Musik dibuat oleh ElevenLabs Music sesuai mood Story. Kalau gagal, studio memakai track dari folder library. Perkiraan biayanya tampil di pilihan ini. |
+| **Hanya generate AI** | Kalau pembuatan musik gagal, Production berhenti di langkah musik (bisa dicoba lagi). |
+| **Hanya library lokal** | Selalu memakai track dari folder library, tanpa biaya. Folder harus sudah diatur di tab Gaya & Suara. |
+
+**Volume musik saat Line diucapkan**: seberapa jauh musik dikecilkan setiap kali ada Line yang diucapkan, dari −6 dB
+sampai −30 dB (default −18 dB). **Pratinjau timeline** menunjukkan efeknya.
+
+**Sound Effect**: suara pendek bukan ucapan, misalnya pintu berderit, di momen tertentu dalam Scene.
+
+- **Aktifkan Sound Effect**: kalau aktif, penulis menandai momen yang butuh Sound Effect dan studio membuatnya dengan
+  ElevenLabs. Perkiraan biaya per efek tampil di sini.
+- Sound Effect tidak mengecilkan musik. Hanya Line yang mengecilkan musik.
+
+Di sebelah kanan ada **Pratinjau musik terakhir** dan **Contoh dari Story terakhir** dari Production terakhir Niche ini.
+
+---
+
+## 4. Membuat Production
+
+Production adalah pembuatan satu Final Video dari satu Idea.
+
+### 4.1 Produksi Baru
+
+1. Di halaman **Produksi** (`/`), klik **Produksi Baru**. Jendela **Produksi Baru** terbuka (`/produksi/baru`).
+2. Pilih **Sumber Idea**:
+   - **Ide sendiri**: tulis Idea Anda di kolom **Idea**. Production langsung ke Story, tanpa Idea Gate.
+   - **Riset tren**: Claude membaca berita, diskusi terkini, dan YouTube, lalu mengusulkan 5 Idea dengan Trend Evidence.
+     Anda memilih di Idea Gate.
+3. Pilih **Niche**.
+4. (Opsional) Untuk mengubah Format hanya untuk Production ini, klik **Ubah** di kotak **Format (default dari Niche)**:
+
+   | Kolom | Isi |
+   |---|---|
+   | **Aspect ratio** | **9:16 Vertikal** atau **16:9 Horizontal**. |
+   | **Durasi target** | 15 detik sampai 3 menit. |
+   | **Video Budget (USD)** | Video Budget untuk Production ini saja. |
+   | **Suara Narator** | Suara Narrator untuk Production ini saja. **Default Niche** memakai suara Niche. |
+
+   Klik **Selesai**. Pengaturan Niche tidak berubah.
+5. (Opsional) Nyalakan **Dry Run** untuk mencoba tanpa biaya (lihat di bawah).
+6. Klik **Mulai Produksi** (Ide sendiri) atau **Mulai Riset** (Riset tren).
+
+Anda langsung dibawa ke halaman Production. Klik **Batal** untuk menutup jendela tanpa memulai apa pun.
+
+**Dry Run**: Production yang memakai provider stand-in dan tidak mengeluarkan biaya sama sekali. Visualnya placeholder,
+suaranya sintetis lokal, videonya berwarna polos. Semua langkah dan semua Review Gate berjalan seperti Production asli.
+Pakai Dry Run untuk mencoba konfigurasi Niche baru. Dry Run tetap berjalan meski Monthly Spending Limit tercapai. Di
+daftar Production, statusnya diberi tanda "· Dry Run".
+
+### 4.2 Halaman Produksi (daftar)
+
+Halaman **Produksi** (`/`) menampilkan:
+
+- kotak ringkasan: **Berjalan**, **Menunggu review**, **Selesai bulan ini**, **Pengeluaran bulan ini**;
+- filter status: **Semua**, **Berjalan**, **Menunggu review**, **Selesai**, **Gagal**;
+- filter **Niche**, untuk melihat Production satu Niche saja, termasuk video lama yang sudah selesai;
+- daftar Production dengan status dan persentase kemajuan.
+
+| Status | Artinya |
+|---|---|
+| **Antre** | Menunggu giliran (sudah ada 2 Production berjalan). |
+| **Berjalan** | Sedang dikerjakan. |
+| **Idea Gate**, **Story Gate**, **Storyboard Gate** | Menunggu jawaban Anda di gate itu. |
+| **Selesai** | Final Video siap. |
+| **Gagal** | Berhenti karena error. Bisa dicoba lagi. |
+| **Ditolak** | Anda menolak semua Idea atau menolak Story. |
+| **Dibatalkan** | Anda membatalkan Production. |
+| **Dijeda · batas** | Ditahan karena Monthly Spending Limit tercapai. |
+
+### 4.3 Mengikuti kemajuan (`/produksi/<nomor>`)
+
+Halaman Production diperbarui sendiri tanpa perlu di-refresh.
+
+- **Kartu sekarang**: langkah yang sedang berjalan, persentase, dan thumbnail Scene. Tanda **LIVE** muncul saat
+  Production berjalan.
+- **Pipeline**: semua langkah dengan statusnya (selesai, berjalan, menunggu review, gagal, belum dimulai).
+- **Aktivitas**: log semua kejadian, termasuk persetujuan Autopilot.
+- Kolom kanan: Niche, Format, waktu mulai, dan **Video Budget** (terpakai / batas).
+
+Saat ada yang perlu Anda kerjakan, halaman ini menampilkan tombolnya:
+
+| Tombol | Kapan muncul |
+|---|---|
+| **Lihat riset tren** | Saat riset sedang berjalan. |
+| **Buka Idea Gate** | Saat menunggu di Idea Gate. |
+| **Buka Story Gate** | Saat menunggu di Story Gate. |
+| **Lihat revisi Story** | Saat Story sedang direvisi. |
+| **Buka Storyboard Gate** | Saat menunggu di Storyboard Gate. |
+| **Buka Final Video & Publish Kit** | Saat Production selesai. |
+
+Jam di halaman Production ditulis dalam UTC (WIB = UTC + 7 jam).
+
+### 4.4 Idea Gate (`/produksi/<nomor>/ide`)
+
+Hanya untuk Production dengan **Riset tren**. Selama riset berjalan (biasanya 1–2 menit), halaman menampilkan sumber yang
+sedang dibaca: pencarian web, YouTube, lalu penilaian. Sumber yang gagal ditandai **Dilewati**, dan riset tetap jalan
+dengan sumber lain.
+
+Setelah selesai, tampil sampai 5 Idea, diurutkan dari skor tertinggi. Setiap Idea punya:
+
+- skor total (/100) dan tiga nilai: **Tren**, **Cocok Niche**, **Novelty**;
+- **Trend Evidence**: link sumber dan alasan kenapa Idea ini sedang tren.
+
+Idea yang terlalu mirip video lama Niche ini sudah dibuang sebelum ditampilkan.
+
+| Tindakan | Hasilnya |
+|---|---|
+| **Pilih Ide Ini** | Production lanjut ke Story dengan Idea ini. Idea lain masuk Idea Backlog. |
+| **Edit** | Ubah **Judul Idea** dan **Sudut cerita**, lalu **Simpan**. Setelah itu klik **Pilih Ide Ini**. |
+| **Riset ulang dengan arahan** | Tulis **Arahan untuk riset berikutnya (opsional)**, lalu klik **Riset ulang**. Kelima Idea ini ditolak dan tidak akan diusulkan lagi. |
+| **Tolak semua** | Konfirmasi dengan **Tolak & hentikan**. Production berhenti dengan status Ditolak. Untuk Idea lain, pakai Riset ulang. |
+
+### 4.5 Story Gate (`/produksi/<nomor>/story`)
+
+Story ditampilkan per Scene. Setiap Scene punya deskripsi visual dan Line yang diucapkan, masing-masing dengan nama
+pembicaranya (Narrator atau Character). Di atasnya ada jumlah kata dibanding Word Budget, perkiraan durasi, dan jumlah
+Scene.
+
+Panel samping:
+
+- **Pemeran**: Narrator, Recurring Character, dan Character baru beserta suaranya. Hanya muncul kalau ada Character yang
+  berbicara.
+- **Pemeriksaan otomatis**: **Word Budget**, **Story Template**, **Content Rules**, **Klaim faktual**. Statusnya
+  "lolos", "perlu dicek", "tidak ada", atau "belum".
+- **Biaya sejauh ini**.
+
+Mengedit langsung:
+
+- Klik teks Line atau deskripsi Scene, lalu ubah. Perubahan tersimpan sendiri ("Perubahan Story disimpan").
+- Geser Scene untuk mengubah urutan: seret dari pegangannya, atau pakai panah atas/bawah.
+- Line dan deskripsi Scene tidak boleh kosong.
+
+Keputusan:
+
+| Tindakan | Hasilnya |
+|---|---|
+| **Setujui & lanjut ke Suara** | Semua Line langsung disuarakan. |
+| **Minta revisi** + **Minta Revisi** | Tulis apa yang perlu diubah (misalnya "Hook-nya kurang nendang"), lalu klik **Minta Revisi**. Claude menulis ulang, biasanya kurang dari 30 detik. Halaman diperbarui sendiri. Klik **Batalkan** di kotak "Feedback terkirim" untuk membatalkan revisi. |
+| **Tolak** | Production berhenti dengan status Ditolak, tanpa biaya tambahan. |
+
+Setelah disetujui, studio menyuarakan setiap Line. Kalau total durasi suara meleset lebih dari ±10% dari target, Story
+dipendekkan atau dipanjangkan otomatis (paling banyak 2 kali) dan hanya Line yang berubah yang disuarakan ulang.
+
+### 4.6 Storyboard Gate (`/produksi/<nomor>/storyboard`)
+
+Storyboard Gate hanya bisa dijawab di web, tidak dari Telegram.
+
+Bagian atas menampilkan **Durasi suara**, **Visual** (berapa Motion Clip dan berapa Still), **Perkiraan biaya**, dan
+**Sisa budget**. Klik **Putar semua** untuk mendengar seluruh suara berurutan.
+
+**Character References**: kalau ada Character yang berbicara, gambar acuannya tampil di sini.
+
+- Recurring Character bertanda **Recurring · terkunci**: gambarnya dari Niche dan tidak bisa diubah di sini.
+- Character baru bertanda **Baru · bisa diulang**: klik **Ulangi referensi** untuk membuat gambar baru. Still dari setiap
+  Scene yang menampilkan Character itu ikut dibuat ulang.
+
+**Setiap Scene** tampil sebagai satu still, dengan pemutar suara Scene itu dan perkiraan biayanya.
+
+| Tindakan | Hasilnya |
+|---|---|
+| **Jadikan Motion Clip · ~$…** | Scene akan dibuat sebagai Motion Clip (video dari model video). |
+| **Jadikan Animated Still** | Scene akan dibuat sebagai Animated Still (gambar dengan gerak kamera), lebih murah. |
+| Tombol **…** → **Ulangi still Scene N** | Tulis **Arahan (opsional)**, lalu klik **Ulangi · ~$…**. Hanya still Scene ini yang dibuat ulang. |
+| **Setujui Storyboard** | Visual final mulai dibuat. |
+
+Pilihan Motion Clip butuh model video di tab Gaya & Suara. Tunggu sampai still dan Character Reference yang sedang dibuat
+ulang selesai sebelum menyetujui.
+
+Kalau perkiraan biaya melebihi Video Budget, studio otomatis men-Downgrade Scene yang paling tidak penting menjadi
+Animated Still (lihat [bagian 5.2](#52-downgrade)). Pemberitahuannya tampil di halaman ini, dan **Lihat rincian** membuka
+rincian biaya.
+
+### 4.7 Jeda Quality Check
+
+Kalau Quality Check aktif dan sebuah Animated Still gagal, Production dijeda dengan badge **Dijeda · QC**. Ini juga
+terjadi saat Autopilot aktif. Di halaman Production muncul kotak "Scene N gagal Quality Check, juga sebagai Animated
+Still" dengan temuan terakhirnya:
+
+| Tindakan | Hasilnya |
+|---|---|
+| **Buat ulang still** | Still Scene itu dibuat ulang dan diperiksa lagi. |
+| **Pakai apa adanya** | Scene dipakai seperti sekarang, Production lanjut. |
+| **Batalkan Produksi** | Production berhenti. Biaya yang sudah terpakai tidak kembali. |
+
+Kotak **Quality Check per Scene** di halaman Production menunjukkan hasil pemeriksaan setiap Scene.
+
+### 4.8 Idea Backlog (`/cadangan-ide`)
+
+Idea hasil riset yang tidak dipilih di Idea Gate disimpan di **Cadangan Ide**. Setiap Idea kedaluwarsa setelah jumlah
+hari yang diatur di tab Review Gate Niche-nya.
+
+- Kolom: **IDEA**, **SKOR**, **KEDALUWARSA** (sisa waktu). Idea dengan sisa waktu terbanyak ada di atas.
+- Filter Niche ada di bagian atas.
+- **Produksi**: memulai Production dari Idea ini dengan Format dan Video Budget default Niche. Riset dan Idea Gate
+  dilewati. Production ini bukan Dry Run.
+- **Buang**: menghapus Idea dari cadangan.
+- **Riset Sekarang**: membuka Produksi Baru dengan pilihan Riset tren.
+
+Idea yang sudah kedaluwarsa tetap tampil (abu-abu) selama 7 hari, tetapi tidak bisa diproduksi lagi.
+
+---
+
+## 5. Biaya
+
+Setiap panggilan ke provider berbayar dicatat per Production, per Niche, dan per bulan. Biaya dihitung dalam dolar AS.
+
+### 5.1 Video Budget
+
+Video Budget adalah batas biaya satu Production. Default-nya diatur di tab Umum Niche, dan bisa diubah per Production di
+Produksi Baru. Video Budget menentukan berapa Scene yang bisa menjadi Motion Clip (mahal). Sisanya menjadi Animated Still
+(murah).
+
+Sebelum Motion Clip pertama dibuat, studio menghitung perkiraan biaya: Motion Clip yang direncanakan ditambah Background
+Music yang akan dibuat. Perkiraan ini tampil di Storyboard Gate.
+
+### 5.2 Downgrade
+
+Kalau perkiraan melebihi Video Budget, studio men-Downgrade Motion Clip menjadi Animated Still, mulai dari Scene yang
+paling tidak penting, sampai biayanya muat. Hook dan payoff dipertahankan paling lama. Scene yang Anda pilih sendiri di
+Storyboard Gate diturunkan paling akhir.
+
+Downgrade juga terjadi saat sebuah Motion Clip terus gagal Quality Check.
+
+### 5.3 Jeda keputusan biaya
+
+Kalau semua Scene sudah Animated Still dan perkiraan masih melebihi Video Budget, Production dijeda dengan badge
+**Dijeda · biaya** dan langkah **Keputusan biaya**. Jeda ini selalu terjadi, meski Autopilot aktif.
+
+Di halaman Production muncul kotak **Video Budget tidak cukup, bahkan setelah Downgrade** dengan **Perkiraan total**,
+**Video Budget**, **Sudah terpakai**, dan **Motion Clip tersisa**. Pilih satu opsi, lalu klik tombol konfirmasi di
+bawahnya:
+
+| Opsi | Tombol konfirmasi | Hasilnya |
+|---|---|---|
+| **Naikkan budget untuk Produksi ini saja** | **Lanjutkan dengan $…** | Video Budget Production ini dinaikkan ke perkiraan, dibulatkan ke atas ke kelipatan $0.50. Default Niche tidak berubah. Production lanjut. |
+| **Kembali ke Story Gate dan persingkat** | **Kembali ke Story Gate** | Production kembali ke Story Gate. Persingkat Story di sana (edit atau minta revisi). Suara dan Storyboard dibuat ulang setelah Story disetujui lagi. |
+| **Batalkan Produksi** | **Batalkan Produksi** | Production berhenti dengan status Dibatalkan. Biaya yang sudah terpakai tidak kembali. |
+
+Tombol **Batalkan Produksi** juga ada di kolom kanan selama jeda ini.
+
+### 5.4 Monthly Spending Limit
+
+Monthly Spending Limit adalah batas biaya semua Niche dalam satu bulan kalender (default $150). Atur di halaman
+**Pengeluaran**: isi **Batas per bulan (USD)**, lalu klik **Simpan batas**.
+
+Saat batas tercapai:
+
+- Semua Production asli berhenti sebelum panggilan berbayar berikutnya, dengan badge **Dijeda · batas**. Halaman
+  Produksi menampilkan "Monthly Spending Limit tercapai — semua produksi dihentikan" dengan link **Naikkan batas**.
+- Schedule dilewati.
+- Dry Run tetap berjalan.
+- Production yang ditahan berjalan lagi dengan sendirinya setelah batas dinaikkan atau bulan berganti. Tidak ada yang
+  hilang.
+
+Panggilan yang sudah berjalan tetap diselesaikan, jadi total bulan ini bisa sedikit melewati batas.
+
+Bulan dihitung dalam UTC, jadi bulan baru dimulai jam 07:00 WIB tanggal 1.
+
+### 5.5 Halaman Pengeluaran (`/pengeluaran`)
+
+| Bagian | Isi |
+|---|---|
+| **Bulan ini · …** | Total bulan ini dari Monthly Spending Limit, tanda **Peringatan di 80%**, dan **Proyeksi akhir bulan**. |
+| **Per Niche** | Biaya tiap Niche dan jumlah videonya bulan ini. |
+| **Per provider** | Biaya per provider: Anthropic, fal.ai, ElevenLabs, YouTube Data API. |
+| **Monthly Spending Limit** | Tempat mengubah batas. |
+| **Produksi bulan ini** | Production termahal bulan ini: **PRODUKSI**, **TERPAKAI** (dari Video Budget), dan **DOWNGRADE** (berapa Scene di-Downgrade). |
+
+Rincian biaya per langkah untuk satu Production ada di halaman Final Video (**Total biaya**).
+
+---
+
+## 6. Hasil: Final Video dan Publish Kit
+
+### 6.1 Halaman Final Video (`/produksi/<nomor>/final`)
+
+Saat Production selesai, klik **Buka Final Video & Publish Kit** di halaman Production.
+
+- **Putar Final Video** di pemutar.
+- Kotak **Final Video siap** merangkum durasi, resolusi (1080×1920 atau 1920×1080), 30fps, Captions (kalau aktif), dan
+  Background Music yang dikecilkan saat Line diucapkan.
+
+**Publish Kit**
+
+| Bagian | Isi |
+|---|---|
+| **JUDUL** | Judul video, dengan tombol **Salin judul**. |
+| **DESKRIPSI** | Deskripsi video, dengan tombol **Salin deskripsi**. |
+| **HASHTAG** | Hashtag, dengan tombol **Salin hashtag**. |
+| **THUMBNAIL** | Tiga pilihan thumbnail dari still Scene. Klik satu untuk memilihnya. |
+
+**Salin semua** menyalin seluruh Publish Kit sekaligus. Tombol salin butuh studio dibuka lewat HTTPS.
+
+Kotak **Jangan lupa label konten AI** mengingatkan: saat upload, centang "Altered or synthetic content" (YouTube) atau
+"AI-generated" (TikTok, Instagram).
+
+### 6.2 Mengunduh
+
+- **Unduh MP4** di kanan atas mengunduh Final Video.
+- Bagian **Unduhan** berisi file Final Video (MP4), thumbnail yang dipilih, dan Publish Kit (file teks berisi judul,
+  deskripsi, hashtag, dan pengingat label AI).
+
+Upload video, judul, deskripsi, hashtag, dan thumbnail ini sendiri ke platform tujuan.
+
+**Total biaya** menunjukkan biaya Production ini per langkah.
+
+### 6.3 Membuka ulang Final Video (`/produksi/<nomor>/buka-ulang`)
+
+Untuk perbaikan kecil, Anda tidak perlu membuat Production baru. Klik **Buka ulang** di halaman Final Video. Di bawah
+**Apa yang ingin diubah?**, centang satu atau beberapa perubahan:
+
+| Perubahan | Isi |
+|---|---|
+| **Ganti Background Music** | Musik baru dibuat (atau diambil dari library, sesuai pengaturan Niche). |
+| **Ulangi visual Scene** | Pilih **Scene**, isi **Arahan**. Visual Scene itu dibuat ulang. |
+| **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. |
+| **Ubah gaya Captions** | Pilih **Gaya Captions**. Gratis. Tidak tersedia kalau Niche tidak memakai Captions. |
+
+Biaya tiap perubahan tampil di sampingnya. Klik **Gabungkan ulang · $…** di kanan atas.
+
+Hanya bagian yang berubah yang dibuat dan ditagih ulang. Suara, still, dan Motion Clip lain dipakai ulang tanpa biaya.
+Production yang dibuka ulang melewati semua Review Gate dengan sendirinya. Kalau Quality Check aktif, Scene yang diubah
+diperiksa lagi.
+
+### 6.4 Working Files dan masa simpannya
+
+Working Files adalah file antara sebuah Production: suara per Line, still, dan Motion Clip. File ini yang membuat
+**Buka ulang** murah.
+
+- Working Files dihapus otomatis **14 hari** setelah Final Video dibuat (angka ini bisa diubah di server).
+- Final Video dan Publish Kit disimpan selamanya.
+- Halaman Final Video menunjukkan sampai kapan Working Files disimpan.
+
+Setelah Working Files dihapus, halaman Final Video menampilkan "Produksi ini tidak bisa dibuka ulang lagi" dan tombol
+**Buka ulang** tidak aktif. Untuk mengubah video, klik **Produksi baru dari Idea ini**. Produksi Baru terbuka dengan Idea
+yang sama sudah terisi.
+
+---
+
+## 7. Telegram
+
+Dengan Telegram, Anda mendapat notifikasi dan bisa menjawab Idea Gate dan Story Gate dari ponsel. Pengaturannya di
+**Pengaturan**, tab **Telegram** (`/pengaturan/telegram`).
+
+### 7.1 Menghubungkan
+
+1. **Buat bot lewat @BotFather**: di Telegram, buka @BotFather, kirim `/newbot`, beri nama, lalu salin token bot.
+2. **Tempel token bot**: tempel di baris **Telegram Bot**, lalu klik **Tes & Simpan**.
+3. **Kirim /start ke bot dari akun Anda**: halaman menampilkan perintah `/start <kode>`. Kirim perintah itu ke bot Anda,
+   atau klik **Buka bot di Telegram dengan kode ini**. Kode berlaku 15 menit.
+4. Bot membalas "✅ Terhubung dengan AI Video Studio", dan halaman menampilkan **Terhubung dengan …**.
+5. Klik **Kirim pesan tes** untuk memastikan pesan sampai.
+
+Bot hanya merespons chat yang terhubung. Link di pesan Telegram memakai alamat studio yang terakhir Anda pakai saat
+membuka tab Telegram. Jadi buka tab ini setidaknya sekali dari alamat studio yang biasa Anda pakai. Kalau token diganti
+dengan bot lain, chat terputus dan perlu dihubungkan lagi.
+
+### 7.2 Notifikasi
+
+Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan langsung tersimpan.
+
+| Pilihan | Isi pesan |
+|---|---|
+| **Review Gate menunggu** | Production menunggu di Idea, Story, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Jeda keputusan biaya dan jeda Quality Check juga dikirim lewat pilihan ini. |
+| **Final Video siap** | Dengan tombol **Unduh MP4** dan **Publish Kit**. |
+| **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. |
+| **Batas pengeluaran** | Saat 80% dan 100% Monthly Spending Limit. |
+| **Autopilot menyetujui** | Ringkasan harian gate yang disetujui Autopilot, dikirim setelah jam 20:00 WIB. |
+
+### 7.3 Menjawab gate dari Telegram
+
+**Idea Gate**: pesan berisi daftar Idea dengan skornya.
+
+| Tombol | Hasilnya |
+|---|---|
+| **Pilih 1**, **Pilih 2**, … | Memilih Idea itu. Production lanjut ke Story. |
+| **Riset ulang** | Bot meminta arahan. Balas dengan arahan Anda, atau kirim `/lewati` untuk riset ulang tanpa arahan. |
+| **Tolak semua** | Semua Idea ditolak, Production berhenti. |
+| **Buka di web ↗** | Membuka Idea Gate di browser. |
+
+**Story Gate**: pesan berisi judul, hook, jumlah Scene, perkiraan durasi, dan jumlah kata.
+
+| Tombol | Hasilnya |
+|---|---|
+| **✓ Setujui** | Story disetujui. Production lanjut ke Suara. |
+| **Minta revisi** | Bot meminta feedback. Balas dengan feedback Anda, atau kirim `/batal` untuk membatalkan. |
+| **Tolak** | Story ditolak, Production berhenti. |
+| **Buka di web ↗** | Membuka Story Gate di browser. |
+
+**Storyboard Gate**, keputusan biaya, dan jeda Quality Check hanya bisa dijawab di web. Pesannya berisi tombol **Buka
+Storyboard di web ↗** atau **Putuskan di web ↗**.
+
+Kalau gate sudah dijawab di web, tombol di pesan lama tidak berlaku lagi. Bot akan membalas bahwa gate sudah dijawab.
+
+### 7.4 Memutus
+
+Klik **Putuskan** di tab Telegram. Bot berhenti mengirim pesan ke chat itu. Untuk menghubungkan lagi, kirim `/start`
+dengan kode baru.
+
+---
+
+## 8. Kalau ada masalah
+
+### 8.1 Production gagal
+
+Production yang gagal berstatus **Gagal**. Di halaman Production muncul kotak merah berjudul, misalnya, "Penggabungan
+gagal setelah 2× percobaan otomatis", dengan pesan error dan langkah yang gagal.
+
+1. Baca pesan error-nya. Klik **Lihat log lengkap** untuk melihat Aktivitas.
+2. Perbaiki penyebabnya kalau perlu, misalnya key yang ditolak (Pengaturan → API Keys).
+3. Klik **Coba lagi dari <langkah>**.
+
+Production melanjutkan dari langkah yang gagal. Suara, still, dan visual yang sudah jadi dipakai ulang, tidak dibuat atau
+ditagih dua kali. Anda juga bisa menekan **Coba lagi** di notifikasi Telegram.
+
+### 8.2 Provider sedang bermasalah atau membatasi permintaan
+
+Kalau provider timeout, membatasi jumlah permintaan (rate limit), atau sedang down, studio mencoba lagi sendiri. Default:
+paling banyak 5 percobaan, percobaan ulang pertama setelah 10 detik, lalu jedanya berlipat dua sampai paling lama 10
+menit. Kalau semua percobaan gagal, Production berstatus Gagal dan bisa dicoba lagi dari langkah itu (lihat 8.1).
+
+Error yang tidak akan berhasil kalau diulang, misalnya key ditolak, langsung membuat langkah itu gagal tanpa percobaan
+ulang.
+
+Beberapa kegagalan tidak menghentikan Production:
+
+- **Riset tren**: sumber yang gagal dilewati, riset jalan dengan sumber lain.
+- **Background Music** dengan pilihan "Generate AI, library sebagai cadangan": studio memakai track dari folder library.
+- **Sound Effect** yang ditolak atau gagal dibuat: dilewati, dicatat di Aktivitas.
+- **Character Reference Recurring Character** yang hilang: still dibuat tanpa gambar acuan, dicatat di Aktivitas.
+
+### 8.3 Monthly Spending Limit tercapai
+
+Production asli ditahan (**Dijeda · batas**) dan Schedule dilewati. Pilih salah satu:
+
+- naikkan batas di **Pengeluaran** (`/pengeluaran`), atau
+- tunggu bulan berikutnya.
+
+Production yang ditahan berjalan lagi dengan sendirinya. Lihat [bagian 5.4](#54-monthly-spending-limit).
+
+### 8.4 Server atau worker restart
+
+Pekerjaan tidak hilang. Setelah studio hidup lagi, Production melanjutkan dari langkah terakhir yang sudah selesai.
+Langkah yang terputus di tengah jalan dilanjutkan paling lama sekitar 10 menit kemudian. Scene, suara, dan file yang
+sudah jadi tidak dibuat atau ditagih lagi.
+
+### 8.5 Production lama di status Antre
+
+Paling banyak 2 Production berjalan bersamaan. Yang lain menunggu dengan status **Antre** dan berjalan otomatis saat ada
+giliran kosong. Production yang menunggu di Review Gate tidak memakai giliran.
+
+### 8.6 Daftar suara kosong
+
+Daftar suara Narrator dan Character diambil dari akun ElevenLabs Anda, sesuai bahasa Niche. Pastikan:
+
+- API key ElevenLabs sudah valid di Pengaturan,
+- akun ElevenLabs Anda punya suara untuk bahasa itu (tambahkan dari Voice Library).
+
+### 8.7 "Belum bisa dibuka ulang"
+
+Working Files Production itu sudah dihapus (lihat [bagian 6.4](#64-working-files-dan-masa-simpannya)). Mulai Production
+baru dari Idea yang sama.
+
+### 8.8 Lupa password
+
+Studio tidak punya tombol reset password. Password hanya bisa di-reset dari server: lihat bagian "Lupa password Operator"
+di [Panduan Setup](setup.md#7-lupa-password-operator). Reset ini tidak menghapus API key, Niche, atau video.
+
+Kalau login terkunci karena terlalu banyak password salah, tunggu 15 menit lalu coba lagi.
+
+---
+
+## Daftar istilah
+
+| Istilah | Arti |
+|---|---|
+| **Operator** | Satu-satunya orang yang menjalankan studio, mengatur Niche, dan menjawab Review Gate. |
+| **Niche** | Arah konten tetap (topik, bahasa, gaya, suara, default) tempat setiap Idea dan Story dibuat. |
+| **Idea** | Konsep video untuk sebuah Niche, dari riset tren atau ditulis sendiri oleh Operator. |
+| **Trend Evidence** | Sumber dan alasan yang menunjukkan kenapa sebuah Idea sedang tren. |
+| **Novelty** | Seberapa beda sebuah Idea dari video yang sudah dibuat di Niche yang sama. |
+| **Idea Backlog** | Idea hasil riset yang belum dipilih (menu Cadangan Ide), masing-masing kedaluwarsa setelah beberapa hari. |
+| **Content Rules** | Aturan tetap untuk setiap Story, ditambah daftar hindari milik Niche. |
+| **Schedule** | Aturan berulang di Niche yang memulai Production tanpa diminta (tab Jadwal). |
+| **Story** | Video dalam bentuk tulisan: hook, alur, dan setiap Line, dibagi ke dalam Scene. |
+| **Story Template** | Urutan beat yang diikuti setiap Story di sebuah Niche. |
+| **Word Budget** | Jumlah kata maksimal Story agar durasinya pas dengan Format. |
+| **Scene** | Satu bagian visual yang utuh, dengan deskripsi visual dan Line yang diucapkan di atasnya. |
+| **Line** | Satu ucapan dalam Scene, oleh Narrator atau Character. |
+| **Narrator** | Suara pencerita yang tidak terlihat. |
+| **Character** | Tokoh bernama yang berbicara, dengan suara dan penampilan sendiri. Tidak di-lip-sync. |
+| **Recurring Character** | Character milik Niche yang muncul di banyak Story dengan rupa dan suara yang sama. |
+| **Character Reference** | Gambar acuan yang menjaga rupa Character tetap sama di setiap Scene. |
+| **Production** | Pembuatan satu Final Video dari satu Idea, termasuk Story, Storyboard, file, biaya, dan kemajuannya. |
+| **Working Files** | File antara sebuah Production (suara per Line, still, Motion Clip), disimpan sementara agar bisa dibuka ulang dengan murah. |
+| **Dry Run** | Production dengan provider stand-in: tanpa biaya, dengan visual dan suara placeholder. |
+| **Storyboard** | Rencana tampilan setiap Scene, berupa satu still per Scene, sebelum Motion Clip dibuat. |
+| **Motion Clip** | Visual Scene yang dibuat oleh model video generatif. |
+| **Animated Still** | Visual Scene dari satu gambar dengan gerak kamera tambahan. |
+| **Video Budget** | Batas biaya satu Production, yang menentukan berapa Scene menjadi Motion Clip. |
+| **Monthly Spending Limit** | Batas biaya semua Niche dalam satu bulan. Kalau tercapai, semua produksi berhenti. |
+| **Downgrade** | Mengubah Motion Clip yang direncanakan menjadi Animated Still, demi Video Budget atau setelah gagal Quality Check. |
+| **Quality Check** | Pemeriksaan otomatis apakah visual Scene sesuai deskripsinya dan bebas cacat. |
+| **Background Music** | Musik di bawah Final Video, otomatis dikecilkan saat Line diucapkan. |
+| **Sound Effect** | Suara pendek bukan ucapan yang terikat pada momen tertentu dalam Scene. |
+| **Captions** | Teks ucapan per kata yang dibakar ke Final Video, mengikuti waktu suara. |
+| **Format** | Rasio (9:16 atau 16:9) dan durasi target sebuah video. |
+| **Final Video** | File video jadi, dengan visual, suara, dan Background Music yang sudah digabung. |
+| **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
+| **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. |
+| **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |

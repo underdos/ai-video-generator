@@ -7,6 +7,9 @@ Created in [T3 Code](https://t3.codes).
 A self-hosted, single-Operator studio that turns a Niche into finished videos. Spec: issue #1. Vocabulary:
 [`GLOSSARY.md`](GLOSSARY.md). Decisions: [`docs/adr/`](docs/adr/). UI design: [`design/README.md`](design/README.md).
 
+For the Operator (in Indonesian): [Panduan Setup](docs/setup.md) installs the studio on a server, and the
+[Panduan Pengguna](docs/user-manual.md) explains every page, from the first Niche to a Final Video.
+
 ## Layout
 
 One Rust binary, `ai-video-generator`, with two roles: `serve` (web UI, HTTP API) and `work` (Production worker).

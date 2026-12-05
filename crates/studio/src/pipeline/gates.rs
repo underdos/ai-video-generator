@@ -5,8 +5,9 @@
 //! the gate on Autopilot (US 16, 41). On Autopilot the gate approves itself
 //! (the top-scored Idea, a Story that passes the Content Rules, the
 //! Storyboard as made) and the activity log records it; a Story that breaks
-//! the Content Rules still waits. Budget decisions pause even under
-//! Autopilot: a Storyboard with Downgraded Scenes waits for the Operator.
+//! the Content Rules still waits. A Storyboard with Downgraded Scenes passes
+//! too, and the log names the Downgrades; only the budget pause (everything
+//! Downgraded and still over budget) waits for the Operator.
 //! A reopened Production passes its gates on their own: the Operator chose
 //! what changes when reopening it.
 //! Answering a waiting gate goes through [`pass`]: the step is done and the
