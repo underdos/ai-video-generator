@@ -810,3 +810,14 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `productions.narrator_voice_id/_name` (migration 0031); `production_record` puts it in `niche.style.narrator_voice`,
   so every step (and `story_review`'s cast) uses it. `Production.narrator_voice`. *Produksi Baru* lists voices with
   `niche_style::list_narrator_voices` inside the Format override.
+- Web server functions get Studio and log errors with `crate::server::{studio, internal}` (ssr only); don't copy them.
+- Never create a `Resource` in a view that the page's `<Suspense>` re-renders and read it under that Suspense: on the
+  server every resolve re-renders the view and makes a new Resource, without end. Give such a view its own
+  `<Transition>` (see `pages/reopen.rs` `Changes`), or create the Resource above the Suspense.
+- Providers: `providers::transient(status)` (429, 408, any 5xx) and `ProviderError::from_status(status, message)` decide
+  retryable vs fatal for every HTTP adapter; ElevenLabs refusals use `music::refusal(what, ..)`.
+- `Cost::from(usd)`; `Step::label()` is the step's one name (web `step_title` falls back to it, a web test checks);
+  `Gate::{ALL, slug, from_slug}`; app `ticker.rs` (Schedules + Working Files cleanup); the Quality Check card's choices
+  come from `NicheStyleEditorData.quality_check_attempt_choices` (`studio::QUALITY_CHECK_ATTEMPTS`).
+- GLOSSARY terms in code: `CharacterKind`, `LineView.character`, `LineRow character`/`character_icon`,
+  `ReopenLine.character`; Sound Effect assets are `scene-N/sound-effect-ID.ext`.
