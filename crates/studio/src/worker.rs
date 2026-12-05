@@ -61,8 +61,14 @@ impl Studio {
     async fn run_job(&self, job: &Job) -> Result<(), Error> {
         match job.kind.as_str() {
             pipeline::ADVANCE => self.advance(job).await,
-            pipeline::REGENERATE_STILL => self.regenerate_still_now(job).await,
-            pipeline::REGENERATE_REFERENCE => self.regenerate_reference_now(job).await,
+            pipeline::REGENERATE_STILL => {
+                self.regenerate_now(job, pipeline::Regeneration::Still)
+                    .await
+            }
+            pipeline::REGENERATE_REFERENCE => {
+                self.regenerate_now(job, pipeline::Regeneration::Reference)
+                    .await
+            }
             recurring_characters::CHARACTER_REFERENCE => {
                 self.make_character_reference_now(job).await
             }

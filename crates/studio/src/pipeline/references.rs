@@ -8,22 +8,19 @@
 //! those its visual description names.
 //!
 //! At the Storyboard Gate a new Character's reference can be made again
-//! ([`Studio::regenerate_reference_now`]); the stills it is in are then
+//! ([`super::Regeneration::Reference`]); the stills it is in are then
 //! made again from the new one.
 
 use providers::image::ImageRequest;
 use providers::{Capability, Media};
-use queue::{Job, NewJob, Queue};
+use queue::{NewJob, Queue};
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
-use super::{StepContext, StepError, log_event, regenerate_still_job};
+use super::{StepContext, StepError, regenerate_still_job};
 use crate::cast::{self, CastRole};
 use crate::recurring_characters::reference_request;
-use crate::{
-    AssetKind, Error, NewCharacterId, Niche, ProductionId, ReferenceKind, Step,
-    StoryboardCharacter, Studio,
-};
+use crate::{AssetKind, NewCharacterId, Niche, ProductionId, ReferenceKind, StoryboardCharacter};
 
 /// The job kind that makes a new Character's reference again at the
 /// Storyboard Gate.
@@ -327,7 +324,7 @@ pub(crate) fn regenerate_reference_job(
 /// still asked for. The new reference replaces the old one once it is
 /// stored and paid for; the same transaction asks for every still the
 /// Character is in to be made again.
-async fn regenerate(ctx: &StepContext<'_>, character: i64) -> Result<(), StepError> {
+pub(super) async fn regenerate(ctx: &StepContext<'_>, character: i64) -> Result<(), StepError> {
     let production = ctx.production.id;
     let row = sqlx::query(
         "SELECT name, reference_asset, reference_version FROM production_characters \
@@ -414,58 +411,25 @@ async fn regenerate(ctx: &StepContext<'_>, character: i64) -> Result<(), StepErr
     Ok(())
 }
 
-impl Studio {
-    /// Runs a `storyboard.regenerate_reference` job. A failure that will
-    /// not go away leaves the old reference and records why on the
-    /// Character; the Production keeps waiting at the Storyboard Gate.
-    pub(crate) async fn regenerate_reference_now(&self, job: &Job) -> Result<(), Error> {
-        let production = job.payload["production"].as_i64().map(ProductionId::from);
-        let character = job.payload["character"].as_i64();
-        let (Some(production), Some(character)) = (production, character) else {
-            return self
-                .fail_job(job, "invalid storyboard.regenerate_reference payload")
-                .await;
-        };
-        let Some(record) = self.production_record(production).await? else {
-            return self.complete_job(job).await;
-        };
-        let ctx = StepContext {
-            studio: self,
-            production: record,
-            step: Step::Storyboard,
-            last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
-        };
-        let error = match regenerate(&ctx, character).await {
-            Ok(()) => return self.complete_job(job).await,
-            Err(error) => error,
-        };
-        let now = self.clock.now();
-        let message = error.to_string();
-        if let Some(run_at) = self.retry_at(job, &error, now) {
-            tracing::warn!(production = production.get(), character, %message, "Character Reference failed; retrying");
-            let mut conn = self.pool.acquire().await?;
-            Queue::retry(&mut conn, job, &message, run_at, now).await?;
-            return Ok(());
-        }
-        tracing::error!(production = production.get(), character, %message, "Character Reference failed");
-        let mut tx = self.pool.begin().await?;
-        let name: Option<String> = sqlx::query_scalar(
-            "UPDATE production_characters SET reference_regenerating = false, \
-             reference_error = $3 WHERE id = $1 AND production_id = $2 RETURNING name",
-        )
-        .bind(character)
-        .bind(production.get())
-        .bind(&message)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let note = format!(
-            "Character Reference · {} gagal dibuat ulang: {message}",
-            name.unwrap_or_default()
-        );
-        log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
-        if Queue::fail(&mut tx, job, &message, now).await? {
-            tx.commit().await?;
-        }
-        Ok(())
-    }
+/// Gives up making the reference of `character` again: the old one stays,
+/// and the Character records why. Returns the activity log note.
+pub(super) async fn give_up(
+    tx: &mut PgConnection,
+    production: ProductionId,
+    character: i64,
+    message: &str,
+) -> Result<String, sqlx::Error> {
+    let name: Option<String> = sqlx::query_scalar(
+        "UPDATE production_characters SET reference_regenerating = false, \
+         reference_error = $3 WHERE id = $1 AND production_id = $2 RETURNING name",
+    )
+    .bind(character)
+    .bind(production.get())
+    .bind(message)
+    .fetch_optional(tx)
+    .await?;
+    Ok(format!(
+        "Character Reference · {} gagal dibuat ulang: {message}",
+        name.unwrap_or_default()
+    ))
 }

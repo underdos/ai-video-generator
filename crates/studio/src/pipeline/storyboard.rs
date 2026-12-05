@@ -264,3 +264,26 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, scene: i64) -> Result<(), 
         .await?;
     Ok(())
 }
+
+/// Gives up making the still of `scene` again: the old still stays, and
+/// the Scene records why. Returns the activity log note.
+pub(super) async fn give_up(
+    tx: &mut sqlx::PgConnection,
+    production: crate::ProductionId,
+    scene: i64,
+    message: &str,
+) -> Result<String, sqlx::Error> {
+    let number: Option<i32> = sqlx::query_scalar(
+        "UPDATE scenes SET still_regenerating = false, still_error = $3 \
+         WHERE id = $1 AND production_id = $2 RETURNING position + 1",
+    )
+    .bind(scene)
+    .bind(production.get())
+    .bind(message)
+    .fetch_optional(tx)
+    .await?;
+    Ok(format!(
+        "Scene {} · still gagal dibuat ulang: {message}",
+        number.unwrap_or_default()
+    ))
+}

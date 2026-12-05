@@ -59,6 +59,32 @@ pub(crate) const ADVANCE: &str = "production.advance";
 /// The job kind that makes one Scene's still again at the Storyboard Gate.
 pub(crate) const REGENERATE_STILL: &str = "storyboard.regenerate_still";
 
+/// What a regeneration job at the Storyboard Gate makes again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Regeneration {
+    /// A Scene's still (job [`REGENERATE_STILL`], payload `scene`).
+    Still,
+    /// A new Character's reference (job [`REGENERATE_REFERENCE`], payload
+    /// `character`).
+    Reference,
+}
+
+impl Regeneration {
+    fn job_kind(self) -> &'static str {
+        match self {
+            Regeneration::Still => REGENERATE_STILL,
+            Regeneration::Reference => REGENERATE_REFERENCE,
+        }
+    }
+
+    fn payload_key(self) -> &'static str {
+        match self {
+            Regeneration::Still => "scene",
+            Regeneration::Reference => "character",
+        }
+    }
+}
+
 /// Asset key of the Final Video.
 pub(crate) const FINAL_VIDEO: &str = "final.mp4";
 
@@ -614,15 +640,17 @@ impl Studio {
         Ok(())
     }
 
-    /// Runs a `storyboard.regenerate_still` job. A failure that will not
-    /// go away leaves the old still and records why on the Scene; the
-    /// Production keeps waiting at the Storyboard Gate either way.
-    pub(crate) async fn regenerate_still_now(&self, job: &Job) -> Result<(), Error> {
+    /// Runs a job that makes something at the Storyboard Gate again (a
+    /// Scene's still or a new Character's reference). A failure worth
+    /// retrying retries the job; one that will not go away keeps the old
+    /// file and records why. The Production keeps waiting at the Storyboard
+    /// Gate either way.
+    pub(crate) async fn regenerate_now(&self, job: &Job, what: Regeneration) -> Result<(), Error> {
         let production = job.payload["production"].as_i64().map(ProductionId::from);
-        let scene = job.payload["scene"].as_i64();
-        let (Some(production), Some(scene)) = (production, scene) else {
+        let item = job.payload[what.payload_key()].as_i64();
+        let (Some(production), Some(item)) = (production, item) else {
             return self
-                .fail_job(job, "invalid storyboard.regenerate_still payload")
+                .fail_job(job, &format!("invalid {} payload", what.job_kind()))
                 .await;
         };
         let Some(record) = self.production_record(production).await? else {
@@ -634,33 +662,31 @@ impl Studio {
             step: Step::Storyboard,
             last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
         };
-        let error = match storyboard::regenerate(&ctx, scene).await {
+        let result = match what {
+            Regeneration::Still => storyboard::regenerate(&ctx, item).await,
+            Regeneration::Reference => references::regenerate(&ctx, item).await,
+        };
+        let error = match result {
             Ok(()) => return self.complete_job(job).await,
             Err(error) => error,
         };
         let now = self.clock.now();
         let message = error.to_string();
+        let kind = what.job_kind();
         if let Some(run_at) = self.retry_at(job, &error, now) {
-            tracing::warn!(production = production.get(), scene, %message, "still failed; retrying");
+            tracing::warn!(production = production.get(), item, kind, %message, "regeneration failed; retrying");
             let mut conn = self.pool.acquire().await?;
             Queue::retry(&mut conn, job, &message, run_at, now).await?;
             return Ok(());
         }
-        tracing::error!(production = production.get(), scene, %message, "still failed");
+        tracing::error!(production = production.get(), item, kind, %message, "regeneration failed");
         let mut tx = self.pool.begin().await?;
-        let number: Option<i32> = sqlx::query_scalar(
-            "UPDATE scenes SET still_regenerating = false, still_error = $3 \
-             WHERE id = $1 AND production_id = $2 RETURNING position + 1",
-        )
-        .bind(scene)
-        .bind(production.get())
-        .bind(&message)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let note = format!(
-            "Scene {} · still gagal dibuat ulang: {message}",
-            number.unwrap_or_default()
-        );
+        let note = match what {
+            Regeneration::Still => storyboard::give_up(&mut tx, production, item, &message).await?,
+            Regeneration::Reference => {
+                references::give_up(&mut tx, production, item, &message).await?
+            }
+        };
         log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
         if Queue::fail(&mut tx, job, &message, now).await? {
             tx.commit().await?;
