@@ -10,7 +10,7 @@ pub fn Toast(#[prop(into)] message: String, on_close: Callback<()>) -> impl Into
         <div
             data-pencil-id="gFyoC"
             role="status"
-            class="flex w-[340px] max-w-full items-center gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[color:var(--border-strong)] bg-[var(--surface-2)] px-[14px] py-[var(--space-3)] shadow-[0_12px_32px_rgb(0_0_0/0.6)]"
+            class="flex w-[340px] max-w-full items-center gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[color:var(--border-strong)] bg-[var(--surface-2)] px-[14px] py-[var(--space-3)] shadow-[0_12px_32px_color-mix(in_srgb,var(--bg)_60%,transparent)]"
         >
             <Icon name=IconName::CircleCheck size=18 class="text-[color:var(--success)]" />
             <p class="min-w-0 flex-1 text-[length:var(--text-sm)] text-[color:var(--text-primary)]">
