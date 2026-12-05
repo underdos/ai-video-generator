@@ -12,7 +12,7 @@ Last updated 2026-12-04, on the second server (see ENV.md).
 ## Status
 Merged into `spec/1-ai-video-generator` (30 of 30): #2–#31.
 
-In progress: final code review.
+In progress: none. Final code review done; its findings fixed on the branch (34290bb). Remaining: CI on PR #32, then close tickets and mark PR #32 ready.
 
 Not started: none.
 
