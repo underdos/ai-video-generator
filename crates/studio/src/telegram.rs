@@ -23,7 +23,7 @@
 use std::sync::Arc;
 
 use providers::ProviderError;
-use providers::telegram::{Button, Chat, Message, TelegramApi};
+use providers::telegram::{Button, Chat, Message, TelegramApi, Update};
 use sqlx::{PgConnection, Row};
 use time::{OffsetDateTime, Time};
 
@@ -324,9 +324,41 @@ impl Studio {
         self
     }
 
-    /// How Studio talks to Telegram; the bot uses the same.
-    pub fn telegram(&self) -> Arc<dyn TelegramApi> {
-        self.telegram.clone()
+    /// The bot's updates after `offset`, waiting up to `wait` for one
+    /// (the Telegram bot's long poll).
+    pub async fn telegram_updates(
+        &self,
+        offset: Option<i64>,
+        wait: std::time::Duration,
+    ) -> Result<Vec<Update>, ProviderError> {
+        self.telegram.updates(offset, wait).await
+    }
+
+    /// Sends `message` to `chat` as the bot (a reply in the chat).
+    pub async fn send_telegram_reply(
+        &self,
+        chat: i64,
+        message: &Message,
+    ) -> Result<(), ProviderError> {
+        self.telegram.send(chat, message).await.map(drop)
+    }
+
+    /// Answers the button press `callback`, showing `text` briefly.
+    pub async fn answer_telegram_button(
+        &self,
+        callback: &str,
+        text: &str,
+    ) -> Result<(), ProviderError> {
+        self.telegram.answer_button(callback, text).await
+    }
+
+    /// Removes the buttons under the bot's message `message` in `chat`.
+    pub async fn remove_telegram_buttons(
+        &self,
+        chat: i64,
+        message: i64,
+    ) -> Result<(), ProviderError> {
+        self.telegram.remove_buttons(chat, message).await
     }
 
     /// The Telegram settings tab.

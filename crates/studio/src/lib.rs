@@ -87,8 +87,13 @@ pub use productions::{
     StartProductionError, StartResearch, StepProgress, StepState,
 };
 pub use provider_slots::ProviderConcurrency;
+pub use providers::ProviderError;
 pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
+pub use providers::telegram::{
+    Chat as TelegramChat, Message as TelegramMessage, Update as TelegramUpdate,
+    UpdateEvent as TelegramEvent,
+};
 pub use providers::voices::Voice;
 pub use providers::{Capability, Cost, Providers};
 pub use quality_check::{

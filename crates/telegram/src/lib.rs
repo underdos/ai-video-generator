@@ -10,14 +10,13 @@
 //! for a Story revision or researching Ideas again first asks for feedback,
 //! which the next chat message gives.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use providers::ProviderError;
-use providers::telegram::{Chat, Message, TelegramApi, Update, UpdateEvent};
 use studio::{
     ChatLink, FeedbackRequest, Gate, IdeaGateError, IdeaGateState, ProductionId, Provider,
-    RetryProductionError, StoryGateError, StoryGateState, Studio, TelegramAction,
+    ProviderError, RetryProductionError, StoryGateError, StoryGateState, Studio, TelegramAction,
+    TelegramChat as Chat, TelegramEvent as UpdateEvent, TelegramMessage as Message,
+    TelegramUpdate as Update,
 };
 use tokio::sync::watch;
 
@@ -44,7 +43,6 @@ const CANCEL: &str = "/batal";
 #[derive(Clone)]
 pub struct Bot {
     studio: Studio,
-    api: Arc<dyn TelegramApi>,
 }
 
 /// What a button press did: the short answer shown in the chat, whether
@@ -83,10 +81,9 @@ fn message(title: &str, line: impl Into<String>) -> Message {
 }
 
 impl Bot {
-    /// A bot that talks to Telegram the way `studio` does.
+    /// A bot that talks to Telegram through `studio`.
     pub fn new(studio: Studio) -> Self {
-        let api = studio.telegram();
-        Self { studio, api }
+        Self { studio }
     }
 
     /// Fetches the updates after `offset`, waiting up to `wait`, and
@@ -96,7 +93,7 @@ impl Bot {
         offset: &mut Option<i64>,
         wait: Duration,
     ) -> Result<(), ProviderError> {
-        let updates = self.api.updates(*offset, wait).await?;
+        let updates = self.studio.telegram_updates(*offset, wait).await?;
         for update in updates {
             *offset = Some(update.id + 1);
             if let Err(error) = self.handle(&update).await {
@@ -125,9 +122,13 @@ impl Bot {
                     Some(action) => self.act(action).await?,
                     None => Answer::stale("Tombol ini tidak dikenal."),
                 };
-                self.deliver(self.api.answer_button(callback, &answer.toast).await);
+                self.deliver(
+                    self.studio
+                        .answer_telegram_button(callback, &answer.toast)
+                        .await,
+                );
                 if answer.done {
-                    self.deliver(self.api.remove_buttons(chat.id, *message).await);
+                    self.deliver(self.studio.remove_telegram_buttons(chat.id, *message).await);
                 }
                 if let Some(reply) = answer.reply {
                     self.reply(chat.id, &reply).await;
@@ -346,7 +347,7 @@ impl Bot {
     }
 
     async fn reply(&self, chat: i64, message: &Message) {
-        self.deliver(self.api.send(chat, message).await.map(drop));
+        self.deliver(self.studio.send_telegram_reply(chat, message).await);
     }
 
     /// Replies are best effort: a failure is logged, not retried.

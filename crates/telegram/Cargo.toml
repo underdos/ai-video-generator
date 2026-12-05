@@ -8,13 +8,14 @@ publish.workspace = true
 description = "Telegram bot: notifications and Idea/Story Review Gate actions. Calls Studio only."
 
 [dependencies]
-providers.workspace = true
 studio.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 db = { workspace = true, features = ["testing"] }
+# Stand-in Telegram and providers for the bot's tests only.
+providers.workspace = true
 
 [lints]
 workspace = true
