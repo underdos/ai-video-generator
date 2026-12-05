@@ -98,6 +98,11 @@ pub struct FinalVideo {
     /// Until when the Working Files are kept; the Final Video and Publish
     /// Kit are kept forever.
     pub working_files_until: OffsetDateTime,
+    /// When the Working Files were deleted, once the retention passed.
+    pub working_files_deleted_at: Option<OffsetDateTime>,
+    /// Whether the Production can still be reopened: its Working Files are
+    /// kept and the retention has not passed.
+    pub reopenable: bool,
 }
 
 /// Why a thumbnail could not be chosen.
@@ -120,7 +125,8 @@ impl From<sqlx::Error> for ThumbnailError {
 }
 
 impl Studio {
-    /// Keeps Working Files for `retention` after the Final Video is made.
+    /// Keeps Working Files for `retention` after the Final Video is made
+    /// (see [`Studio::delete_expired_working_files`]).
     pub fn with_working_files_retention(mut self, retention: time::Duration) -> Self {
         self.working_files_retention = retention;
         self
@@ -131,7 +137,7 @@ impl Studio {
     pub async fn final_video(&self, id: ProductionId) -> Result<Option<FinalVideo>, Error> {
         let Some(production) = sqlx::query(
             "SELECT p.niche_id, p.status, p.aspect_ratio, k.title, k.description, k.hashtags, \
-             k.thumbnail, a.bytes, a.created_at FROM productions p \
+             k.thumbnail, a.bytes, a.created_at, p.working_files_deleted_at FROM productions p \
              JOIN publish_kits k ON k.production_id = p.id \
              JOIN production_assets a ON a.production_id = p.id AND a.key = $2 \
              WHERE p.id = $1",
@@ -185,6 +191,9 @@ impl Studio {
             .is_some_and(|niche| niche.style.captions);
         let aspect_ratio: String = production.try_get("aspect_ratio")?;
         let made_at: OffsetDateTime = production.try_get("created_at")?;
+        let working_files_until = made_at + self.working_files_retention;
+        let working_files_deleted_at: Option<OffsetDateTime> =
+            production.try_get("working_files_deleted_at")?;
         Ok(Some(FinalVideo {
             production: id,
             niche,
@@ -207,7 +216,10 @@ impl Studio {
             cost: self.cost_breakdown(id).await?,
             made_at,
             working_files_retention: self.working_files_retention,
-            working_files_until: made_at + self.working_files_retention,
+            working_files_until,
+            working_files_deleted_at,
+            reopenable: working_files_deleted_at.is_none()
+                && self.clock.now() < working_files_until,
         }))
     }
 

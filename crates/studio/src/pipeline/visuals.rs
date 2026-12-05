@@ -341,6 +341,11 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         .collect();
     if let Some(model) = &model {
         for scene in &motion {
+            if ctx.production.reopens > 0 && !scene.clips.is_empty() {
+                // A reopened Production keeps the clips it has, even when an
+                // edited Line made the Scene longer: the last frame holds.
+                continue;
+            }
             make_motion_clip(ctx, scene, model).await?;
         }
     }

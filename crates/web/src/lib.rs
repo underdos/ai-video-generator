@@ -16,6 +16,7 @@ pub mod pages;
 pub mod password_strength;
 pub mod productions;
 pub mod recurring_characters;
+pub mod reopen;
 pub mod review_gates;
 pub mod schedules;
 pub mod spending;
@@ -33,8 +34,8 @@ use live::on_production_change;
 use pages::{
     EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates, EditNicheSchedule,
     EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList,
-    NotFound, ProductionDetail, Productions, SettingsApiKeys, SettingsTelegram, SetupApiKeys,
-    SetupPassword, Spending, StoryGate, StoryboardGate,
+    NotFound, ProductionDetail, Productions, Reopen, SettingsApiKeys, SettingsTelegram,
+    SetupApiKeys, SetupPassword, Spending, StoryGate, StoryboardGate,
 };
 use spending::load_spending_meter;
 
@@ -83,6 +84,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("produksi/baru") view=NewProduction />
                     <Route path=path!("produksi/:id") view=ProductionDetail />
                     <Route path=path!("produksi/:id/final") view=FinalVideo />
+                    <Route path=path!("produksi/:id/buka-ulang") view=Reopen />
                     <Route path=path!("produksi/:id/ide") view=IdeaGate />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
                     <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />

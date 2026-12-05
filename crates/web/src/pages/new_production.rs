@@ -102,7 +102,7 @@ fn CancelLink() -> impl IntoView {
 #[component]
 fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     // `?riset=1&niche=<id>` (from *Riset Sekarang*) preselects trend research
-    // and a Niche.
+    // and a Niche; `?niche=<id>&ide=<text>` a Niche and an Idea.
     let query = use_query_map();
     let asked = query.with_untracked(|query| query.get("niche"));
     let first = choices
@@ -119,7 +119,8 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
     let niche_id = RwSignal::new(first.id.to_string());
     // Where the Idea comes from: the Operator, or trend research.
     let research = RwSignal::new(query.with_untracked(|query| query.get("riset").is_some()));
-    let idea = RwSignal::new(String::new());
+    // `?ide=<text>` (from an expired Final Video) fills in the Idea.
+    let idea = RwSignal::new(query.with_untracked(|query| query.get("ide").unwrap_or_default()));
     let editing = RwSignal::new(false);
     let aspect_ratio = RwSignal::new(first.aspect_ratio);
     let duration = RwSignal::new(first.duration_seconds);

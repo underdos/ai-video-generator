@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use leptos::config::{LeptosOptions, get_configuration};
 use providers::keys::ProviderEndpoints;
-use studio::{MasterKey, RetryPolicy};
+use studio::{DEFAULT_WORKING_FILES_RETENTION, MasterKey, RetryPolicy};
 
 /// Name of the cargo-leptos site; the CSS and WASM bundles are named after it.
 const OUTPUT_NAME: &str = "ai-video-generator";
@@ -72,6 +72,10 @@ pub struct Config {
     /// `RETRY_MAX_ATTEMPTS` (default 5) attempts in all, the first retry
     /// after `RETRY_BACKOFF_SECONDS` (default 10), doubling up to 10 minutes.
     pub retry_policy: RetryPolicy,
+    /// How long Working Files are kept after the Final Video is made:
+    /// `WORKING_FILES_RETENTION_DAYS` (1-365, default 14). The Final Video
+    /// and Publish Kit are kept forever.
+    pub working_files_retention: time::Duration,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -95,12 +99,18 @@ impl Config {
             std::env::var("RETRY_MAX_ATTEMPTS").ok().as_deref(),
             std::env::var("RETRY_BACKOFF_SECONDS").ok().as_deref(),
         )?;
+        let working_files_retention = working_files_retention(
+            std::env::var("WORKING_FILES_RETENTION_DAYS")
+                .ok()
+                .as_deref(),
+        )?;
         Ok(Self {
             database_url,
             master_key,
             provider_endpoints: ProviderEndpoints::production(),
             data_dir,
             retry_policy,
+            working_files_retention,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -124,6 +134,7 @@ impl Config {
             data_dir: std::env::temp_dir()
                 .join(format!("ai-video-generator-{}", uuid::Uuid::new_v4())),
             retry_policy: RetryPolicy::default(),
+            working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             http_addr,
             leptos,
         }
@@ -157,6 +168,21 @@ pub fn retry_policy(
     Ok(policy)
 }
 
+/// The Working Files retention from `WORKING_FILES_RETENTION_DAYS` (1-365),
+/// 14 days when unset.
+pub fn working_files_retention(days: Option<&str>) -> anyhow::Result<time::Duration> {
+    let Some(days) = days else {
+        return Ok(DEFAULT_WORKING_FILES_RETENTION);
+    };
+    let days: i64 = days
+        .trim()
+        .parse()
+        .ok()
+        .filter(|days| (1..=365).contains(days))
+        .context("WORKING_FILES_RETENTION_DAYS must be a whole number from 1 to 365")?;
+    Ok(time::Duration::days(days))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -172,5 +198,20 @@ mod tests {
         assert!(retry_policy(Some("0"), None).is_err());
         assert!(retry_policy(Some("lima"), None).is_err());
         assert!(retry_policy(None, Some("601")).is_err());
+    }
+
+    #[test]
+    fn the_working_files_retention_is_configurable() {
+        assert_eq!(
+            working_files_retention(None).unwrap(),
+            time::Duration::days(14)
+        );
+        assert_eq!(
+            working_files_retention(Some("30")).unwrap(),
+            time::Duration::days(30)
+        );
+        assert!(working_files_retention(Some("0")).is_err());
+        assert!(working_files_retention(Some("dua")).is_err());
+        assert!(working_files_retention(Some("366")).is_err());
     }
 }

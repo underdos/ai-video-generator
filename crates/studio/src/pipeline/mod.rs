@@ -35,7 +35,8 @@ use time::OffsetDateTime;
 
 use crate::telegram::{NotificationEvent, notify};
 use crate::{
-    AssetKind, Error, Format, Niche, ProductionId, ProductionStatus, StepState, Studio, Usd,
+    AssetKind, CaptionStyle, Error, Format, Niche, ProductionId, ProductionStatus, StepState,
+    Studio, Usd,
 };
 
 pub use gates::Gate;
@@ -49,7 +50,7 @@ pub(crate) use references::{
     REGENERATE_REFERENCE, Reference, characters as cast_references, regenerate_reference_job,
 };
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
-pub(crate) use visuals::{motion_clip_cost, planned_scenes};
+pub(crate) use visuals::{PlannedScene, motion_clip_cost, planned_scenes};
 
 /// The job kind that runs a Production's current step.
 pub(crate) const ADVANCE: &str = "production.advance";
@@ -199,6 +200,12 @@ pub(crate) struct ProductionRecord {
     pub dry_run: bool,
     pub status: ProductionStatus,
     pub step: Step,
+    /// How many times the finished Production was reopened. A reopened
+    /// Production's steps remake only what the Operator changed: its gates
+    /// pass on their own and its Story is not fitted again.
+    pub reopens: u32,
+    /// The Captions style a reopen chose; `None` = the Niche's.
+    pub caption_style: Option<CaptionStyle>,
 }
 
 /// What a running step can use: the Production, its providers (stand-ins
@@ -687,8 +694,8 @@ impl Studio {
     ) -> Result<Option<ProductionRecord>, Error> {
         let row = sqlx::query(
             "SELECT p.niche_id, i.text AS idea, i.angle, i.evidence, p.dry_run, p.aspect_ratio, \
-             p.duration_seconds, p.video_budget_cents, p.status, p.step \
-             FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+             p.duration_seconds, p.video_budget_cents, p.status, p.step, p.reopens, \
+             p.caption_style FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
         .bind(id.get())
         .fetch_optional(&self.pool)
@@ -742,6 +749,11 @@ impl Studio {
                 .ok_or_else(|| Error::Internal(format!("unknown status {status:?}")))?,
             step: Step::from_slug(&step)
                 .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?,
+            reopens: u32::try_from(row.try_get::<i32, _>("reopens")?).unwrap_or_default(),
+            caption_style: row
+                .try_get::<Option<String>, _>("caption_style")?
+                .as_deref()
+                .and_then(CaptionStyle::from_slug),
         }))
     }
 }

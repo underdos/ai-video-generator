@@ -147,7 +147,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         ducking: ctx.production.niche.music.ducking,
         sound_effects,
         captions: style.captions.then(|| Captions {
-            style: caption_style(style.caption_style),
+            style: caption_style(ctx.production.caption_style.unwrap_or(style.caption_style)),
             lines: captions,
         }),
     })
