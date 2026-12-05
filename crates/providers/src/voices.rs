@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::StatusCode;
 use serde::Deserialize;
 
 use crate::keys::{BoxFuture, reason, redact};
@@ -142,7 +141,7 @@ async fn fetch_page(request: reqwest::RequestBuilder, key: &str) -> Result<Page,
     }
     let json = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
     let reason = redact(&reason(status, &json), key);
-    if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+    if crate::transient(status) {
         Err(VoiceListError::Unavailable { reason })
     } else {
         Err(VoiceListError::Rejected { reason })

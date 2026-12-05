@@ -8,10 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use reqwest::StatusCode;
 use serde::Deserialize;
 
-use crate::keys::{reason, redact};
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// Voices Lines.
@@ -130,7 +128,12 @@ impl ElevenLabsSpeech {
             .await
             .map_err(|_| ProviderError::retryable("ElevenLabs broke off its answer"))?;
         if !status.is_success() {
-            return Err(refusal(status, &body, &key));
+            return Err(crate::music::refusal(
+                "the Line",
+                status,
+                body.as_bytes(),
+                &key,
+            ));
         }
         let voiced = parse(&body)?;
         let characters = characters_billed
@@ -176,21 +179,6 @@ fn request_failed(error: &reqwest::Error) -> ProviderError {
         "the request to ElevenLabs failed"
     };
     ProviderError::retryable(reason)
-}
-
-/// An error answer: busy or down is worth retrying; a refused key, an
-/// exhausted quota, or an unknown voice is not.
-fn refusal(status: StatusCode, body: &str, key: &str) -> ProviderError {
-    let json = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
-    let message = format!(
-        "ElevenLabs refused the Line: {}",
-        redact(&reason(status, &json), key)
-    );
-    if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-        ProviderError::retryable(message)
-    } else {
-        ProviderError::fatal(message)
-    }
 }
 
 #[derive(Deserialize)]

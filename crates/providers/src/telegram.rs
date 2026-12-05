@@ -462,10 +462,8 @@ fn classify(method: &str, status: StatusCode, body: &Value, token: &str) -> Prov
     {
         message.push_str(&format!(" (coba lagi dalam {after} s)"));
     }
-    if code == StatusCode::TOO_MANY_REQUESTS
-        || code == StatusCode::CONFLICT
-        || code.is_server_error()
-    {
+    // 409: another poll is running; it ends soon.
+    if crate::transient(code) || code == StatusCode::CONFLICT {
         ProviderError::retryable(message)
     } else {
         ProviderError::fatal(message)

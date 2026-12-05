@@ -193,11 +193,7 @@ pub(crate) fn refusal(what: &str, status: StatusCode, body: &[u8], key: &str) ->
         "ElevenLabs refused {what}: {}",
         redact(&describe(status, &json), key)
     );
-    if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-        ProviderError::retryable(message)
-    } else {
-        ProviderError::fatal(message)
-    }
+    ProviderError::from_status(status, message)
 }
 
 /// The status and message; validation errors list each field and why.

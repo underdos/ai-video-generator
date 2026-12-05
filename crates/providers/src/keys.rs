@@ -213,7 +213,7 @@ impl HttpKeyValidator {
         }
 
         let reason = redact(&reason(status, &body), key);
-        if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+        if crate::transient(status) {
             KeyCheck::Unavailable { reason }
         } else {
             KeyCheck::Rejected { reason }

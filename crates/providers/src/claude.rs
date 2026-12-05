@@ -15,7 +15,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::keys::{ProviderEndpoints, reason, redact};
@@ -238,11 +237,7 @@ async fn post_messages(
     let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
         let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
-        return Err(if retryable(status) {
-            ProviderError::retryable(message)
-        } else {
-            ProviderError::fatal(message)
-        });
+        return Err(ProviderError::from_status(status, message));
     }
     Ok(answer)
 }
@@ -276,14 +271,6 @@ fn check_stop_reason(answer: &Value) -> Result<(), ProviderError> {
         )),
         _ => Ok(()),
     }
-}
-
-fn retryable(status: StatusCode) -> bool {
-    status == StatusCode::TOO_MANY_REQUESTS
-        || status == StatusCode::REQUEST_TIMEOUT
-        || status.is_server_error()
-        // 529: overloaded.
-        || status.as_u16() == 529
 }
 
 fn request_failed(error: &reqwest::Error) -> ProviderError {

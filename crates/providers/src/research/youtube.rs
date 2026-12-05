@@ -169,13 +169,7 @@ impl YouTubeTrends {
             ));
         }
         let message = format!("YouTube: {}", redact(&reason(status, &body), key));
-        Err(
-            if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                ProviderError::retryable(message)
-            } else {
-                ProviderError::fatal(message)
-            },
-        )
+        Err(ProviderError::from_status(status, message))
     }
 }
 

@@ -185,14 +185,7 @@ impl Call {
 /// A rate limit, timeout, or outage is worth retrying; anything else the
 /// provider refused is not.
 fn classify(status: StatusCode, message: String) -> ProviderError {
-    if status == StatusCode::TOO_MANY_REQUESTS
-        || status == StatusCode::REQUEST_TIMEOUT
-        || status.is_server_error()
-    {
-        ProviderError::retryable(message)
-    } else {
-        ProviderError::fatal(message)
-    }
+    ProviderError::from_status(status, message)
 }
 
 fn request_failed(error: &reqwest::Error) -> ProviderError {

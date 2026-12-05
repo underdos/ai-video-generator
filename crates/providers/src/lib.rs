@@ -112,6 +112,25 @@ impl ProviderError {
             message: message.into(),
         }
     }
+
+    /// A provider's refusal with the HTTP `status`: retryable when the
+    /// status is [`transient`], fatal otherwise.
+    pub(crate) fn from_status(status: reqwest::StatusCode, message: impl Into<String>) -> Self {
+        if transient(status) {
+            Self::retryable(message)
+        } else {
+            Self::fatal(message)
+        }
+    }
+}
+
+/// A rate limit, timeout, or outage (any 5xx, e.g. Claude's 529
+/// "overloaded"): worth asking again later.
+pub(crate) fn transient(status: reqwest::StatusCode) -> bool {
+    use reqwest::StatusCode;
+    status == StatusCode::TOO_MANY_REQUESTS
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status.is_server_error()
 }
 
 /// What a provider made, which provider made it, and what it cost.
