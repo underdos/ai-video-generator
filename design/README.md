@@ -41,7 +41,7 @@ Node IDs are stable as long as nodes are edited in place. Do not copy-paste a fr
 | `t3bJs` / `CSf2S` | Tab / Tabs | state: active/default |
 | `VOsf5` | Wizard Steps | |
 | `JRJl9` | Nav Item | state: active/default |
-| `ZZSDG` | Sidebar | |
+| `ZZSDG` | Sidebar | ends with a Keluar (logout) item `sObkj` |
 | `ySovT` | Top Bar | |
 | `aYmgU` | Alert | tone: info/warning/danger/success/accent |
 | `s9yvTh` | Pipeline Step | state: done/active/gate/pending/failed |
@@ -55,7 +55,7 @@ Node IDs are stable as long as nodes are edited in place. Do not copy-paste a fr
 | `nXCJM` | Idea Card | |
 | `FDcvJ` | API Key Row | |
 | `hE9BM` | Audio Player | |
-| `CCkM8` | Line Row | |
+| `CCkM8` | Line Row | optional Delivery Note slot `X5mQGO` (hidden by default; text `lzaMM`) |
 | `VCyoo` | Scene Card | |
 | `Vi6YX` | Storyboard Tile | |
 | `g4HP7C` | Character Card | |
@@ -102,5 +102,12 @@ UI copy is in Bahasa Indonesia. US numbers refer to the user stories in spec iss
 | S5-01 | `lab9Q` | Niche Editor · Musik & SFX | 76–79 |
 | S5-02 | `u9D2y` | Produksi · Buka Ulang | 94, 95 |
 | S5-03 | `LQ34C` | Final Video · Working Files Kedaluwarsa | 96, 97 |
+| S6-01 | `j2m749` | Pengaturan · Password | #41: 1–3 |
+| S6-02 | `kydox` | Pengaturan · Claude (Langganan CLI / API key) | #41: 6–10 |
+| S6-04 | `NzsmP` | Pemilih Suara · Penyedia (ElevenLabs / Azure / Suara saya) | #41: 12, 15 |
+| S6-05 | `eYbyw` | Recording Gate · Daftar Line | #41: 16, 17, 24, 25 |
+| S6-06 | `rKhAN` | Recording Gate · Teleprompter | #41: 18, 20, 21 |
+
+Spec #41 also edited two Spec 1 screens in place: S1-04 (`HqoXy`) gained the Azure Speech key row (`G9P7V`) and a Claude tab, and S1-11 (`gycBB`) shows each Line's delivery note. There is no S6-03; the Azure row lives on S1-04.
 
 Image slots (style presets, storyboard stills, thumbnails, Character References) are dark red gradient placeholders, because AI image generation in pen.dev returned empty results. At runtime they show generated content anyway.
