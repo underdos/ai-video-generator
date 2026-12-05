@@ -792,3 +792,17 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   No workflow line may mention `MASTER_KEY` (`workflows.rs`). Operator setup: `docs/deploy.md`.
 - Validate workflows locally with actionlint (release binary; it runs shellcheck on `run:` blocks if on PATH).
 
+
+## Final review fixes
+
+- **Paid calls go through `ctx.paid(Provider::X).await?`** (returns `Paid`, derefs to `Providers`; keep it for the length
+  of the call). For a real Production it takes the provider's concurrency slot, then checks `ledger::limit_reached`:
+  reached → `StepError::SpendingLimit`, and the runner `hold_step`s (step `pending`, logged, `Queue::release` hands the
+  job back without using an attempt; the claim-time check then holds it). So the Monthly Spending Limit is exact between
+  the calls of one step too. `ctx.providers()` is only for quotes and other free questions. Regeneration jobs release
+  the same way.
+- **Per-provider concurrency**: `studio::ProviderConcurrency{anthropic, fal, elevenlabs, youtube}` (defaults 4/4/2/2),
+  `Studio::with_provider_concurrency`, Config `PROVIDER_CONCURRENCY_<NAME>` (1–32). Slots are per process (shared by
+  all Studio clones). Non-pipeline paid calls take a slot with `studio.provider_slots.take(provider)`.
+- `StepContext.last_attempt`: true on the job's last attempt (a retryable failure now is final).
+- Storyboard Gate regeneration jobs share `Studio::regenerate_now(job, Regeneration::{Still, Reference})`.

@@ -129,6 +129,42 @@ async fn reaching_the_monthly_spending_limit_halts_production_until_the_limit_is
 }
 
 #[tokio::test]
+async fn the_limit_is_exact_a_step_of_many_paid_calls_stops_when_it_is_reached() {
+    let priced = priced();
+    let harness = studio_with(priced.providers.clone()).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    // The Story and its check cost 4¢; each Line voiced costs 1¢.
+    studio
+        .set_monthly_spending_limit(Usd::from_cents(6))
+        .await
+        .unwrap();
+    let id = at_story_gate(studio, niche, "Penunggu Jembatan Ancol").await;
+
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    let held = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(held.step, Step::Voices);
+    assert_eq!(held.status, ProductionStatus::Running, "held, not failed");
+    assert!(held.paused, "paused by the Monthly Spending Limit");
+    assert_eq!(held.spent, Cost::from_cents(6));
+    assert_eq!(priced.speech.spoken().len(), 2, "two Lines, then the halt");
+    let month = studio.monthly_spending().await.unwrap();
+    assert_eq!(month.spent, Cost::from_cents(6), "not a cent over");
+
+    studio
+        .set_monthly_spending_limit(Usd::from_cents(500))
+        .await
+        .unwrap();
+    common::work_through_gates(studio, id).await;
+    let done = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(done.status, ProductionStatus::Done);
+    let voices = done.steps.iter().find(|s| s.step == Step::Voices).unwrap();
+    assert_eq!(voices.retries, 0, "the halt is not a failure");
+}
+
+#[tokio::test]
 async fn a_new_month_lifts_the_halt() {
     let priced = priced();
     let harness = studio_with(priced.providers.clone()).await;
@@ -163,7 +199,7 @@ async fn dry_runs_spend_nothing_so_they_keep_running_when_the_limit_is_reached()
     let studio = &harness.studio;
     let niche = short_niche(studio).await;
     studio
-        .set_monthly_spending_limit(Usd::from_cents(1))
+        .set_monthly_spending_limit(Usd::from_cents(4))
         .await
         .unwrap();
     at_story_gate(studio, niche, "Rumah kosong di Menteng").await;

@@ -435,7 +435,9 @@ impl Studio {
             return Ok(());
         };
         let request = reference_request(&niche, &name, &row.try_get::<String, _>("look")?);
+        let slot = self.provider_slots.take(crate::Provider::Fal).await;
         let billed = self.providers.images.generate(&request).await?;
+        drop(slot);
 
         let now = self.clock.now();
         let mut tx = self.pool.begin().await?;

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use leptos::config::{LeptosOptions, get_configuration};
 use providers::keys::ProviderEndpoints;
-use studio::{DEFAULT_WORKING_FILES_RETENTION, MasterKey, RetryPolicy};
+use studio::{DEFAULT_WORKING_FILES_RETENTION, MasterKey, ProviderConcurrency, RetryPolicy};
 
 /// Name of the cargo-leptos site; the CSS and WASM bundles are named after it.
 const OUTPUT_NAME: &str = "ai-video-generator";
@@ -76,6 +76,10 @@ pub struct Config {
     /// `WORKING_FILES_RETENTION_DAYS` (1-365, default 14). The Final Video
     /// and Publish Kit are kept forever.
     pub working_files_retention: time::Duration,
+    /// How many paid calls to each provider run at once per process:
+    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`
+    /// (1-32 each; defaults in [`ProviderConcurrency::default`]).
+    pub provider_concurrency: ProviderConcurrency,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -104,6 +108,7 @@ impl Config {
                 .ok()
                 .as_deref(),
         )?;
+        let provider_concurrency = provider_concurrency(|name| std::env::var(name).ok())?;
         Ok(Self {
             database_url,
             master_key,
@@ -111,6 +116,7 @@ impl Config {
             data_dir,
             retry_policy,
             working_files_retention,
+            provider_concurrency,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -135,6 +141,7 @@ impl Config {
                 .join(format!("ai-video-generator-{}", uuid::Uuid::new_v4())),
             retry_policy: RetryPolicy::default(),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
+            provider_concurrency: ProviderConcurrency::default(),
             http_addr,
             leptos,
         }
@@ -183,6 +190,30 @@ pub fn working_files_retention(days: Option<&str>) -> anyhow::Result<time::Durat
     Ok(time::Duration::days(days))
 }
 
+/// The per-provider concurrency limits from `PROVIDER_CONCURRENCY_<NAME>`
+/// (read through `var`), each 1-32 and defaulting when unset.
+pub fn provider_concurrency(
+    var: impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<ProviderConcurrency> {
+    let mut limits = ProviderConcurrency::default();
+    for (name, limit) in [
+        ("PROVIDER_CONCURRENCY_ANTHROPIC", &mut limits.anthropic),
+        ("PROVIDER_CONCURRENCY_FAL", &mut limits.fal),
+        ("PROVIDER_CONCURRENCY_ELEVENLABS", &mut limits.elevenlabs),
+        ("PROVIDER_CONCURRENCY_YOUTUBE", &mut limits.youtube),
+    ] {
+        if let Some(value) = var(name) {
+            *limit = value
+                .trim()
+                .parse()
+                .ok()
+                .filter(|n| (1..=32).contains(n))
+                .with_context(|| format!("{name} must be a whole number from 1 to 32"))?;
+        }
+    }
+    Ok(limits)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -198,6 +229,22 @@ mod tests {
         assert!(retry_policy(Some("0"), None).is_err());
         assert!(retry_policy(Some("lima"), None).is_err());
         assert!(retry_policy(None, Some("601")).is_err());
+    }
+
+    #[test]
+    fn provider_concurrency_limits_are_configurable_per_provider() {
+        assert_eq!(
+            provider_concurrency(|_| None).unwrap(),
+            ProviderConcurrency::default()
+        );
+        let limits = provider_concurrency(|name| {
+            (name == "PROVIDER_CONCURRENCY_ELEVENLABS").then(|| "1".to_owned())
+        })
+        .unwrap();
+        assert_eq!(limits.elevenlabs, 1);
+        assert_eq!(limits.fal, ProviderConcurrency::default().fal);
+        assert!(provider_concurrency(|_| Some("0".into())).is_err());
+        assert!(provider_concurrency(|_| Some("banyak".into())).is_err());
     }
 
     #[test]

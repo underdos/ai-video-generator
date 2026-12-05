@@ -252,6 +252,29 @@ impl Queue {
         Ok(updated == 1)
     }
 
+    /// Hands `job` back to the queue as if it had not been claimed: its
+    /// attempt does not count, and it is claimable again at once (a
+    /// spending job only once spending may go on), within the caller's
+    /// transaction. False when the job is no longer this worker's.
+    pub async fn release(
+        conn: &mut PgConnection,
+        job: &Job,
+        now: OffsetDateTime,
+    ) -> Result<bool, sqlx::Error> {
+        let updated = sqlx::query(
+            "UPDATE jobs SET state = 'queued', locked_until = NULL, run_at = $3, \
+             attempts = attempts - 1, updated_at = $3 \
+             WHERE id = $1 AND attempts = $2 AND state = 'running'",
+        )
+        .bind(job.id.0)
+        .bind(job.attempt)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        Ok(updated == 1)
+    }
+
     async fn finish(
         conn: &mut PgConnection,
         job: &Job,

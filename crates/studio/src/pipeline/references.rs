@@ -18,6 +18,7 @@ use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
 use super::{StepContext, StepError, regenerate_still_job};
+use crate::Provider;
 use crate::cast::{self, CastRole};
 use crate::recurring_characters::reference_request;
 use crate::{AssetKind, NewCharacterId, Niche, ProductionId, ReferenceKind, StoryboardCharacter};
@@ -263,7 +264,8 @@ async fn make(
     scenes: &[SceneCast],
 ) -> Result<String, StepError> {
     let billed = ctx
-        .providers()
+        .paid(Provider::Fal)
+        .await?
         .images
         .generate(&request(&ctx.production.niche, name, scenes))
         .await?;
@@ -345,7 +347,8 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, character: i64) -> Result<
     let scenes = scenes(&mut conn, production).await?;
     drop(conn);
     let billed = ctx
-        .providers()
+        .paid(Provider::Fal)
+        .await?
         .images
         .generate(&request(&ctx.production.niche, &name, &scenes))
         .await?;

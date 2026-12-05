@@ -17,6 +17,7 @@ use providers::{Capability, ProviderError};
 use sqlx::Row;
 
 use super::{StepContext, StepError, StepOutcome};
+use crate::Provider;
 use crate::music_library::pick_track;
 use crate::niche_music::{MusicMode, MusicOrigin, origin_slug};
 use crate::{AssetKind, Error};
@@ -53,7 +54,13 @@ async fn sound_effects(ctx: &StepContext<'_>) -> Result<i64, StepError> {
             description: description.clone(),
             duration_ms: u32::try_from(effect.try_get::<i32, _>("duration_ms")?).unwrap_or(1),
         };
-        match ctx.providers().sound_effects.sound_effect(&request).await {
+        let made = ctx
+            .paid(Provider::ElevenLabs)
+            .await?
+            .sound_effects
+            .sound_effect(&request)
+            .await;
+        match made {
             Ok(billed) => {
                 let key = format!("scene-{scene}/sfx-{id}.{}", billed.value.extension);
                 let mut tx = ctx.begin().await?;
@@ -125,7 +132,13 @@ async fn background_music(ctx: &StepContext<'_>) -> Result<String, StepError> {
         mood: mood.clone(),
         duration_ms: u32::try_from(duration_ms).unwrap_or(u32::MAX),
     };
-    match ctx.providers().music.music(&request).await {
+    let generated = ctx
+        .paid(Provider::ElevenLabs)
+        .await?
+        .music
+        .music(&request)
+        .await;
+    match generated {
         Ok(billed) => {
             let key = format!("music.{}", billed.value.extension);
             let mut tx = ctx.begin().await?;

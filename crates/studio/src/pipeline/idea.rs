@@ -15,6 +15,7 @@ use time::OffsetDateTime;
 
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome, set_step_state};
+use crate::Provider;
 use crate::{Language, ProductionId, StepState};
 
 /// How many Ideas a research run offers at the Idea Gate.
@@ -176,6 +177,14 @@ pub(crate) fn source_label(kind: TrendSourceKind) -> &'static str {
     }
 }
 
+/// The provider a trend source calls.
+fn source_provider(kind: TrendSourceKind) -> Provider {
+    match kind {
+        TrendSourceKind::WebSearch => Provider::Anthropic,
+        TrendSourceKind::YouTube => Provider::YouTube,
+    }
+}
+
 /// Runs research run `round` to the end and returns when it finished.
 async fn research(
     ctx: &StepContext<'_>,
@@ -218,7 +227,10 @@ async fn research(
             &format!("Riset · {}", source_label(kind)),
         )
         .await?;
-        match source.gather(&brief).await {
+        let paid = ctx.paid(source_provider(kind)).await?;
+        let gathered = source.gather(&brief).await;
+        drop(paid);
+        match gathered {
             Ok(billed) => {
                 let signals: Vec<serde_json::Value> =
                     billed.value.signals.iter().map(signal_json).collect();
@@ -339,7 +351,12 @@ async fn research(
         guidance,
         count: IDEA_CANDIDATES,
     };
-    let billed = ctx.providers().writer.propose_ideas(&brief).await?;
+    let billed = ctx
+        .paid(Provider::Anthropic)
+        .await?
+        .writer
+        .propose_ideas(&brief)
+        .await?;
 
     progress(ctx, round, STAGE_COMPOSING, "Riset · menyusun Idea").await?;
     let threshold = ctx.production.niche.review_gates.novelty_threshold;

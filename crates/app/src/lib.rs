@@ -87,7 +87,8 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         .with_voice_catalog(HttpVoiceCatalog::new(&config.provider_endpoints.elevenlabs))
         .with_assets(AssetStore::new(&config.data_dir))
         .with_retry_policy(config.retry_policy)
-        .with_working_files_retention(config.working_files_retention);
+        .with_working_files_retention(config.working_files_retention)
+        .with_provider_concurrency(config.provider_concurrency);
     // Real adapters plug in per capability here, built with
     // `studio.key_store()` and `config.provider_endpoints`.
     let real_providers = Providers {

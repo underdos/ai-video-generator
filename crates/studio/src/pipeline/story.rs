@@ -11,6 +11,7 @@ use sqlx::Row;
 
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome};
+use crate::Provider;
 use crate::cast;
 use crate::story_gate::{self, claims_from_json, claims_to_json};
 
@@ -22,7 +23,8 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
         }
     } else {
         let billed = ctx
-            .providers()
+            .paid(Provider::Anthropic)
+            .await?
             .writer
             .write_story(&brief(ctx, None).await?)
             .await?;
@@ -202,7 +204,8 @@ async fn revise(ctx: &StepContext<'_>, number: i32, feedback: String) -> Result<
     drop(conn);
     let revision = StoryRevision { previous, feedback };
     let billed = ctx
-        .providers()
+        .paid(Provider::Anthropic)
+        .await?
         .writer
         .write_story(&brief(ctx, Some(revision)).await?)
         .await?;
@@ -274,7 +277,12 @@ async fn check(ctx: &StepContext<'_>) -> Result<(), StepError> {
         // A researched Idea's Trend Evidence; none for a manual Idea.
         evidence: ctx.production.evidence.clone(),
     };
-    let billed = ctx.providers().writer.check_story(&brief).await?;
+    let billed = ctx
+        .paid(Provider::Anthropic)
+        .await?
+        .writer
+        .check_story(&brief)
+        .await?;
     let found = &billed.value;
     let mut tx = ctx.begin().await?;
     sqlx::query(

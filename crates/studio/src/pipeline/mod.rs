@@ -186,6 +186,10 @@ pub(crate) enum StepError {
     Compositor(#[from] compositor::CompositorError),
     #[error("{0}")]
     Studio(#[from] Error),
+    /// The month's spending reached the Monthly Spending Limit before a
+    /// paid call: the step stops without failing and waits in the queue.
+    #[error("Monthly Spending Limit tercapai")]
+    SpendingLimit,
 }
 
 impl StepError {
@@ -194,7 +198,9 @@ impl StepError {
         match self {
             StepError::Provider(error) => error.retryable,
             StepError::Studio(Error::Database(_)) => true,
-            StepError::Studio(Error::Internal(_)) | StepError::Compositor(_) => false,
+            StepError::Studio(Error::Internal(_))
+            | StepError::Compositor(_)
+            | StepError::SpendingLimit => false,
         }
     }
 }
@@ -249,8 +255,49 @@ pub(crate) struct StepContext<'a> {
     pub last_attempt: bool,
 }
 
+/// The providers for one paid call, from [`StepContext::paid`]. Keep it
+/// for the length of the call: it holds the provider's concurrency slot.
+pub(crate) struct Paid<'a> {
+    providers: &'a Providers,
+    _slot: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl std::ops::Deref for Paid<'_> {
+    type Target = Providers;
+
+    fn deref(&self) -> &Providers {
+        self.providers
+    }
+}
+
 impl StepContext<'_> {
-    /// The providers this Production uses.
+    /// The providers for one paid call to `provider`. For a real
+    /// Production it first waits for a free slot under the provider's
+    /// concurrency limit, then checks the Monthly Spending Limit: once the
+    /// month's spending has reached it, the step stops here with
+    /// [`StepError::SpendingLimit`] and waits in the queue, so the limit
+    /// holds between the calls of a step as well as between jobs (US 68).
+    /// Dry Runs spend nothing and are never held.
+    pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
+        if self.production.dry_run {
+            return Ok(Paid {
+                providers: self.providers(),
+                _slot: None,
+            });
+        }
+        let slot = self.studio.provider_slots.take(provider).await;
+        let mut conn = self.studio.pool.acquire().await?;
+        if ledger::limit_reached(&mut conn, self.now()).await? {
+            return Err(StepError::SpendingLimit);
+        }
+        Ok(Paid {
+            providers: self.providers(),
+            _slot: slot,
+        })
+    }
+
+    /// The providers this Production uses. Paid calls go through
+    /// [`Self::paid`]; this is for quotes and other free questions.
     pub fn providers(&self) -> &Providers {
         if self.production.dry_run {
             &self.studio.dry_run_providers
@@ -484,8 +531,31 @@ impl Studio {
                 self.finish_step(job, production, dry_run, step, outcome)
                     .await
             }
+            Err(StepError::SpendingLimit) => self.hold_step(job, production, step).await,
             Err(error) => self.step_failed(job, production, step, error).await,
         }
+    }
+
+    /// Stops `step` where the Monthly Spending Limit was reached: the step
+    /// is pending again and its job goes back to the queue without using an
+    /// attempt, held there like any spending job until the month rolls over
+    /// or the limit is raised. What the step already made is recorded, so
+    /// it picks up from there.
+    async fn hold_step(
+        &self,
+        job: &Job,
+        production: ProductionId,
+        step: Step,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        set_step_state(&mut tx, production, step, StepState::Pending, None, now).await?;
+        let note = format!("{} dijeda: Monthly Spending Limit tercapai", step.label());
+        log_event(&mut tx, production, step, &note, now).await?;
+        if Queue::release(&mut tx, job, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     async fn finish_step(
@@ -668,6 +738,12 @@ impl Studio {
         };
         let error = match result {
             Ok(()) => return self.complete_job(job).await,
+            Err(StepError::SpendingLimit) => {
+                // Held in the queue until spending may go on.
+                let mut conn = self.pool.acquire().await?;
+                Queue::release(&mut conn, job, self.clock.now()).await?;
+                return Ok(());
+            }
             Err(error) => error,
         };
         let now = self.clock.now();

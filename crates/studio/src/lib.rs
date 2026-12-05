@@ -23,6 +23,7 @@ mod niches;
 mod operator_access;
 mod pipeline;
 mod productions;
+mod provider_slots;
 mod quality_check;
 mod recurring_characters;
 mod reopen;
@@ -85,6 +86,7 @@ pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
     StartProductionError, StartResearch, StepProgress, StepState,
 };
+pub use provider_slots::ProviderConcurrency;
 pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::voices::Voice;
@@ -174,6 +176,8 @@ pub struct Studio {
     retry_policy: RetryPolicy,
     /// Sends notifications to the Operator's Telegram chat.
     telegram: Arc<dyn providers::telegram::TelegramApi>,
+    /// How many paid calls to each provider may run at once.
+    provider_slots: provider_slots::ProviderSlots,
 }
 
 impl Studio {
@@ -198,7 +202,20 @@ impl Studio {
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             retry_policy: RetryPolicy::default(),
             telegram: Arc::new(providers::telegram::UnavailableTelegram),
+            provider_slots: provider_slots::ProviderSlots::new(ProviderConcurrency::default()),
         }
+    }
+
+    /// Sets how many paid calls to each provider may run at once (shared by
+    /// every clone made afterwards).
+    pub fn with_provider_concurrency(mut self, limits: ProviderConcurrency) -> Self {
+        self.provider_slots = provider_slots::ProviderSlots::new(limits);
+        self
+    }
+
+    /// How many paid calls to each provider may run at once.
+    pub fn provider_concurrency(&self) -> ProviderConcurrency {
+        self.provider_slots.limits()
     }
 
     /// Sets how steps that fail in a way worth retrying (a provider

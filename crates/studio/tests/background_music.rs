@@ -281,7 +281,11 @@ async fn when_generation_stays_unavailable_through_its_retries_the_library_takes
 
     let production = studio.production(id).await.unwrap().expect("exists");
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
-    assert_eq!(music.requests().len(), 2, "tried, retried, then the library");
+    assert_eq!(
+        music.requests().len(),
+        2,
+        "tried, retried, then the library"
+    );
     let spending = studio.production_spending(id).await.unwrap();
     assert!(music_charges(&spending).is_empty(), "{spending:?}");
     assert!(music_step_detail(&studio, id).await.contains("hening.wav"));

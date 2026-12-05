@@ -47,6 +47,8 @@ retrying (timeout, rate limit, outage) is tried again up to `RETRY_MAX_ATTEMPTS`
 retry after `RETRY_BACKOFF_SECONDS` (default 10), doubling up to 10 minutes; then the Production fails and can be retried
 from that step. A worker that dies mid-step resumes it once its 10-minute job lease runs out. Working Files are deleted
 `WORKING_FILES_RETENTION_DAYS` days (default 14) after the Final Video is made; Final Videos and Publish Kits are kept.
+Paid calls per provider run at most `PROVIDER_CONCURRENCY_ANTHROPIC` / `_FAL` (default 4), `_ELEVENLABS` / `_YOUTUBE`
+(default 2) at once per process (1–32 each).
 
 Tests create and drop their own throwaway databases on the `TEST_DATABASE_URL` server.
 

@@ -15,6 +15,7 @@ use sqlx::Row;
 use super::gates::{self, Gate};
 use super::references::{self, Reference};
 use super::{StepContext, StepError, StepOutcome};
+use crate::Provider;
 use crate::{AssetKind, Format, Niche};
 
 /// Asset key of every voiced Line on one track, for *Putar semua*.
@@ -51,7 +52,12 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
                 .find(|(scene, _)| *scene == id)
                 .map_or(&[][..], |(_, references)| references.as_slice()),
         );
-        let billed = ctx.providers().images.generate(&request).await?;
+        let billed = ctx
+            .paid(Provider::Fal)
+            .await?
+            .images
+            .generate(&request)
+            .await?;
         let key = format!("scene-{id}/still.{}", billed.value.extension);
         let mut tx = ctx.begin().await?;
         ctx.store_asset(&mut tx, &key, AssetKind::Working, &billed.value.bytes)
@@ -227,7 +233,12 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, scene: i64) -> Result<(), 
         feedback.as_deref(),
         &references,
     );
-    let billed = ctx.providers().images.generate(&request).await?;
+    let billed = ctx
+        .paid(Provider::Fal)
+        .await?
+        .images
+        .generate(&request)
+        .await?;
     let key = format!("scene-{scene}/still-{version}.{}", billed.value.extension);
 
     let mut tx = ctx.begin().await?;

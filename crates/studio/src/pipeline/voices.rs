@@ -12,6 +12,7 @@ use providers::{Capability, ProviderError};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome, clock_time};
+use crate::Provider;
 use crate::{AssetKind, cast};
 
 /// Silence after each Line before the next one starts.
@@ -90,7 +91,12 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
             voice,
             language: language.to_owned(),
         };
-        let billed = ctx.providers().speech.speak(&request).await?;
+        let billed = ctx
+            .paid(Provider::ElevenLabs)
+            .await?
+            .speech
+            .speak(&request)
+            .await?;
         let voiced = &billed.value;
         let key = format!("line-{id}/voice.{}", voiced.audio.extension);
         let words = serde_json::Value::Array(
@@ -315,7 +321,12 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
         word_target: u32::try_from(word_target.max(i64::try_from(line_count).unwrap_or(1)))
             .unwrap_or(u32::MAX),
     };
-    let billed = ctx.providers().writer.fit_story(&brief).await?;
+    let billed = ctx
+        .paid(Provider::Anthropic)
+        .await?
+        .writer
+        .fit_story(&brief)
+        .await?;
     let revised = &billed.value;
     let empty = revised.scenes.is_empty()
         || revised
