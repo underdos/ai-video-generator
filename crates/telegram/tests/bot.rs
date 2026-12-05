@@ -1,5 +1,5 @@
-//! The Telegram bot as a thin caller of Studio (US 88): `/start` links the
-//! Operator's chat, and the buttons under Idea and Story Gate notifications
+//! The Telegram bot as a thin caller of Studio (US 88): `/start <code>`
+//! links the Operator's chat, and the buttons under Idea and Story Gate notifications
 //! answer the gate, a revision taking its feedback from the next message.
 //! Only the linked chat is answered. Studio runs on a throwaway Postgres
 //! with stand-in providers; Telegram is a stand-in.
@@ -44,7 +44,8 @@ impl Harness {
     /// The Operator's chat, linked.
     async fn linked() -> Self {
         let mut harness = Self::new().await;
-        harness.text(&operator(), "/start").await;
+        let code = harness.studio.telegram_link_code().await.unwrap().code;
+        harness.text(&operator(), &format!("/start {code}")).await;
         harness
     }
 
@@ -149,11 +150,16 @@ fn stranger() -> Chat {
 }
 
 #[tokio::test]
-async fn start_links_the_operators_chat_and_the_bot_ignores_every_other_chat() {
+async fn start_with_the_link_code_links_the_operators_chat_and_the_bot_ignores_every_other_chat() {
     let mut harness = Harness::new().await;
+    let code = harness.studio.telegram_link_code().await.unwrap().code;
 
-    harness.text(&operator(), "/start").await;
+    // A stranger who finds the bot first cannot link without the code.
     harness.text(&stranger(), "/start").await;
+    harness.text(&stranger(), "/start tebak123").await;
+    assert_eq!(harness.studio.telegram_chat().await.unwrap(), None);
+    harness.text(&operator(), &format!("/start {code}")).await;
+    harness.text(&stranger(), &format!("/start {code}")).await;
     harness.text(&stranger(), "halo bot").await;
 
     assert_eq!(

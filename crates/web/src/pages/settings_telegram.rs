@@ -13,12 +13,12 @@ use crate::telegram::{
     TestMessageOutcome, UnlinkTelegramChat, load_telegram,
 };
 
-/// How often the tab checks for `/start` while it waits for it.
+/// How often the tab checks for `/start <code>` while it waits for it.
 const POLL: Duration = Duration::from_secs(3);
 
 /// `/pengaturan/telegram` · S2-06 Pengaturan · Telegram (`F9ZTFP`): the
-/// bot token, linking the Operator's chat with `/start`, and which events
-/// send a message.
+/// bot token, linking the Operator's chat with `/start <code>` (a one-time
+/// code shown here), and which events send a message.
 #[component]
 pub fn SettingsTelegram() -> impl IntoView {
     let data = Resource::new(|| (), |()| load_telegram());
@@ -77,11 +77,13 @@ fn Columns(view: TelegramView, toast: RwSignal<Option<String>>) -> impl IntoView
         token,
         bot,
         chat,
+        link_code,
         notifications,
     } = view;
     let saved = RwSignal::new(token);
     let bot = RwSignal::new(bot);
     let chat = RwSignal::new(chat);
+    let code = RwSignal::new(link_code);
 
     // Waiting for /start (or a new bot's name): check again shortly.
     let status = Resource::new(|| (), |()| load_telegram());
@@ -89,6 +91,7 @@ fn Columns(view: TelegramView, toast: RwSignal<Option<String>>) -> impl IntoView
         if let Some(Ok(view)) = status.get() {
             bot.set(view.bot);
             chat.set(view.chat);
+            code.set(view.link_code);
         }
     });
     Effect::new(move |_| {
@@ -130,8 +133,15 @@ fn Columns(view: TelegramView, toast: RwSignal<Option<String>>) -> impl IntoView
                 </Step>
                 <Step number=3 done=Signal::derive(move || chat.with(Option::is_some))>
                     <StepTitle text="Kirim /start ke bot dari akun Anda" />
-                    <StepText text="Bot hanya akan merespons chat yang terhubung di sini." />
-                    <LinkState saved=Signal::derive(move || saved.with(Option::is_some)) chat toast />
+                    <StepText text="Kirim beserta kode di bawah (berlaku 15 menit). Bot hanya akan merespons chat yang terhubung di sini." />
+                    <LinkState
+                        saved=Signal::derive(move || saved.with(Option::is_some))
+                        chat
+                        code
+                        bot
+                        status
+                        toast
+                    />
                 </Step>
             </section>
             <Events notifications linked=Signal::derive(move || chat.with(Option::is_some)) toast />
@@ -179,22 +189,41 @@ fn StepText(text: &'static str) -> impl IntoView {
     }
 }
 
-/// Step 3's state: waiting for `/start`, or the linked chat.
+/// Step 3's state: waiting for `/start <code>` (the code, and a t.me
+/// link that sends it), or the linked chat.
 #[component]
 fn LinkState(
     saved: Signal<bool>,
     chat: RwSignal<Option<String>>,
+    code: RwSignal<Option<String>>,
+    bot: RwSignal<Option<String>>,
+    status: Resource<Result<TelegramView, ServerFnError>>,
     toast: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let unlink = ServerAction::<UnlinkTelegramChat>::new();
     Effect::new(move |_| {
         if let Some(Ok(())) = unlink.value().get() {
             chat.set(None);
+            // A fresh code for the next link.
+            status.refetch();
             toast.set(Some(
-                "Chat diputus. Kirim /start lagi dari akun Anda.".to_owned(),
+                "Chat diputus. Kirim /start dengan kode baru dari akun Anda.".to_owned(),
             ));
         }
     });
+    let command = move || {
+        code.get()
+            .map(|code| format!("/start {code}"))
+            .unwrap_or_else(|| "/start".to_owned())
+    };
+    let deep_link = move || {
+        let bot = bot.get()?;
+        let code = code.get()?;
+        Some(format!(
+            "https://t.me/{}?start={code}",
+            bot.trim_start_matches('@')
+        ))
+    };
     move || {
         match chat.get() {
         Some(name) => {
@@ -223,15 +252,38 @@ fn LinkState(
             .into_any()
         }
         None if saved.get() => view! {
-            <span
-                data-pencil-id="A0eSlO"
-                class="flex w-fit items-center gap-[10px] rounded-[var(--radius-sm)] border border-[color:color-mix(in_srgb,var(--info)_27%,transparent)] bg-[var(--info-soft)] px-[14px] py-[10px] text-[13px] text-[color:var(--info)]"
-            >
-                <span class="animate-spin">
-                    <Icon name=IconName::LoaderCircle size=14 />
+            <div class="flex flex-col gap-[10px]">
+                <code
+                    data-testid="telegram-link-command"
+                    class="w-fit rounded-[var(--radius-sm)] border border-[color:var(--border)] bg-[var(--surface-2)] px-[14px] py-[10px] font-mono text-[14px] text-[color:var(--text-primary)] select-all"
+                >
+                    {command}
+                </code>
+                {move || {
+                    deep_link()
+                        .map(|href| {
+                            view! {
+                                <a
+                                    href=href
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="w-fit text-[13px] text-[color:var(--accent-hover)] underline"
+                                >
+                                    "Buka bot di Telegram dengan kode ini"
+                                </a>
+                            }
+                        })
+                }}
+                <span
+                    data-pencil-id="A0eSlO"
+                    class="flex w-fit items-center gap-[10px] rounded-[var(--radius-sm)] border border-[color:color-mix(in_srgb,var(--info)_27%,transparent)] bg-[var(--info-soft)] px-[14px] py-[10px] text-[13px] text-[color:var(--info)]"
+                >
+                    <span class="animate-spin">
+                        <Icon name=IconName::LoaderCircle size=14 />
+                    </span>
+                    "Menunggu /start dari Telegram…"
                 </span>
-                "Menunggu /start dari Telegram…"
-            </span>
+            </div>
         }
         .into_any(),
         None => view! {
@@ -284,7 +336,7 @@ fn Events(
                 "Pesan tes terkirim. Cek Telegram Anda.".to_owned()
             }
             Some(Ok(TestMessageOutcome::NotLinked)) => {
-                "Belum ada chat yang terhubung. Kirim /start dulu.".to_owned()
+                "Belum ada chat yang terhubung. Kirim /start dengan kodenya dulu.".to_owned()
             }
             Some(Ok(TestMessageOutcome::Refused(reason))) => {
                 format!("Telegram menolak pesan tes ({reason}).")

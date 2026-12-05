@@ -130,8 +130,9 @@ pub use storyboard_gate::{
     DowngradeNotice, SceneId, Storyboard, StoryboardGateError, StoryboardScene, VisualKind,
 };
 pub use telegram::{
-    AUTOPILOT_SUMMARY_HOUR, ChatLink, FeedbackRequest, LinkedChat, NOTIFICATION_ATTEMPTS,
-    NotificationToggles, TelegramAction, TelegramSettings, TelegramTestError,
+    AUTOPILOT_SUMMARY_HOUR, ChatLink, FeedbackRequest, LINK_CODE_LIFETIME, LinkedChat,
+    NOTIFICATION_ATTEMPTS, NotificationToggles, TelegramAction, TelegramLinkCode, TelegramSettings,
+    TelegramTestError,
 };
 pub use time::Weekday;
 pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};

@@ -5,8 +5,8 @@
 //! [`Bot::handle`], and it asks Studio to deliver due notifications every
 //! few seconds.
 //!
-//! The bot answers only the linked chat (the first private chat to send
-//! `/start`). A button under a notification runs its Studio command; asking
+//! The bot answers only the linked chat (the private chat that sent
+//! `/start <code>` with the code shown on the settings page). A button under a notification runs its Studio command; asking
 //! for a Story revision or researching Ideas again first asks for feedback,
 //! which the next chat message gives.
 
@@ -139,9 +139,13 @@ impl Bot {
     }
 
     async fn text(&self, chat: &Chat, text: &str) -> Result<(), studio::Error> {
-        let command = text.split_whitespace().next().unwrap_or_default();
+        let mut words = text.split_whitespace();
+        let command = words.next().unwrap_or_default();
         if command == "/start" || command.starts_with("/start@") {
-            match self.studio.link_telegram_chat(chat).await? {
+            // `/start <code>`: the code the settings page shows (a t.me
+            // deep link sends it the same way).
+            let code = words.next().unwrap_or_default();
+            match self.studio.link_telegram_chat(chat, code).await? {
                 ChatLink::Linked => {
                     let reply = message(
                         "✅ Terhubung dengan AI Video Studio",

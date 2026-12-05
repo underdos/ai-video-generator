@@ -16,9 +16,9 @@ use providers::stand_in::{
 use providers::telegram::{Button, Chat, Message, StandInTelegram};
 use providers::{Cost, ProviderError, Providers};
 use studio::{
-    ChatLink, Clock, GateMode, NotificationToggles, ProductionId, ProductionStatus,
-    SCHEDULE_OFFSET, StartProduction, StartResearch, Studio, TelegramAction, TelegramTestError,
-    Usd,
+    ChatLink, Clock, GateMode, LINK_CODE_LIFETIME, NotificationToggles, ProductionId,
+    ProductionStatus, SCHEDULE_OFFSET, StartProduction, StartResearch, Studio, TelegramAction,
+    TelegramTestError, Usd,
 };
 use time::Time;
 
@@ -40,10 +40,11 @@ async fn linked(mut harness: Harness) -> (Harness, StandInTelegram) {
         .studio
         .clone()
         .with_telegram(Arc::new(telegram.clone()));
+    let code = harness.studio.telegram_link_code().await.unwrap().code;
     assert_eq!(
         harness
             .studio
-            .link_telegram_chat(&operator())
+            .link_telegram_chat(&operator(), &code)
             .await
             .unwrap(),
         ChatLink::Linked
@@ -491,10 +492,11 @@ async fn autopilot_approvals_come_as_one_summary_after_the_evening_hour() {
 }
 
 #[tokio::test]
-async fn only_the_first_private_chat_to_send_start_is_linked() {
+async fn only_a_private_chat_sending_the_current_link_code_is_linked() {
     let harness = studio().await;
     let studio = harness
         .studio
+        .clone()
         .with_telegram(Arc::new(StandInTelegram::new()));
     let stranger = Chat {
         id: 99,
@@ -506,34 +508,75 @@ async fn only_the_first_private_chat_to_send_start_is_linked() {
         private: false,
         name: "Grup Kreator".into(),
     };
-
+    let link = studio.telegram_link_code().await.unwrap();
+    assert!(link.code.len() >= 8, "{link:?}");
+    assert_eq!(link.expires_at, harness.clock.now() + LINK_CODE_LIFETIME);
     assert_eq!(
-        studio.link_telegram_chat(&group).await.unwrap(),
-        ChatLink::Refused
+        studio.telegram_link_code().await.unwrap(),
+        link,
+        "the same code until it expires"
     );
+
+    // Without the code shown on the settings page, nobody gets in.
+    for (chat, code) in [
+        (&stranger, ""),
+        (&stranger, "salah123"),
+        (&group, link.code.as_str()),
+    ] {
+        assert_eq!(
+            studio.link_telegram_chat(chat, code).await.unwrap(),
+            ChatLink::Refused
+        );
+    }
+    assert_eq!(studio.telegram_chat().await.unwrap(), None);
     assert_eq!(
-        studio.link_telegram_chat(&operator()).await.unwrap(),
+        studio
+            .link_telegram_chat(&operator(), &link.code)
+            .await
+            .unwrap(),
         ChatLink::Linked
     );
     assert_eq!(
-        studio.link_telegram_chat(&operator()).await.unwrap(),
+        studio.link_telegram_chat(&operator(), "").await.unwrap(),
         ChatLink::AlreadyLinked
     );
     assert_eq!(
-        studio.link_telegram_chat(&stranger).await.unwrap(),
-        ChatLink::Refused
+        studio
+            .link_telegram_chat(&stranger, &link.code)
+            .await
+            .unwrap(),
+        ChatLink::Refused,
+        "a code links once"
     );
-
     let chat = studio.telegram_settings().await.unwrap().chat.unwrap();
     assert_eq!(
         (chat.id, chat.name.as_str()),
         (operator().id, "Rina Operator")
     );
 
+    // After unlinking, a new code is needed, and it expires.
     studio.unlink_telegram_chat().await.unwrap();
     assert_eq!(studio.telegram_chat().await.unwrap(), None);
+    let next = studio.telegram_link_code().await.unwrap();
+    assert_ne!(next.code, link.code);
+    harness
+        .clock
+        .advance(LINK_CODE_LIFETIME + time::Duration::SECOND);
     assert_eq!(
-        studio.link_telegram_chat(&stranger).await.unwrap(),
+        studio
+            .link_telegram_chat(&stranger, &next.code)
+            .await
+            .unwrap(),
+        ChatLink::Refused,
+        "an expired code"
+    );
+    let fresh = studio.telegram_link_code().await.unwrap();
+    assert_ne!(fresh.code, next.code);
+    assert_eq!(
+        studio
+            .link_telegram_chat(&stranger, &fresh.code)
+            .await
+            .unwrap(),
         ChatLink::Linked
     );
 }
@@ -580,7 +623,8 @@ async fn a_test_message_goes_to_the_linked_chat() {
         studio.send_telegram_test().await,
         Err(TelegramTestError::NotLinked)
     ));
-    studio.link_telegram_chat(&operator()).await.unwrap();
+    let code = studio.telegram_link_code().await.unwrap().code;
+    studio.link_telegram_chat(&operator(), &code).await.unwrap();
     studio.send_telegram_test().await.unwrap();
 
     assert_eq!(telegram.sent()[0].chat, operator().id);

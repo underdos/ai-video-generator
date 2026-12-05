@@ -1,8 +1,10 @@
 //! Telegram notifications and gate actions (S2-06, S2-07; US 87–90).
 //!
 //! The Operator saves a bot token (a provider key, checked with `getMe`),
-//! then sends `/start` to the bot: that chat is linked, and the bot answers
-//! no other. While a chat is linked, the pipeline writes a notification row
+//! then sends `/start <code>` to the bot, with the one-time code the
+//! settings page shows ([`Studio::telegram_link_code`]): that chat is
+//! linked, and the bot answers no other. Without the code nobody else can
+//! link first and answer gates (US 2). While a chat is linked, the pipeline writes a notification row
 //! for each event whose toggle is on (a Production waiting at a Review Gate,
 //! a Final Video ready, a Production failed, an Autopilot approval), and
 //! [`Studio::deliver_notifications`] sends them, building each message from
@@ -42,6 +44,41 @@ const RETRY_AFTER: time::Duration = time::Duration::seconds(30);
 
 /// Autopilot approvals listed by name in the daily summary.
 const SUMMARY_LISTED: usize = 10;
+
+/// How long a link code works after it is first shown.
+pub const LINK_CODE_LIFETIME: time::Duration = time::Duration::minutes(15);
+
+/// Characters of a link code: lowercase letters and digits, without the
+/// look-alikes `0 o 1 l i`.
+const LINK_CODE_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+
+/// Characters in a link code.
+const LINK_CODE_LENGTH: usize = 10;
+
+/// The one-time code that links the Operator's chat: sent as
+/// `/start <code>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TelegramLinkCode {
+    pub code: String,
+    pub expires_at: OffsetDateTime,
+}
+
+fn new_link_code() -> String {
+    use argon2::password_hash::rand_core::{OsRng, RngCore};
+    let mut code = String::with_capacity(LINK_CODE_LENGTH);
+    // Rejection sampling keeps every character equally likely.
+    let limit = u8::MAX - u8::MAX % LINK_CODE_ALPHABET.len() as u8;
+    while code.len() < LINK_CODE_LENGTH {
+        let mut byte = [0u8; 1];
+        OsRng.fill_bytes(&mut byte);
+        if byte[0] < limit {
+            code.push(char::from(
+                LINK_CODE_ALPHABET[usize::from(byte[0]) % LINK_CODE_ALPHABET.len()],
+            ));
+        }
+    }
+    code
+}
 
 /// Which events the Operator wants a message for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,14 +128,15 @@ pub struct TelegramSettings {
     pub web_url: Option<String>,
 }
 
-/// What `/start` from a chat did.
+/// What `/start <code>` from a chat did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatLink {
     /// The chat is now the linked one.
     Linked,
     /// It already was.
     AlreadyLinked,
-    /// Another chat is linked, or it is not a private chat: ignore it.
+    /// Another chat is linked, the code is missing, wrong, or expired, or
+    /// it is not a private chat: ignore it.
     Refused,
 }
 
@@ -362,9 +400,33 @@ impl Studio {
         Ok(())
     }
 
-    /// `/start` from `chat`: links it when no chat is linked yet. Only
+    /// The code that links a chat (`/start <code>`), shown on the settings
+    /// page while no chat is linked: the current one, or a new one once it
+    /// expired or was used.
+    pub async fn telegram_link_code(&self) -> Result<TelegramLinkCode, Error> {
+        let now = self.clock.now();
+        let row = sqlx::query(
+            "UPDATE telegram_settings SET \
+             link_code = CASE WHEN link_code_expires_at > $1 THEN link_code ELSE $2 END, \
+             link_code_expires_at = CASE WHEN link_code_expires_at > $1 \
+                 THEN link_code_expires_at ELSE $3 END \
+             RETURNING link_code, link_code_expires_at",
+        )
+        .bind(now)
+        .bind(new_link_code())
+        .bind(now + LINK_CODE_LIFETIME)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(TelegramLinkCode {
+            code: row.try_get("link_code")?,
+            expires_at: row.try_get("link_code_expires_at")?,
+        })
+    }
+
+    /// `/start <code>` from `chat`: links it when no chat is linked yet and
+    /// `code` is the current link code (which is then used up). Only
     /// one-to-one chats can be linked.
-    pub async fn link_telegram_chat(&self, chat: &Chat) -> Result<ChatLink, Error> {
+    pub async fn link_telegram_chat(&self, chat: &Chat, code: &str) -> Result<ChatLink, Error> {
         if !chat.private {
             return Ok(ChatLink::Refused);
         }
@@ -372,13 +434,19 @@ impl Studio {
             Some(id) if id == chat.id => Ok(ChatLink::AlreadyLinked),
             Some(_) => Ok(ChatLink::Refused),
             None => {
+                let code = code.trim();
+                if code.is_empty() {
+                    return Ok(ChatLink::Refused);
+                }
                 let updated = sqlx::query(
-                    "UPDATE telegram_settings SET chat_id = $1, chat_name = $2, linked_at = $3 \
-                     WHERE chat_id IS NULL",
+                    "UPDATE telegram_settings SET chat_id = $1, chat_name = $2, linked_at = $3, \
+                     link_code = NULL, link_code_expires_at = NULL \
+                     WHERE chat_id IS NULL AND link_code = $4 AND link_code_expires_at > $3",
                 )
                 .bind(chat.id)
                 .bind(&chat.name)
                 .bind(self.clock.now())
+                .bind(code)
                 .execute(&self.pool)
                 .await?;
                 if updated.rows_affected() == 0 {
@@ -390,7 +458,7 @@ impl Studio {
         }
     }
 
-    /// Unlinks the chat: no more messages until another `/start`.
+    /// Unlinks the chat: no more messages until another `/start <code>`.
     pub async fn unlink_telegram_chat(&self) -> Result<(), Error> {
         sqlx::query(
             "UPDATE telegram_settings SET chat_id = NULL, chat_name = NULL, linked_at = NULL, \

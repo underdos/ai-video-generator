@@ -1,6 +1,7 @@
 //! Smoke tests: Pengaturan · Telegram (S2-06 `F9ZTFP`) renders the bot
 //! setup steps and the notification toggles, saving the toggles reaches
-//! Studio, and the page notes the web UI's address for message links.
+//! Studio, the page notes the web UI's address for message links, and it
+//! shows the one-time code that links the Operator's chat.
 //! Notifications and gate actions are tested at the Studio seam and in the
 //! bot's own tests.
 
@@ -84,6 +85,26 @@ async fn saving_the_toggles_reaches_studio_and_the_web_address_is_noted() {
 }
 
 #[tokio::test]
+async fn while_no_chat_is_linked_the_tab_shows_the_one_time_link_code() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+
+    let loaded = request(&app, "POST", "/api/telegram", Some(&session), &[]).await;
+
+    assert_eq!(loaded.status, 200, "{}", loaded.body);
+    let view: serde_json::Value = serde_json::from_str(&loaded.body).unwrap();
+    let code = studio(&test_db.url)
+        .await
+        .telegram_link_code()
+        .await
+        .unwrap()
+        .code;
+    assert_eq!(view["link_code"], json!(code), "{view}");
+    app.shutdown().await;
+}
+
+#[tokio::test]
 async fn with_a_chat_linked_the_schedule_reminder_mentions_telegram() {
     let test_db = TestDb::create().await;
     let app = start_serve(&test_db.url).await;
@@ -100,12 +121,16 @@ async fn with_a_chat_linked_the_schedule_reminder_mentions_telegram() {
     let mut gates = studio.niche(niche).await.unwrap().unwrap().review_gates;
     gates.idea = studio::GateMode::Autopilot;
     studio.edit_review_gates(niche, gates).await.unwrap();
+    let code = studio.telegram_link_code().await.unwrap().code;
     studio
-        .link_telegram_chat(&Chat {
-            id: 51_234_567,
-            private: true,
-            name: "Rina".into(),
-        })
+        .link_telegram_chat(
+            &Chat {
+                id: 51_234_567,
+                private: true,
+                name: "Rina".into(),
+            },
+            &code,
+        )
         .await
         .unwrap();
 

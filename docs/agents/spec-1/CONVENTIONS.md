@@ -629,7 +629,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `answer_button`, `remove_buttons`), real `HttpTelegram` (token from the KeyStore, plain text + bold title entity), `StandInTelegram`
   (`push(UpdateEvent)`, `sent()`, `answers()`, `removed_buttons()`, `fail_next_sends`), `UnavailableTelegram` (Studio's default).
 - Studio (`studio/src/telegram.rs`): `with_telegram(Arc<dyn TelegramApi>)`, `telegram()`, `telegram_settings()`,
-  `set_telegram_notifications(NotificationToggles)`, `set_telegram_web_url`, `link_telegram_chat(&Chat) -> ChatLink`,
+  `set_telegram_notifications(NotificationToggles)`, `set_telegram_web_url`, `telegram_link_code() -> TelegramLinkCode{code, expires_at}` (one-time, `LINK_CODE_LIFETIME` 15 min; migration 0030), `link_telegram_chat(&Chat, code) -> ChatLink` (`/start <code>`; final review S7),
   `unlink_telegram_chat`, `telegram_chat()`, `send_telegram_test`, `ask/take_telegram_feedback`, `deliver_notifications()`.
   Saving the Telegram key (`save_api_key`) asks `getMe` and unlinks the chat if the bot changed.
   **Events**: call `telegram::notify(&mut tx, production, NotificationEvent::X, now)` in the transaction that makes the event

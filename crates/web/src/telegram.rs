@@ -29,8 +29,11 @@ pub struct TelegramView {
     pub token: Option<SavedKey>,
     /// `@username` of the bot, once known.
     pub bot: Option<String>,
-    /// The linked chat's name; `None` while waiting for `/start`.
+    /// The linked chat's name; `None` while waiting for `/start <code>`.
     pub chat: Option<String>,
+    /// The one-time code to send as `/start <code>`, while no chat is
+    /// linked.
+    pub link_code: Option<String>,
     pub notifications: NotificationForm,
 }
 
@@ -66,7 +69,12 @@ pub async fn load_telegram() -> Result<TelegramView, ServerFnError> {
         }),
     };
     let toggles = settings.notifications;
+    let link_code = match settings.chat {
+        Some(_) => None,
+        None => Some(studio.telegram_link_code().await.map_err(internal)?.code),
+    };
     Ok(TelegramView {
+        link_code,
         token,
         bot: settings
             .bot_username
@@ -111,7 +119,7 @@ pub async fn send_telegram_test() -> Result<TestMessageOutcome, ServerFnError> {
     }
 }
 
-/// Unlinks the chat, so another can send `/start`:
+/// Unlinks the chat, so another can send `/start <code>`:
 /// `POST /api/telegram/unlink`.
 #[server(endpoint = "telegram/unlink")]
 pub async fn unlink_telegram_chat() -> Result<(), ServerFnError> {
