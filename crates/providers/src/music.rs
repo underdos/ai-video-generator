@@ -20,6 +20,10 @@ pub trait MusicSource: Send + Sync + 'static {
         &'a self,
         request: &'a MusicRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>>;
+
+    /// What [`MusicSource::music`] would charge for `request`, before
+    /// generating it (for the Video Budget estimate).
+    fn quote(&self, request: &MusicRequest) -> Cost;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +146,10 @@ impl MusicSource for ElevenLabsMusic {
         request: &'a MusicRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
         Box::pin(self.compose(request))
+    }
+
+    fn quote(&self, request: &MusicRequest) -> Cost {
+        Self::price(self.price_per_minute, request.duration_ms)
     }
 }
 

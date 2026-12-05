@@ -43,6 +43,7 @@ use crate::{
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
 pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};
+pub(crate) use music::quote as music_quote;
 pub use places::MAX_RUNNING as MAX_RUNNING_PRODUCTIONS;
 pub(crate) use places::{admit, queue as queue_production};
 pub use publish_kit::AI_LABEL_REMINDER;

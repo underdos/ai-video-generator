@@ -1002,6 +1002,10 @@ impl MusicSource for StandInMusic {
         });
         Box::pin(std::future::ready(result))
     }
+
+    fn quote(&self, _request: &MusicRequest) -> Cost {
+        self.script.cost()
+    }
 }
 
 /// Stands in for ElevenLabs sound effects: a 2.5 kHz tone as long as
@@ -1154,6 +1158,10 @@ impl MusicSource for Unavailable {
         _request: &'a MusicRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
         unavailable("music")
+    }
+
+    fn quote(&self, _request: &MusicRequest) -> Cost {
+        Cost::ZERO
     }
 }
 

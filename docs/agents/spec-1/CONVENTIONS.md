@@ -516,7 +516,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   per clip. Test `Providers { .. }` literals need `video:`.
 - Studio: `NicheStyle.video_model`, `VIDEO_MODELS`, `NicheStyleProblem::UnknownVideoModel`. `Storyboard` gained
   `motion_clips_available`, `downgrade: Option<DowngradeNotice{first_estimate, scenes}>`, `spent_by: Vec<(Capability, Cost)>`;
-  `StoryboardScene.{downgraded, motion_clip_cost}`; `estimated_cost` = planned Motion Clips. `switch_visual_kind(id, scene,
+  `StoryboardScene.{downgraded, motion_clip_cost}`; `estimated_cost` = planned Motion Clips + `music_cost` (Background Music still to generate, `MusicSource::quote`; 0 for library-only; committed in the Downgrade estimate too, final review S6). `switch_visual_kind(id, scene,
   VisualKind)` → `StoryboardGateError::NoVideoModel` too.
 - Pipeline (`pipeline/visuals.rs`): `plan` runs once at the end of the Storyboard step (before the gate): all Scenes Motion
   Clips, then `ledger::downgrade(budget, committed, planned_least_important_first)`. Importance: Hook > payoff (first Scene

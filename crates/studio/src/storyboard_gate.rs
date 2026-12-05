@@ -77,9 +77,12 @@ pub struct Storyboard {
     pub voice_track: Option<String>,
     /// The voiced length of all Scenes together.
     pub voiced: Duration,
-    /// What making the Scenes' visuals will cost once approved: every
-    /// planned Motion Clip (Animated Stills cost nothing more).
+    /// What is still to pay once approved: every planned Motion Clip
+    /// (Animated Stills cost nothing more) and the Background Music.
     pub estimated_cost: Cost,
+    /// The Background Music's part of `estimated_cost` (nothing when the
+    /// Niche uses only its library).
+    pub music_cost: Cost,
     /// The Niche has a video model, so Scenes can be Motion Clips.
     pub motion_clips_available: bool,
     /// Scenes the Video Budget Downgraded, if any.
@@ -177,12 +180,14 @@ impl Studio {
         .fetch_one(&mut *conn)
         .await?;
         let characters = pipeline::cast_references(&mut conn, id, &record.niche).await?;
-        drop(conn);
         let providers = if record.dry_run {
             &self.dry_run_providers
         } else {
             &self.providers
         };
+        let music_cost =
+            pipeline::music_quote(&mut conn, providers, id, record.niche.music.source).await?;
+        drop(conn);
         let model = record.niche.style.video_model.as_deref();
         let mut scenes = Vec::with_capacity(rows.len());
         for (scene, row) in planned.iter().zip(&rows) {
@@ -262,7 +267,9 @@ impl Studio {
                 .iter()
                 .filter(|scene| scene.visual_kind == VisualKind::MotionClip)
                 .map(|scene| scene.motion_clip_cost)
-                .sum(),
+                .sum::<Cost>()
+                + music_cost,
+            music_cost,
             motion_clips_available: model.is_some(),
             downgrade: match (first_estimate, downgraded.is_empty()) {
                 (Some(first), false) => Some(DowngradeNotice {

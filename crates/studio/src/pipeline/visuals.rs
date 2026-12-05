@@ -4,7 +4,8 @@
 //! The visuals are planned once, at the end of the Storyboard step
 //! ([`plan`]): every Scene is planned as a Motion Clip on the Niche's video
 //! model (none without one), the estimate (what the Production spent plus
-//! what the Motion Clips will cost) is checked against the Video Budget,
+//! what the Motion Clips and the Background Music will cost) is checked
+//! against the Video Budget,
 //! and over it the least important Scenes are Downgraded to Animated
 //! Stills. The Storyboard Gate shows the plan and lets the Operator switch
 //! a Scene's visual kind.
@@ -210,7 +211,15 @@ async fn enforce_budget(
 ) -> Result<Enforced, StepError> {
     let video = ctx.providers().video.as_ref();
     let spent = ledger::production_total(tx, ctx.production.id.get()).await?;
-    let mut committed = spent;
+    // The Background Music still to generate cannot be Downgraded.
+    let music = super::music_quote(
+        tx,
+        ctx.providers(),
+        ctx.production.id,
+        ctx.production.niche.music.source,
+    )
+    .await?;
+    let mut committed = spent + music;
     let mut candidates = Vec::new();
     for (index, scene) in scenes.iter().enumerate() {
         if scene.kind != VisualKind::MotionClip {

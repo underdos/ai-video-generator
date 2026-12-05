@@ -33,6 +33,13 @@ struct Setup {
 }
 
 async fn setup(clip: Cost) -> Setup {
+    setup_with_music(clip, Cost::ZERO).await
+}
+
+/// Like [`setup`], with generated Background Music costing `music`.
+async fn setup_with_music(clip: Cost, music_cost: Cost) -> Setup {
+    let music = StandInMusic::new();
+    music.script().charge(music_cost);
     let images = StandInImages::new();
     images.script().charge(Cost::from_cents(4));
     let video = StandInVideo::new();
@@ -43,7 +50,7 @@ async fn setup(clip: Cost) -> Setup {
         images: Arc::new(images),
         video: Arc::new(video.clone()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
-        music: Arc::new(StandInMusic::new()),
+        music: Arc::new(music),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
         trends: Vec::new(),
     })
@@ -156,6 +163,50 @@ async fn over_the_video_budget_the_least_important_scenes_are_downgraded_with_a_
             .any(|event| event.message.contains("di-Downgrade")),
         "{activity:?}"
     );
+}
+
+#[tokio::test]
+async fn the_estimate_includes_the_background_music_still_to_generate() {
+    let setup = setup_with_music(Cost::from_cents(10), Cost::from_cents(100)).await;
+
+    // $0.16 of stills + $1.00 of music + 4 × $0.10 of Motion Clips is over
+    // $1.50; without the music it would fit.
+    let id = setup.at_gate(Some(Usd::from_cents(150))).await;
+
+    let storyboard = setup.studio().storyboard(id).await.unwrap().unwrap();
+    assert_eq!(setup.kinds(id).await, [Motion, Motion, Motion, Still]);
+    let notice = storyboard.downgrade.expect("a Downgrade notice");
+    assert_eq!(notice.first_estimate, Cost::from_cents(156));
+    assert_eq!(storyboard.music_cost, Cost::from_cents(100));
+    assert_eq!(storyboard.estimated_cost, Cost::from_cents(130));
+}
+
+#[tokio::test]
+async fn library_only_music_adds_nothing_to_the_estimate() {
+    let setup = setup_with_music(Cost::from_cents(10), Cost::from_cents(100)).await;
+    let studio = setup.studio();
+    let library = common::TempDir::new();
+    std::fs::write(library.path().join("hening.wav"), b"RIFF").unwrap();
+    let mut style = studio.niche(setup.niche).await.unwrap().unwrap().style;
+    style.music_folder = Some(library.path().to_owned());
+    studio.edit_niche_style(setup.niche, style).await.unwrap();
+    studio
+        .edit_music_settings(
+            setup.niche,
+            studio::MusicSettings {
+                source: studio::MusicMode::Library,
+                ..studio::MusicSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let id = setup.at_gate(Some(Usd::from_cents(150))).await;
+
+    let storyboard = studio.storyboard(id).await.unwrap().unwrap();
+    assert_eq!(storyboard.downgrade, None);
+    assert_eq!(storyboard.music_cost, Cost::ZERO);
+    assert_eq!(storyboard.estimated_cost, Cost::from_cents(40));
 }
 
 #[tokio::test]

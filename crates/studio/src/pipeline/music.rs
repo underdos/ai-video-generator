@@ -22,6 +22,40 @@ use crate::music_library::pick_track;
 use crate::niche_music::{MusicMode, MusicOrigin, origin_slug};
 use crate::{AssetKind, Error};
 
+/// What the Background Music still costs a Production: nothing once it has
+/// music or when its Niche uses only its library, else the music source's
+/// quote for the Story's mood and voiced length (US 65).
+pub(crate) async fn quote(
+    conn: &mut sqlx::PgConnection,
+    providers: &providers::Providers,
+    production: crate::ProductionId,
+    mode: MusicMode,
+) -> Result<providers::Cost, sqlx::Error> {
+    if mode == MusicMode::Library {
+        return Ok(providers::Cost::ZERO);
+    }
+    let story = sqlx::query(
+        "SELECT mood, music_asset IS NOT NULL AS made, \
+         (SELECT COALESCE(sum(duration_ms), 0)::BIGINT FROM scenes WHERE production_id = $1) \
+             AS duration_ms \
+         FROM stories WHERE production_id = $1",
+    )
+    .bind(production.get())
+    .fetch_optional(conn)
+    .await?;
+    let Some(story) = story else {
+        return Ok(providers::Cost::ZERO);
+    };
+    if story.try_get::<bool, _>("made")? {
+        return Ok(providers::Cost::ZERO);
+    }
+    let request = MusicRequest {
+        mood: story.try_get("mood")?,
+        duration_ms: u32::try_from(story.try_get::<i64, _>("duration_ms")?).unwrap_or(u32::MAX),
+    };
+    Ok(providers.music.quote(&request))
+}
+
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     let mut detail = background_music(ctx).await?;
     if ctx.production.niche.sound_effects {

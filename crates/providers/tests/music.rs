@@ -117,6 +117,15 @@ async fn the_length_asked_for_stays_within_what_elevenlabs_composes_and_is_what_
     assert_eq!(long.cost, Cost::from_cents(150));
     let short = music(&server).music(&bed("epik", 1_200)).await.unwrap();
     assert_eq!(short.cost, Cost::from_micros(7_500));
+    // The quote before generating is what is then paid.
+    assert_eq!(
+        music(&server).quote(&bed("epik", 900_000)),
+        Cost::from_cents(150)
+    );
+    assert_eq!(
+        music(&server).quote(&bed("epik", 1_200)),
+        Cost::from_micros(7_500)
+    );
 }
 
 #[tokio::test]

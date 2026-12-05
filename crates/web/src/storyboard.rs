@@ -377,16 +377,19 @@ mod convert {
             (
                 BudgetPart::MotionClips,
                 format!("Motion Clip {motion}×"),
-                storyboard.estimated_cost + spent_on(&[Capability::Video]),
+                Cost::from_micros(
+                    storyboard.estimated_cost.micros() - storyboard.music_cost.micros(),
+                ) + spent_on(&[Capability::Video]),
             ),
             (
                 BudgetPart::StillsAndMusic,
                 format!("Still {stills}× + musik"),
-                spent_on(&[
-                    Capability::Image,
-                    Capability::Music,
-                    Capability::SoundEffects,
-                ]),
+                storyboard.music_cost
+                    + spent_on(&[
+                        Capability::Image,
+                        Capability::Music,
+                        Capability::SoundEffects,
+                    ]),
             ),
         ];
         BudgetBreakdownView {
