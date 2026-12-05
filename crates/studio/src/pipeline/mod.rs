@@ -218,6 +218,9 @@ pub(crate) struct StepContext<'a> {
     pub studio: &'a Studio,
     pub production: ProductionRecord,
     pub step: Step,
+    /// Whether this is the job's last attempt: a failure now, even one
+    /// worth retrying, is final.
+    pub last_attempt: bool,
 }
 
 impl StepContext<'_> {
@@ -448,6 +451,7 @@ impl Studio {
             studio: self,
             production: record,
             step,
+            last_attempt: self.retry_policy.retry_at(job, now).is_none(),
         };
         match run_step(step, &ctx).await {
             Ok(outcome) => {
@@ -628,6 +632,7 @@ impl Studio {
             studio: self,
             production: record,
             step: Step::Storyboard,
+            last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
         };
         let error = match storyboard::regenerate(&ctx, scene).await {
             Ok(()) => return self.complete_job(job).await,

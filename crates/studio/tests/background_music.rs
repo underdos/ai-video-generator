@@ -14,7 +14,7 @@ use providers::stand_in::StandInMusic;
 use providers::{Capability, Cost, ProviderError, Providers};
 use studio::{
     Ducking, Format, MusicMode, MusicOrigin, MusicSettings, NicheId, NicheProblem, NicheStyle,
-    ProductionStatus, SaveNicheError, StartProduction, Step, StepState, Studio,
+    ProductionStatus, RetryPolicy, SaveNicheError, StartProduction, Step, StepState, Studio,
     generated_music_cost,
 };
 
@@ -257,6 +257,34 @@ async fn a_refused_generation_falls_back_to_the_library_for_nothing() {
     let spending = studio.production_spending(id).await.unwrap();
     assert!(music_charges(&spending).is_empty(), "{spending:?}");
     assert!(music_step_detail(studio, id).await.contains("hening.wav"));
+}
+
+#[tokio::test]
+async fn when_generation_stays_unavailable_through_its_retries_the_library_takes_over() {
+    let music = StandInMusic::new();
+    music
+        .script()
+        .fail_next(10, ProviderError::retryable("ElevenLabs is overloaded"));
+    let harness = studio_with(providers(&music)).await;
+    let studio = harness.studio.clone().with_retry_policy(RetryPolicy {
+        max_attempts: 2,
+        ..RetryPolicy::default()
+    });
+    let niche = short_niche(&studio).await;
+    let library = library();
+    use_library(&studio, niche, library.path()).await;
+
+    let id = studio.start_production(manual(niche)).await.unwrap();
+    common::work_through_gates(&studio, id).await;
+    harness.clock.advance(time::Duration::minutes(10));
+    common::work_through_gates(&studio, id).await;
+
+    let production = studio.production(id).await.unwrap().expect("exists");
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    assert_eq!(music.requests().len(), 2, "tried, retried, then the library");
+    let spending = studio.production_spending(id).await.unwrap();
+    assert!(music_charges(&spending).is_empty(), "{spending:?}");
+    assert!(music_step_detail(&studio, id).await.contains("hening.wav"));
 }
 
 #[tokio::test]

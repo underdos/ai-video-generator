@@ -433,6 +433,7 @@ impl Studio {
             studio: self,
             production: record,
             step: Step::Storyboard,
+            last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
         };
         let error = match regenerate(&ctx, character).await {
             Ok(()) => return self.complete_job(job).await,

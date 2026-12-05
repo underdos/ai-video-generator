@@ -4,7 +4,8 @@
 //! Where the music comes from follows the Niche's [`MusicMode`]: generated
 //! for the mood (US 76) and charged to the ledger, picked by mood from the
 //! Niche's local music library for nothing (US 77), or generated with the
-//! library as the fallback when generation is unavailable or refuses.
+//! library as the fallback when generation is unavailable: it refuses, or
+//! keeps failing until the step's last attempt.
 //!
 //! Each Sound Effect is generated once (US 79) and charged to the ledger,
 //! unless the Niche turned Sound Effects off. One the provider refuses is
@@ -142,7 +143,11 @@ async fn background_music(ctx: &StepContext<'_>) -> Result<String, StepError> {
             ctx.log(format!("Background Music dibuat · {mood}")).await?;
             detail = format!("Mood: {mood} · dibuat AI");
         }
-        Err(error) if !error.retryable && mode == MusicMode::GeneratedOrLibrary => {
+        // Generation is unavailable: it refused, or kept failing until the
+        // step's retries ran out.
+        Err(error)
+            if mode == MusicMode::GeneratedOrLibrary && (!error.retryable || ctx.last_attempt) =>
+        {
             detail = from_library(ctx, &mood, Some(error)).await?;
         }
         Err(error) => return Err(error.into()),

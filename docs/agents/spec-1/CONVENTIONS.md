@@ -496,7 +496,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `edit_review_gates(id, settings)` → `SaveNicheError` (`NicheProblem::IdeaBacklogDaysOutOfRange`). `.mode(Gate)`.
 - `pipeline/gates.rs::review` decides: Manual → `Wait`; Autopilot → Idea picks the top-scored proposed Idea of the
   latest run (`idea::choose_top_idea`, others stay `proposed` for the Backlog), Story passes only with no rule
-  violation and every factual claim `supported` (`story::passes_content_rules`), Storyboard passes. Every
+  violation and every factual claim `supported` (`story::passes_content_rules`), Storyboard passes (also after a Downgrade). Every
   auto-approval / hold is logged (`"<Gate> lolos otomatis (Autopilot) · …"`, `"Autopilot menahan <Gate>: …"`); a held
   gate waits like a Manual one. Budget pauses (#Slice 4) must return `Wait` regardless of Autopilot.
 - Web: `web::review_gates` (`load_review_gates`, `save_review_gates` Json `{id, form}`), route `/niche/:id/review-gate`
@@ -523,8 +523,8 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   of the last required beat) > first Scene of other required beats > repeat Scenes of a beat > optional beats; Operator
   choices last. The Visuals step runs the estimate again (Scenes with clips are committed), then makes clips: Scene split
   into `longest_clip` pieces, piece k>0 starts from `Compositor::last_frame` of piece k-1; each piece stored + charged in
-  one tx (`clip_assets` append guarded by cardinality). Storyboard Gate on Autopilot holds (`"Autopilot menahan Storyboard Gate: N Scene di-Downgrade …"`) when any Scene is
-  Downgraded (`visuals::downgraded`, checked in `gates::review`). Over budget even fully Downgraded → budget decision pause (see #27). #28 Quality Check: Downgrade = set `visual_kind =
+  one tx (`clip_assets` append guarded by cardinality). Storyboard Gate on Autopilot passes after a Downgrade and logs it
+  (`"Storyboard Gate lolos otomatis (Autopilot) · N Scene di-Downgrade …"`, `visuals::downgraded` in `gates::review`; final review S1). Over budget even fully Downgraded → budget decision pause (see #27). #28 Quality Check: Downgrade = set `visual_kind =
   'animated_still', downgraded = true`.
 - Compositor: `Visual::MotionClip { clips }` (scaled+cropped to the frame at the Timeline fps, concatenated, last frame held
   if short, trimmed to the Scene; clip audio never mapped). `Compositor::last_frame(video, png)`.
@@ -679,7 +679,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   ducking: Ducking}`; `edit_music_settings(id, settings)` → `SaveNicheError` (`NicheProblem::{DuckingOutOfRange, MusicLibraryMissing}`);
   `latest_music(niche) -> Option<LatestMusic{production, key, mood, origin}>`; `generated_music_cost(Format)`.
   Music step: Library → library only (never calls the provider); Generated → a fatal error fails the Production at Music;
-  GeneratedOrLibrary → fatal error falls back to the library (as before).
+  GeneratedOrLibrary → a fatal error, or a retryable one on the job's last attempt (`StepContext.last_attempt`), falls back to the library (final review S2).
 - Compositor: `Timeline.ducking: compositor::Ducking` (= `studio::Ducking`, `decibels_down(n)`): the sidechain compressor keys on
   the voices boosted 36 dB and its `mix` keeps `10^(-n/20)` of the music, so the music sits ~n dB lower under speech.
   **#30 Sound Effects**: SFX should not join the ducking key (only voices duck the music).
