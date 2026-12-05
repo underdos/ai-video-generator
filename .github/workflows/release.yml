@@ -142,6 +142,8 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+          # Storage records exist only for organization-owned repositories.
+          create-storage-record: false
       - name: Attest SBOM
         if: ${{ !github.event.repository.private || vars.SIGNED_ATTESTATIONS == 'true' }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
