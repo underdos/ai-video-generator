@@ -265,7 +265,7 @@ mod convert {
                     label: format!(
                         "Scene {} · {}",
                         line.scene,
-                        line.speaker.as_deref().unwrap_or("Narator")
+                        line.character.as_deref().unwrap_or("Narator")
                     ),
                     text: line.text.clone(),
                     duration: format!("{:.1}s", line.duration.as_secs_f64()),

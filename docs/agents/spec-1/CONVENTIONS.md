@@ -613,9 +613,9 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   Claude story schema: each Line has required `speaker` (`""` = Narrator; "Narrator"/"Narator" also parse as Narrator);
   `story_json` sends speakers in revisions/fits/checks. `StandInWriter::set_speakers(vec![None, Some(..)])` attributes
   Lines round-robin (default Narrator only), `.story_briefs()`.
-- Studio: `StoryReview.cast`. Web: `StoryGateView.{cast: Vec<CastView>, voices}`, `LineView.kind: SpeakerKind`; Cast
+- Studio: `StoryReview.cast`. Web: `StoryGateView.{cast: Vec<CastView>, voices}`, `LineView.{character, kind: CharacterKind}`; Cast
   panel `O3b0p` only when a Character speaks (screen id `TrwIz`). `Chip` gained `accent`; `LineRow` gained
-  `speaker_icon`/`accent`. Icon `User`.
+  `character`/`character_icon`/`accent`. Icon `User`.
 
 ## Telegram notifications and gate actions (from #21)
 

@@ -96,7 +96,7 @@ async fn sound_effects(ctx: &StepContext<'_>) -> Result<i64, StepError> {
             .await;
         match made {
             Ok(billed) => {
-                let key = format!("scene-{scene}/sfx-{id}.{}", billed.value.extension);
+                let key = format!("scene-{scene}/sound-effect-{id}.{}", billed.value.extension);
                 let mut tx = ctx.begin().await?;
                 ctx.store_asset(&mut tx, &key, AssetKind::Working, &billed.value.bytes)
                     .await?;

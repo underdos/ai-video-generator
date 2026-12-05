@@ -508,7 +508,7 @@ fn cast_prompt(brief: &StoryBrief) -> String {
 }
 
 /// The Character a Line's `speaker` names; `None` for the Narrator.
-fn speaker(value: Option<&str>) -> Option<String> {
+fn character_named(value: Option<&str>) -> Option<String> {
     let name = value.map(str::trim).unwrap_or_default();
     let narrator = name.is_empty()
         || name.eq_ignore_ascii_case("narrator")
@@ -574,7 +574,7 @@ fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
                     .iter()
                     .map(|line| {
                         Ok(LineDraft {
-                            character: speaker(line.get("speaker").and_then(Value::as_str)),
+                            character: character_named(line.get("speaker").and_then(Value::as_str)),
                             text: text(line, "text").ok_or_else(malformed)?,
                         })
                     })

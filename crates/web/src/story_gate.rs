@@ -85,14 +85,14 @@ pub struct SceneView {
 pub struct LineView {
     pub id: i64,
     /// `Narator` or the Character's name.
-    pub speaker: String,
-    pub kind: SpeakerKind,
+    pub character: String,
+    pub kind: CharacterKind,
     pub text: String,
 }
 
 /// Who speaks a Line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SpeakerKind {
+pub enum CharacterKind {
     Narrator,
     /// One of the Niche's Recurring Characters.
     Recurring,
@@ -103,7 +103,7 @@ pub enum SpeakerKind {
 /// A member of the Cast panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CastView {
-    pub kind: SpeakerKind,
+    pub kind: CharacterKind,
     /// `Narator` or the Character's name.
     pub name: String,
     /// The voice's name; `None` when the provider's default voice speaks.
@@ -238,22 +238,22 @@ mod convert {
     use studio::{CastMember, CastRole, StoryGateState, StoryReview};
 
     use super::{
-        CastView, CheckTone, CheckView, GateStateView, LineView, SceneView, SpeakerKind,
+        CastView, CharacterKind, CheckTone, CheckView, GateStateView, LineView, SceneView,
         StoryGateView,
     };
 
-    fn kind(member: &CastMember) -> SpeakerKind {
+    fn kind(member: &CastMember) -> CharacterKind {
         match member.role {
-            CastRole::Narrator => SpeakerKind::Narrator,
-            CastRole::Recurring(_) => SpeakerKind::Recurring,
-            CastRole::New => SpeakerKind::New,
+            CastRole::Narrator => CharacterKind::Narrator,
+            CastRole::Recurring(_) => CharacterKind::Recurring,
+            CastRole::New => CharacterKind::New,
         }
     }
 
     /// Who speaks a Line of `character` (`None` for the Narrator).
-    fn speaker_kind(cast: &[CastMember], character: Option<&str>) -> SpeakerKind {
+    fn character_kind(cast: &[CastMember], character: Option<&str>) -> CharacterKind {
         let Some(name) = character else {
-            return SpeakerKind::Narrator;
+            return CharacterKind::Narrator;
         };
         cast.iter()
             .find(|member| {
@@ -262,7 +262,7 @@ mod convert {
                     .as_deref()
                     .is_some_and(|other| other.trim().eq_ignore_ascii_case(name.trim()))
             })
-            .map_or(SpeakerKind::New, kind)
+            .map_or(CharacterKind::New, kind)
     }
 
     pub fn view(review: StoryReview) -> StoryGateView {
@@ -409,8 +409,8 @@ mod convert {
                         .into_iter()
                         .map(|line| LineView {
                             id: line.id.get(),
-                            kind: speaker_kind(&review.cast, line.character.as_deref()),
-                            speaker: line.character.unwrap_or_else(|| "Narator".to_owned()),
+                            kind: character_kind(&review.cast, line.character.as_deref()),
+                            character: line.character.unwrap_or_else(|| "Narator".to_owned()),
                             text: line.text,
                         })
                         .collect(),

@@ -95,7 +95,7 @@ pub struct ReopenLine {
     /// The number of its Scene.
     pub scene: u32,
     /// `None` = the Narrator.
-    pub speaker: Option<String>,
+    pub character: Option<String>,
     pub text: String,
     /// How long it is voiced.
     pub duration: Duration,
@@ -620,7 +620,7 @@ impl Studio {
             lines.push(ReopenLine {
                 id: line,
                 scene: u32::try_from(row.try_get::<i32, _>("position")? + 1).unwrap_or(0),
-                speaker: row.try_get("character")?,
+                character: row.try_get("character")?,
                 text: row.try_get("text")?,
                 duration: Duration::from_millis(
                     u64::try_from(duration_ms.unwrap_or(0)).unwrap_or(0),

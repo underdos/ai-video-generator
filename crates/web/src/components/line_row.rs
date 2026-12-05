@@ -7,12 +7,12 @@ use super::icon::IconName;
 /// runs. While `editable`, the text can be edited in place; `on_change`
 /// runs when an edit is committed (the field loses focus).
 ///
-/// The speaker chip shows `speaker_icon` (default: the Narrator's mic) and
+/// The speaker chip shows `character_icon` (default: the Narrator's mic) and
 /// is tinted with the accent colour for a Recurring Character (`accent`).
 #[component]
 pub fn LineRow(
-    #[prop(into)] speaker: String,
-    #[prop(optional)] speaker_icon: Option<IconName>,
+    #[prop(into)] character: String,
+    #[prop(optional)] character_icon: Option<IconName>,
     #[prop(optional)] accent: bool,
     text: RwSignal<String>,
     #[prop(into)] duration: Signal<String>,
@@ -24,7 +24,7 @@ pub fn LineRow(
 ) -> impl IntoView {
     view! {
         <div data-pencil-id="CCkM8" class="flex w-full items-start gap-[var(--space-3)] py-[var(--space-2)]">
-            <Chip label=speaker icon=speaker_icon.unwrap_or(IconName::Mic) accent />
+            <Chip label=character icon=character_icon.unwrap_or(IconName::Mic) accent />
             // The text is also the element's content, so it renders without hydration.
             <textarea
                 aria-label=move || label.get()

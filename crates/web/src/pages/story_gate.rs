@@ -12,7 +12,7 @@ use crate::components::{
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::story_gate::{
-    AnswerStoryGate, CastView, CheckTone, CheckView, GateStateView, SceneEditForm, SpeakerKind,
+    AnswerStoryGate, CastView, CharacterKind, CheckTone, CheckView, GateStateView, SceneEditForm,
     StoryAnswer, StoryAnswerOutcome, StoryGateView, clock, load_story_gate, seconds, word_count,
 };
 
@@ -93,8 +93,8 @@ struct EditableScene {
 #[derive(Clone)]
 struct EditableLine {
     id: i64,
-    speaker: String,
-    kind: SpeakerKind,
+    character: String,
+    kind: CharacterKind,
     text: RwSignal<String>,
 }
 
@@ -128,7 +128,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                     .iter()
                     .map(|line| EditableLine {
                         id: line.id,
-                        speaker: line.speaker.clone(),
+                        character: line.character.clone(),
                         kind: line.kind,
                         text: RwSignal::new(line.text.clone()),
                     })
@@ -281,9 +281,9 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                     Signal::derive(move || format!("Line {} Scene {}", index + 1, number.get()));
                 view! {
                     <LineRow
-                        speaker=line.speaker.clone()
-                        speaker_icon=speaker_icon(line.kind)
-                        accent=line.kind == SpeakerKind::Recurring
+                        character=line.character.clone()
+                        character_icon=character_icon(line.kind)
+                        accent=line.kind == CharacterKind::Recurring
                         text
                         duration
                         label
@@ -353,7 +353,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
     let has_characters = story
         .cast
         .iter()
-        .any(|member| member.kind != SpeakerKind::Narrator);
+        .any(|member| member.kind != CharacterKind::Narrator);
     // A Narrator-only Story names its voice; a dialogue counts its voices.
     let voices_label = if has_characters {
         format!("{} suara", story.voices)
@@ -631,11 +631,11 @@ fn Decision(
 }
 
 /// The chip icon of a Line's speaker.
-fn speaker_icon(kind: SpeakerKind) -> IconName {
+fn character_icon(kind: CharacterKind) -> IconName {
     match kind {
-        SpeakerKind::Narrator => IconName::Mic,
-        SpeakerKind::Recurring => IconName::Sparkles,
-        SpeakerKind::New => IconName::User,
+        CharacterKind::Narrator => IconName::Mic,
+        CharacterKind::Recurring => IconName::Sparkles,
+        CharacterKind::New => IconName::User,
     }
 }
 
@@ -646,17 +646,17 @@ fn Cast(cast: Vec<CastView>, voices: u32) -> impl IntoView {
         .into_iter()
         .map(|member| {
             let (role, avatar, icon_class) = match member.kind {
-                SpeakerKind::Recurring => (
+                CharacterKind::Recurring => (
                     "Recurring Character",
                     "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] border border-[color:var(--accent-border)]",
                     "text-[color:var(--accent-hover)]",
                 ),
-                SpeakerKind::New => (
+                CharacterKind::New => (
                     "Character baru · Story ini",
                     "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-3)] border border-[color:var(--border)]",
                     "text-[color:var(--text-secondary)]",
                 ),
-                SpeakerKind::Narrator => (
+                CharacterKind::Narrator => (
                     "Voice-over",
                     "flex size-[32px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-3)] border border-[color:var(--border)]",
                     "text-[color:var(--text-secondary)]",
@@ -666,7 +666,7 @@ fn Cast(cast: Vec<CastView>, voices: u32) -> impl IntoView {
             view! {
                 <li class="flex w-full items-center gap-[10px] py-[6px]">
                     <span class=avatar>
-                        <Icon name=speaker_icon(member.kind) size=14 class=icon_class />
+                        <Icon name=character_icon(member.kind) size=14 class=icon_class />
                     </span>
                     <span class="flex min-w-0 flex-1 flex-col gap-[1px]">
                         <span class="text-[length:var(--text-sm)] font-medium text-[color:var(--text-primary)]">
