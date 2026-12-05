@@ -2,6 +2,9 @@
 //! (S1-05, S1-06) and the Niche Editor (S1-07), and the plain data they
 //! exchange. Studio decides; this module only translates for the browser.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -208,17 +211,6 @@ pub async fn save_niche(
         )),
         Err(SaveNicheError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Niche request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Niche types and the browser's forms.

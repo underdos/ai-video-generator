@@ -2,6 +2,9 @@
 //! server functions that load them and choose a thumbnail, and the plain
 //! data they exchange. Studio decides; this module only translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -114,17 +117,6 @@ pub async fn choose_thumbnail(id: i64, key: String) -> Result<bool, ServerFnErro
         ) => Ok(false),
         Err(ThumbnailError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Final Video request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Final Video and the browser's.

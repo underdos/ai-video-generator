@@ -2,6 +2,9 @@
 //! server functions that load the Story and answer the gate, and the plain
 //! data they exchange. Studio decides; this module only translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -219,17 +222,6 @@ pub fn clock(ms: u32) -> String {
 /// `4.2s`
 pub fn seconds(ms: u32) -> String {
     format!("{:.1}s", f64::from(ms) / 1000.0)
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Story Gate request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Story Gate types and the browser's.

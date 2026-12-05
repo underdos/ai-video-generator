@@ -3,6 +3,9 @@
 //! form, and the plain data they exchange. Studio decides; this module only
 //! translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -146,17 +149,6 @@ pub async fn save_spending_limit(limit: String) -> Result<SaveLimitOutcome, Serv
         Err(SetSpendingLimitError::NotPositive) => Ok(SaveLimitOutcome::Invalid),
         Err(SetSpendingLimitError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "spending request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's spending types and the browser's.

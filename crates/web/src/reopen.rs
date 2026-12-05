@@ -3,6 +3,9 @@
 //! reopen, and the plain data they exchange. Studio decides; this module
 //! only translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -177,17 +180,6 @@ pub async fn reopen_production(id: i64, form: ReopenForm) -> Result<ReopenOutcom
         Err(studio::ReopenError::Studio(error)) => Err(internal(error)),
         Err(refusal) => Ok(ReopenOutcome::Refused(convert::refusal(&refusal))),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "reopen request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's reopen and the browser's.

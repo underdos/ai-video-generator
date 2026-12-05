@@ -3,6 +3,9 @@
 //! and the plain data they exchange. Studio decides; this module only
 //! translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -632,17 +635,6 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
             Some((label.to_owned(), state.to_owned()))
         })
         .collect()
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Production request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// The budget decision card's answer: `POST /api/production/budget` (Json

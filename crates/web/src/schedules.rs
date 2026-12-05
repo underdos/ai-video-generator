@@ -2,6 +2,9 @@
 //! Niche Editor's *Jadwal* tab (S2-05) and the plain data they exchange.
 //! Studio decides; this module only translates for the browser.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -130,17 +133,6 @@ pub async fn save_schedule(
         .map(|schedule| convert::upcoming(&schedule.upcoming))
         .unwrap_or_default();
     Ok(SaveScheduleOutcome::Saved(upcoming))
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Schedule request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Schedule and the browser's form.

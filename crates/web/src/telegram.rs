@@ -3,6 +3,9 @@
 //! is saved through [`crate::api_keys`] like any provider key. Studio
 //! decides; this module only translates for the browser.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -149,15 +152,4 @@ fn request_origin() -> Option<String> {
     let host = header("x-forwarded-host").or_else(|| header("host"))?;
     let scheme = header("x-forwarded-proto").unwrap_or_else(|| "http".to_owned());
     matches!(scheme.as_str(), "http" | "https").then(|| format!("{scheme}://{host}"))
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Telegram settings request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }

@@ -20,6 +20,8 @@ pub mod recurring_characters;
 pub mod reopen;
 pub mod review_gates;
 pub mod schedules;
+#[cfg(feature = "ssr")]
+mod server;
 pub mod spending;
 pub mod story_gate;
 pub mod storyboard;

@@ -3,6 +3,9 @@
 //! screens. Studio tests, encrypts, and masks; this module only translates.
 //! The browser never receives a saved key, only its mask.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -208,17 +211,6 @@ pub async fn save_api_key(
         }
         Err(SaveApiKeyError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "API keys failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// The mask the server will show, computed in the browser for the key being

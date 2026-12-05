@@ -3,6 +3,9 @@
 //! the plain data they exchange. Studio decides; this module only
 //! translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -225,17 +228,6 @@ pub async fn switch_visual_kind(
 pub async fn approve_storyboard(production: i64) -> Result<GateAnswer, ServerFnError> {
     let result = studio()?.approve_storyboard(production.into()).await;
     convert::answer(result)
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Storyboard request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Storyboard types and the browser's.

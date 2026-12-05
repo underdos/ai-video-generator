@@ -3,6 +3,9 @@
 //! answer the gate, and the plain data they exchange. Studio decides; this
 //! module only translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -154,17 +157,6 @@ pub async fn answer_idea_gate(
         Err(IdeaGateError::TitleMissing) => Ok(IdeaAnswerOutcome::TitleMissing),
         Err(IdeaGateError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Idea Gate request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Idea Gate types and the browser's.

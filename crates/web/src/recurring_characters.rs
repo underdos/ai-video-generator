@@ -4,6 +4,9 @@
 //! Character References are served and uploaded at
 //! [`CHARACTER_REFERENCE_ROUTE`] (an Axum route in the app).
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
@@ -239,17 +242,6 @@ pub async fn delete_character(id: i64) -> Result<CharacterActionOutcome, ServerF
 #[server(endpoint = "niche/characters/regenerate")]
 pub async fn regenerate_reference(id: i64) -> Result<CharacterActionOutcome, ServerFnError> {
     convert::action(studio()?.regenerate_character_reference(id.into()).await)
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "Recurring Character request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's Recurring Character types and the browser's.

@@ -2,6 +2,9 @@
 //! *Cadangan Ide* page (S2-03) and the plain data they exchange. Studio
 //! decides; this module only translates.
 
+#[cfg(feature = "ssr")]
+use crate::server::{internal, studio};
+
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -92,17 +95,6 @@ pub async fn discard_backlog_idea(id: i64) -> Result<BacklogOutcome, ServerFnErr
         Err(BacklogError::Expired | BacklogError::NotInBacklog) => Ok(BacklogOutcome::Gone),
         Err(BacklogError::Studio(error)) => Err(internal(error)),
     }
-}
-
-#[cfg(feature = "ssr")]
-fn studio() -> Result<studio::Studio, ServerFnError> {
-    use_context::<studio::Studio>().ok_or_else(|| ServerFnError::new("Studio is not available"))
-}
-
-#[cfg(feature = "ssr")]
-fn internal(error: studio::Error) -> ServerFnError {
-    tracing::error!(%error, "idea backlog request failed");
-    ServerFnError::new("Terjadi kesalahan di server.")
 }
 
 /// Between Studio's backlog and the browser's.
