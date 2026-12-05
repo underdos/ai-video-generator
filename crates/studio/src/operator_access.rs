@@ -70,6 +70,34 @@ impl From<sqlx::Error> for SignInError {
     }
 }
 
+/// Why changing the password was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum ChangePasswordError {
+    #[error("wrong current password; {attempts_left} attempts left before lockout")]
+    WrongPassword { attempts_left: u32 },
+    #[error("password checks are locked for another {retry_after}")]
+    LockedOut { retry_after: Duration },
+    #[error("the new password needs at least {min} characters")]
+    TooShort { min: usize },
+    #[error("the new password and its confirmation differ")]
+    Mismatch,
+    #[error(transparent)]
+    Studio(#[from] Error),
+}
+
+impl From<sqlx::Error> for ChangePasswordError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Studio(error.into())
+    }
+}
+
+/// A password change that went through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PasswordChanged {
+    /// Sessions in other browsers that were ended.
+    pub other_sessions_signed_out: u64,
+}
+
 /// The secret that identifies a signed-in browser session. Only its hash is
 /// stored, so it can be shown to the browser once and never recovered.
 #[derive(Clone, PartialEq, Eq)]
@@ -147,51 +175,75 @@ impl Studio {
     /// [`MAX_FAILED_SIGN_INS`] wrong passwords in a row, every attempt
     /// (right or wrong) is refused for [`LOCKOUT`].
     pub async fn sign_in(&self, password: &str) -> Result<SessionToken, SignInError> {
-        // The row lock serialises concurrent attempts, so none slip past the count.
         let mut tx = self.pool.begin().await?;
-        let row: Option<(String, i32, Option<OffsetDateTime>)> = sqlx::query_as(
-            "SELECT password_hash, failed_sign_ins, locked_until FROM operator FOR UPDATE",
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((password_hash, failed_sign_ins, locked_until)) = row else {
-            return Err(SignInError::NotSetUp);
-        };
         let now = self.clock.now();
-        if let Some(locked_until) = locked_until.filter(|until| *until > now) {
-            return Err(SignInError::LockedOut {
-                retry_after: locked_until - now,
+        match check_password(&mut tx, password, now).await? {
+            PasswordCheck::NotSetUp => Err(SignInError::NotSetUp),
+            PasswordCheck::Right => {
+                let session = start_session(&mut tx, now).await?;
+                tx.commit().await?;
+                Ok(session)
+            }
+            PasswordCheck::Wrong { attempts_left } => {
+                tx.commit().await?;
+                Err(SignInError::WrongPassword { attempts_left })
+            }
+            PasswordCheck::LockedOut { retry_after } => {
+                tx.commit().await?;
+                Err(SignInError::LockedOut { retry_after })
+            }
+        }
+    }
+
+    /// Settings → Password: replaces the password and signs out every
+    /// session except `session`, the one making the change. A wrong
+    /// `current` password counts towards the same lockout as sign-in.
+    pub async fn change_password(
+        &self,
+        session: &str,
+        current: &str,
+        new: &str,
+        confirmation: &str,
+    ) -> Result<PasswordChanged, ChangePasswordError> {
+        if new.chars().count() < MIN_PASSWORD_LENGTH {
+            return Err(ChangePasswordError::TooShort {
+                min: MIN_PASSWORD_LENGTH,
             });
         }
-
-        if verify_password(password.to_owned(), password_hash).await? {
-            sqlx::query("UPDATE operator SET failed_sign_ins = 0, locked_until = NULL")
-                .execute(&mut *tx)
-                .await?;
-            let session = start_session(&mut tx, now).await?;
-            tx.commit().await?;
-            return Ok(session);
+        if new != confirmation {
+            return Err(ChangePasswordError::Mismatch);
         }
+        let new_hash = hash_password(new.to_owned()).await?;
 
-        let failed = u32::try_from(failed_sign_ins).unwrap_or(0) + 1;
-        if failed >= MAX_FAILED_SIGN_INS {
-            sqlx::query("UPDATE operator SET failed_sign_ins = 0, locked_until = $1")
-                .bind(now + LOCKOUT)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            tracing::warn!("sign-in locked after {failed} wrong passwords");
-            return Err(SignInError::LockedOut {
-                retry_after: LOCKOUT,
-            });
+        let mut tx = self.pool.begin().await?;
+        let now = self.clock.now();
+        match check_password(&mut tx, current, now).await? {
+            PasswordCheck::Right => {}
+            PasswordCheck::NotSetUp => {
+                return Err(Error::Internal("no Operator password to change".to_owned()).into());
+            }
+            PasswordCheck::Wrong { attempts_left } => {
+                tx.commit().await?;
+                return Err(ChangePasswordError::WrongPassword { attempts_left });
+            }
+            PasswordCheck::LockedOut { retry_after } => {
+                tx.commit().await?;
+                return Err(ChangePasswordError::LockedOut { retry_after });
+            }
         }
-        sqlx::query("UPDATE operator SET failed_sign_ins = $1")
-            .bind(i32::try_from(failed).unwrap_or(i32::MAX))
+        sqlx::query("UPDATE operator SET password_hash = $1")
+            .bind(new_hash)
             .execute(&mut *tx)
             .await?;
+        let signed_out = sqlx::query("DELETE FROM operator_sessions WHERE token_hash <> $1")
+            .bind(token_hash(session))
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
         tx.commit().await?;
-        Err(SignInError::WrongPassword {
-            attempts_left: MAX_FAILED_SIGN_INS - failed,
+        tracing::info!("Operator password changed; {signed_out} other sessions signed out");
+        Ok(PasswordChanged {
+            other_sessions_signed_out: signed_out,
         })
     }
 
@@ -215,6 +267,64 @@ impl Studio {
         .fetch_one(&self.pool)
         .await?)
     }
+}
+
+/// The outcome of checking a password against the stored hash, with the
+/// wrong-password count and lockout already updated in `tx`.
+enum PasswordCheck {
+    NotSetUp,
+    Right,
+    Wrong { attempts_left: u32 },
+    LockedOut { retry_after: Duration },
+}
+
+/// Checks `password`, counting wrong ones towards the lockout. The row lock
+/// serialises concurrent attempts, so none slip past the count. The caller
+/// commits `tx` whatever the outcome, so the count sticks.
+async fn check_password(
+    tx: &mut Transaction<'_, Postgres>,
+    password: &str,
+    now: OffsetDateTime,
+) -> Result<PasswordCheck, Error> {
+    let row: Option<(String, i32, Option<OffsetDateTime>)> = sqlx::query_as(
+        "SELECT password_hash, failed_sign_ins, locked_until FROM operator FOR UPDATE",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((password_hash, failed_sign_ins, locked_until)) = row else {
+        return Ok(PasswordCheck::NotSetUp);
+    };
+    if let Some(locked_until) = locked_until.filter(|until| *until > now) {
+        return Ok(PasswordCheck::LockedOut {
+            retry_after: locked_until - now,
+        });
+    }
+
+    if verify_password(password.to_owned(), password_hash).await? {
+        sqlx::query("UPDATE operator SET failed_sign_ins = 0, locked_until = NULL")
+            .execute(&mut **tx)
+            .await?;
+        return Ok(PasswordCheck::Right);
+    }
+
+    let failed = u32::try_from(failed_sign_ins).unwrap_or(0) + 1;
+    if failed >= MAX_FAILED_SIGN_INS {
+        sqlx::query("UPDATE operator SET failed_sign_ins = 0, locked_until = $1")
+            .bind(now + LOCKOUT)
+            .execute(&mut **tx)
+            .await?;
+        tracing::warn!("password checks locked after {failed} wrong passwords");
+        return Ok(PasswordCheck::LockedOut {
+            retry_after: LOCKOUT,
+        });
+    }
+    sqlx::query("UPDATE operator SET failed_sign_ins = $1")
+        .bind(i32::try_from(failed).unwrap_or(i32::MAX))
+        .execute(&mut **tx)
+        .await?;
+    Ok(PasswordCheck::Wrong {
+        attempts_left: MAX_FAILED_SIGN_INS - failed,
+    })
 }
 
 async fn start_session(
