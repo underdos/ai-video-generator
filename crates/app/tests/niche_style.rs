@@ -121,6 +121,30 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     );
     assert!(html.contains("Kling 2.1 Standard"));
     assert!(html.contains("Tanpa Motion Clip"));
+    // S7-03: both pickers group models by provider, each with its estimate.
+    assert!(html.contains(r#"data-pencil-id="Wzui9""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="hXFIy""#), "{html}");
+    assert!(html.contains("FLUX.2 Dev · ≈$0.29/video"), "{html}");
+    assert!(
+        html.contains("Seedance 1.0 Pro Fast · ≈$0.11/klip 5 dtk"),
+        "{html}"
+    );
+    assert!(
+        html.contains("Perkiraan untuk 10 still (3 dengan Character)"),
+        "{html}"
+    );
+    // No fal.ai account is saved: its models are shown but disabled.
+    let fal_groups: Vec<&str> = html
+        .split("<optgroup")
+        .skip(1)
+        .filter_map(|tag| tag.split('>').next())
+        .filter(|tag| tag.contains("fal.ai · Tambahkan akun di Pengaturan → API Keys"))
+        .collect();
+    assert_eq!(fal_groups.len(), 2, "image and video: {html}");
+    assert!(
+        fal_groups.iter().all(|tag| tag.contains("disabled")),
+        "{fal_groups:?}"
+    );
     // Captions on, Karaoke style.
     assert!(html.contains(r#"data-pencil-id="wq3uo""#));
     assert!(html.contains(r#"role="switch""#));
@@ -178,6 +202,37 @@ async fn the_general_tab_links_to_the_style_tab() {
         "{style:?}"
     );
     app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_model_pickers_name_the_providers_active_account() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let keys = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    keys.add_provider_account(Provider::Fal, "Kantor", "fal-key-0123456789abcdef", None)
+        .await
+        .unwrap();
+    let id = horror(&keys).await;
+
+    let reply = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    let html = reply.body;
+    let fal_groups: Vec<&str> = html
+        .split("<optgroup")
+        .skip(1)
+        .filter_map(|tag| tag.split('>').next())
+        .filter(|tag| tag.contains("fal.ai · akun aktif: Kantor"))
+        .collect();
+    assert_eq!(fal_groups.len(), 2, "image and video: {html}");
+    assert!(
+        fal_groups.iter().all(|tag| !tag.contains("disabled")),
+        "{fal_groups:?}"
+    );
 }
 
 #[tokio::test]
@@ -243,12 +298,12 @@ async fn saving_the_style_tab_reaches_studio() {
     let library = Library::new();
     let mut style = json!({
         "visual_style": "documentary",
-        "image_model": "fal-ai/flux/dev",
+        "image_model": "fal:fal-ai/flux/dev",
         "narrator_voice": { "id": "Xb7hH8MSUJpSbSDYk0k2", "name": "Budi Narator" },
         "captions": false,
         "caption_style": "minimal",
         "music_folder": library.0.display().to_string(),
-        "video_model": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+        "video_model": "fal:fal-ai/minimax/hailuo-02/standard/image-to-video",
         "quality_check": false,
         "quality_check_attempts": 2,
     });
@@ -257,7 +312,7 @@ async fn saving_the_style_tab_reaches_studio() {
     assert_eq!(saved.status, 200, "{saved:?}");
     let stored = studio.niche(id).await.unwrap().unwrap().style;
     assert_eq!(stored.visual_style, VisualStyle::Documentary);
-    assert_eq!(stored.image_model, "fal-ai/flux/dev");
+    assert_eq!(stored.image_model, "fal:fal-ai/flux/dev");
     assert_eq!(
         stored.narrator_voice.map(|voice| voice.name).as_deref(),
         Some("Budi Narator")
@@ -267,7 +322,7 @@ async fn saving_the_style_tab_reaches_studio() {
     assert_eq!(stored.music_folder, Some(library.0.clone()));
     assert_eq!(
         stored.video_model.as_deref(),
-        Some("fal-ai/minimax/hailuo-02/standard/image-to-video")
+        Some("fal:fal-ai/minimax/hailuo-02/standard/image-to-video")
     );
     assert_eq!(
         stored.quality_check,

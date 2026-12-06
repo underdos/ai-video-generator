@@ -980,13 +980,29 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `summary` + `manage` ("Kelola akun") for ≤1 account, the group `Hae3K` otherwise. #56 can reuse `AccountGroup` for Claude.
 - `StandInVoiceCatalog::keys_used()` records the key of each listing (a recording stand-in for "which account was used").
 
+## Provider-qualified media models (from spec #54 ticket #57)
+
+- Niche image/video models are stored as `fal:<endpoint>` (`providers::media_model::{ModelId, MediaProvider}`,
+  re-exported by studio); a bare id parses as fal.ai. Migration 0038 qualified old rows and moved the defaults to
+  FLUX.2 Dev / Seedance 1.0 Pro Fast. `edit_niche_style` qualifies a bare id before validating.
+- The real set wraps adapters in `image::ImageRouter` / `video::VideoRouter` (`.with(MediaProvider::X, adapter)`);
+  the adapter gets the provider's own id (`ModelId::name()`). Stand-ins used directly (Dry Runs) see the qualified id.
+  #58 adds `MediaProvider::Google` + one `.with(..)` per router in `app/src/lib.rs` + a `list_price` arm.
+- `IMAGE_MODELS`/`VIDEO_MODELS` carry `provider` and `note`; estimates come from the adapters' tables via
+  `providers::{image,video}::list_price` (`ImageModel::estimate_per_video`: 7 plain + 3 Character stills at 1080×1920;
+  `VideoModel::estimate_per_clip`: 5 s). `Studio::media_model_choices()` groups them by provider with the active
+  account's label (`account: None` = no account, group disabled).
+- fal bills megapixels of 1024×1024 px, rounded up (1080×1920 = 2 MP). Character stills on any fal model go to
+  Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
+- Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>` ("fal.ai · akun aktif: Kantor").
+
 ## Claude tokens as accounts (from spec #54 ticket #56)
 
 - Claude subscription tokens are Provider Accounts of `Provider::ClaudeSubscription`; `save_claude_token` and
   `/api/claude/token` are gone. Add/activate/replace/rename/delete with the #55 account commands (web: the
   `api_keys` account server fns with `KeyProvider::ClaudeSubscription`). `check_key` routes that provider to
   `Studio::with_claude_token_checker`, so a token at its limit is saved with `usage_limit_until`.
-- Migration `0038_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
+- Migration `0039_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
   field), dropped `claude_settings.token_checked_at/limit_until`. `pause_for_claude_limit` records the limit on the
   active account (`claude_settings::record_limit`, returns its label for the activity note).
 - `ClaudeSettings` gained `account` (active label) and `accounts: Vec<ClaudeAccount{.., status}>`; `status` is the

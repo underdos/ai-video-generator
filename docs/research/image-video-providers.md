@@ -61,6 +61,17 @@ Prepaid credits. No free credits are offered on the pricing page [F1]. Every mod
 | `bytedance/seedance-2.0/fast/image-to-video` | $0.2419/s | — | 4–15 s | audio always on [F26] |
 | `alibaba/wan-3.0-prime/image-to-video` | $0.14/s | $0.28/s | — | [F27] |
 
+### 1c. Re-checked for the price table (ticket #57, 2026-12-06)
+
+The fal adapters' price tables were written from these pages, re-read on 2026-12-06:
+
+- **FLUX.2 [dev]** `fal-ai/flux-2`: "$0.012 per megapixels". `image_size` takes width and height "between 512 and 2048 pixels". Text-to-image only, no image input [F5]. A 1080×1920 still is 1.98 MP of 1024×1024 pixels, billed as 2 MP, so $0.024.
+- **Seedream 4.5 Edit** `fal-ai/bytedance/seedream/v4.5/edit`: "$0.04 per images". Up to 10 `image_urls`; "If over 10 images are sent, only the last 10 will be used". `image_size` must be "between 1920 and 4096, or total number of pixels must be between 2560*1440 and 4096*4096", so the adapter asks for 1440×2560 for a 9:16 frame and keeps the first 10 references [F7].
+- **Seedance 1.0 Pro Fast** `fal-ai/bytedance/seedance/v1/pro/fast/image-to-video`: "$1.00" per million video tokens, tokens = height × width × FPS × duration / 1024; "Each 1080p 5 second video costs roughly $0.243". `duration` is a string from `"2"` to `"12"`. `resolution` is 480p, 720p or 1080p, **default 1080p**, so the adapter sends `720p` and `aspect_ratio: "9:16"`. At 720×1280 and 24 fps (the fps the 1080p example implies; the page doesn't state it) a 5 s clip is 108,000 tokens, $0.108 [F14].
+- **Kling 2.1 Standard**: "For 5s video your request will cost $0.28. For every additional second you will be charged $0.056." Durations `"5"` or `"10"` [F12].
+- **Kling 2.1 Pro**: "$0.49" for 5 s, "$0.098" for every additional second. Durations `"5"` or `"10"` [F28].
+- Hailuo 02 Standard was not re-checked; its table entry ($0.045/s, 6 or 10 s) is unchanged [F18].
+
 ## 2. Other providers
 
 ### 2.1 Runware (recommended)
@@ -375,6 +386,7 @@ All fetched 2026-12-06.
 - [F25] https://fal.ai/models/fal-ai/veo3.1/fast/image-to-video
 - [F26] https://fal.ai/models/bytedance/seedance-2.0/fast/image-to-video/llms.txt
 - [F27] https://fal.ai/models/alibaba/wan-3.0-prime/image-to-video
+- [F28] https://fal.ai/models/fal-ai/kling-video/v2.1/pro/image-to-video/llms.txt ($0.49 per 5 s, +$0.098/s; 5 or 10 s)
 - [R1] Runware pricing and FAQ, https://runware.ai/pricing (categories image and video, pages 1–5; "$2 in free credits" with business email)
 - [R2] Runware pricing docs, https://runware.ai/docs/models-api/pricing (`/docs/models/<model>/schema.json`, `info["x-pricing"]`)
 - [R3] Runware model schemas, `https://runware.ai/docs/models/<id>/schema.json` for `bfl-flux-1-schnell`, `bfl-flux-2-klein-4b`, `bfl-flux-2-klein-9b`, `alibaba-z-image-turbo`, `bytedance-seedream-4-0`, `-4-5`, `-5-0-flash`, `-5-5`, `bytedance-seedance-1-0-pro-fast`, `bytedance-seedance-2-0-mini`, `minimax-h3-lite`, `minimax-h3-max-turbo`, `minimax-hailuo-02`, `minimax-hailuo-2-3-fast`, `klingai-2-5-turbo-standard`, `google-veo-3-1-lite`, `google-gemini-omni-flash-1-2`, `alibaba-wan3-0` (rates, measured runs, example latencies, `referenceImages`/`frameImages` limits, `duration`, `deliveryMethod`, `includeCost`, bearer auth, server `https://api.runware.ai/v1`)

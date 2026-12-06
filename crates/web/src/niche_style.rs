@@ -24,7 +24,7 @@ pub const SETTINGS_PATH: &str = "/pengaturan";
 pub struct NicheStyleForm {
     /// A visual style slug, e.g. `cinematic-dark`.
     pub visual_style: String,
-    /// fal.ai endpoint id of the image model.
+    /// Provider-qualified id of the image model, e.g. `fal:fal-ai/flux-2`.
     pub image_model: String,
     pub narrator_voice: Option<NarratorVoiceForm>,
     pub captions: bool,
@@ -32,8 +32,8 @@ pub struct NicheStyleForm {
     pub caption_style: String,
     /// Absolute path on the server; empty for none.
     pub music_folder: String,
-    /// fal.ai endpoint id of the video model; empty for Animated Stills
-    /// only.
+    /// Provider-qualified id of the video model; empty for Animated
+    /// Stills only.
     pub video_model: String,
     /// Quality Check each Scene visual.
     #[serde(default = "quality_check_on")]
@@ -66,10 +66,11 @@ pub struct NicheStyleEditorData {
     pub style: NicheStyleForm,
     /// `(slug, name)` of every visual style preset.
     pub visual_styles: Vec<(String, String)>,
-    /// `(id, name)` of every image model.
-    pub image_models: Vec<(String, String)>,
-    /// `(id, name)` of every video model, after `("", ..)` for none.
-    pub video_models: Vec<(String, String)>,
+    /// Every image model, grouped by provider.
+    pub image_models: Vec<ModelGroupView>,
+    /// Every video model, grouped by provider (the choice of none is the
+    /// page's own).
+    pub video_models: Vec<ModelGroupView>,
     /// `(slug, name)` of every caption style.
     pub caption_styles: Vec<(String, String)>,
     /// The saved music folder as it is now, if one is saved.
@@ -77,6 +78,80 @@ pub struct NicheStyleEditorData {
     /// The Quality Check attempt counts to choose from
     /// (`studio::QUALITY_CHECK_ATTEMPTS`).
     pub quality_check_attempt_choices: Vec<u8>,
+}
+
+/// One provider's models in a model picker (S7-03 `TftIX`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelGroupView {
+    /// The provider's name, e.g. `fal.ai`.
+    pub provider: String,
+    /// The label of the provider's active account; without one its models
+    /// are shown disabled.
+    pub account: Option<String>,
+    pub models: Vec<ModelOptionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelOptionView {
+    /// Provider-qualified model id.
+    pub id: String,
+    pub name: String,
+    /// What the model is for, e.g. "Still biasa · Character lewat Seedream
+    /// 4.5 Edit".
+    pub note: String,
+    /// The estimate, e.g. `$0.29` (per video for images, per 5 s clip for
+    /// video).
+    pub estimate: String,
+}
+
+/// What an image model's estimate counts, under the image picker.
+pub const IMAGE_ESTIMATE_NOTE: &str = "Perkiraan untuk 10 still (3 dengan Character). \
+     Biaya dibebankan ke akun yang aktif di Pengaturan → API Keys.";
+
+/// What a video model's estimate counts, under the video picker.
+pub const VIDEO_ESTIMATE_NOTE: &str = "Perkiraan per klip 5 detik. \
+     Biaya dibebankan ke akun yang aktif di Pengaturan → API Keys.";
+
+/// Shown on a provider without a saved account (US 22).
+pub const ADD_ACCOUNT_HINT: &str = "Tambahkan akun di Pengaturan → API Keys";
+
+/// Model groups as [`crate::components::Select`] option groups: each
+/// provider's models under "fal.ai · akun aktif: Kantor", each option
+/// `name · ≈$0.29/<unit>`. A provider without a saved account is a
+/// disabled group whose heading says to add one.
+pub fn model_option_groups(
+    groups: &[ModelGroupView],
+    unit: &str,
+) -> Vec<crate::components::OptionGroup> {
+    groups
+        .iter()
+        .map(|group| crate::components::OptionGroup {
+            label: match &group.account {
+                Some(account) => format!("{} · akun aktif: {account}", group.provider),
+                None => format!("{} · {ADD_ACCOUNT_HINT}", group.provider),
+            },
+            options: group
+                .models
+                .iter()
+                .map(|model| {
+                    (
+                        model.id.clone(),
+                        format!("{} · ≈{}/{unit}", model.name, model.estimate),
+                    )
+                })
+                .collect(),
+            disabled: group.account.is_none(),
+        })
+        .collect()
+}
+
+/// The note of the model `id` among `groups`, if it is one of them.
+pub fn model_note(groups: &[ModelGroupView], id: &str) -> Option<String> {
+    groups
+        .iter()
+        .flat_map(|group| &group.models)
+        .find(|model| model.id == id)
+        .map(|model| model.note.clone())
 }
 
 /// What a music folder holds, or why it is not usable.
@@ -284,12 +359,13 @@ pub enum SaveNicheStyleOutcome {
 /// `id` does not exist.
 #[server(endpoint = "niche/style/load")]
 pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, ServerFnError> {
-    use studio::{CaptionStyle, IMAGE_MODELS, QUALITY_CHECK_ATTEMPTS, VIDEO_MODELS, VisualStyle};
+    use studio::{CaptionStyle, QUALITY_CHECK_ATTEMPTS, VisualStyle};
 
     let studio = studio()?;
     let Some(niche) = studio.niche(id.into()).await.map_err(internal)? else {
         return Ok(None);
     };
+    let choices = studio.media_model_choices().await.map_err(internal)?;
     let music_library = match &niche.style.music_folder {
         Some(folder) => Some(convert::music_check(studio.music_library(folder).await)),
         None => None,
@@ -302,20 +378,8 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
             .into_iter()
             .map(|style| (style.slug().to_owned(), style.name().to_owned()))
             .collect(),
-        image_models: IMAGE_MODELS
-            .into_iter()
-            .map(|model| (model.id.to_owned(), model.name.to_owned()))
-            .collect(),
-        video_models: std::iter::once((
-            String::new(),
-            "Tanpa Motion Clip · Animated Still saja".to_owned(),
-        ))
-        .chain(
-            VIDEO_MODELS
-                .into_iter()
-                .map(|model| (model.id.to_owned(), model.name.to_owned())),
-        )
-        .collect(),
+        image_models: convert::model_groups(choices.images),
+        video_models: convert::model_groups(choices.video),
         caption_styles: CaptionStyle::ALL
             .into_iter()
             .map(|style| (style.slug().to_owned(), style.name().to_owned()))
@@ -409,9 +473,29 @@ pub(crate) mod convert {
     };
 
     use super::{
-        MusicFolderCheck, MusicFolderProblem, NarratorVoiceForm, NicheStyleFieldError,
-        NicheStyleForm,
+        ModelGroupView, ModelOptionView, MusicFolderCheck, MusicFolderProblem, NarratorVoiceForm,
+        NicheStyleFieldError, NicheStyleForm,
     };
+
+    pub fn model_groups(groups: Vec<studio::ModelGroup>) -> Vec<ModelGroupView> {
+        groups
+            .into_iter()
+            .map(|group| ModelGroupView {
+                provider: group.provider.title().to_owned(),
+                account: group.account,
+                models: group
+                    .models
+                    .into_iter()
+                    .map(|model| ModelOptionView {
+                        id: model.id.to_owned(),
+                        name: model.name.to_owned(),
+                        note: model.note.to_owned(),
+                        estimate: model.estimate.to_string(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
 
     pub fn to_form(style: NicheStyle) -> NicheStyleForm {
         NicheStyleForm {
