@@ -34,6 +34,7 @@ fn priced() -> Providers {
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(music),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+        aligner: Arc::new(providers::stand_in::StandInAligner::new()),
         trends: Vec::new(),
     }
 }

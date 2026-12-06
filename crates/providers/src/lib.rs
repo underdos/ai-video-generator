@@ -2,7 +2,7 @@
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
 //! [`image`], [`video`], [`music`], [`sound_effects`], [`research`],
-//! [`quality`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
+//! [`quality`], [`alignment`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -56,10 +56,12 @@ pub enum Capability {
     SoundEffects,
     /// Quality Checks of generated Scene visuals.
     Quality,
+    /// Word timings for Recorded Lines' takes.
+    Alignment,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 8] = [
+    pub const ALL: [Capability; 9] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
@@ -68,6 +70,7 @@ impl Capability {
         Capability::Research,
         Capability::SoundEffects,
         Capability::Quality,
+        Capability::Alignment,
     ];
 
     /// Stable identifier, used in the database.
@@ -81,6 +84,7 @@ impl Capability {
             Capability::Research => "research",
             Capability::SoundEffects => "sound_effects",
             Capability::Quality => "quality",
+            Capability::Alignment => "alignment",
         }
     }
 
@@ -220,6 +224,8 @@ pub struct Providers {
     pub quality: Arc<dyn quality::QualityChecker>,
     pub music: Arc<dyn music::MusicSource>,
     pub sound_effects: Arc<dyn sound_effects::SoundEffects>,
+    /// Word timings for Recorded Lines' takes.
+    pub aligner: Arc<dyn alignment::Aligner>,
     /// Where trend research looks, in order.
     pub trends: Vec<Arc<dyn research::TrendSource>>,
 }
@@ -236,6 +242,7 @@ impl Providers {
             quality: Arc::new(stand_in::StandInQuality::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
             sound_effects: Arc::new(stand_in::StandInSoundEffects::new()),
+            aligner: Arc::new(stand_in::StandInAligner::new()),
             trends: vec![
                 Arc::new(stand_in::StandInTrends::web_search()),
                 Arc::new(stand_in::StandInTrends::youtube()),
@@ -256,7 +263,8 @@ impl Providers {
             video: unavailable.clone(),
             quality: unavailable.clone(),
             music: unavailable.clone(),
-            sound_effects: unavailable,
+            sound_effects: unavailable.clone(),
+            aligner: unavailable,
             trends: Vec::new(),
         }
     }

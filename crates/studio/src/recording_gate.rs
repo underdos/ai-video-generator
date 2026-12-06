@@ -9,16 +9,24 @@
 //! uploaded for a Line becomes that Line's voice (the last take wins), and
 //! "Lanjut" passes the gate once every Recorded Line has one. Autopilot
 //! never passes it.
+//!
+//! Each take is cleaned up with `ffmpeg` and aligned to its Line's text
+//! (spec #41, US 21–23), so it mixes and captions like a TTS Line; a take
+//! that couldn't be aligned gets its words spread by length and is marked
+//! "timing perkiraan".
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use providers::alignment;
+use compositor::{CompositorError, TAKE_EXTENSION};
+use providers::alignment::{self, Aligned, AlignmentRequest};
 use providers::speech::WordTiming;
 use providers::voices::{VoiceId, VoiceProvider};
+use providers::{Billed, Capability, Media, Provider};
 use sqlx::{PgConnection, Row};
 
-use crate::pipeline::{self, Gate, Step};
+use crate::pipeline::{self, Gate, ProductionRecord, Step};
 use crate::{AssetKind, Error, LineId, Niche, ProductionId, ProductionStatus, Studio, cast};
 
 /// The largest take the Operator may upload.
@@ -106,6 +114,9 @@ pub struct Take {
     pub takes: u32,
     /// When each word is spoken.
     pub words: Vec<WordTiming>,
+    /// The words were spread over the take by their length because it
+    /// couldn't be aligned ("timing perkiraan").
+    pub timing_estimated: bool,
 }
 
 /// Why a Recording Gate command was refused.
@@ -124,6 +135,9 @@ pub enum RecordingGateError {
     TooLarge,
     #[error("the take is not audio in a supported format")]
     UnsupportedAudio,
+    /// The take is silent from start to end.
+    #[error("the take has no sound")]
+    NoSound,
     /// "Lanjut" before every Recorded Line has a take.
     #[error("{missing} Recorded Lines have no take yet")]
     TakesMissing { missing: usize },
@@ -146,7 +160,8 @@ impl Studio {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query(
             "SELECT l.id, s.position AS scene, s.title, s.visual_description, l.character, \
-             l.text, l.delivery, l.voice_asset, l.duration_ms, l.words, l.takes \
+             l.text, l.delivery, l.voice_asset, l.duration_ms, l.words, l.takes, \
+             l.timing_estimated \
              FROM lines l JOIN scenes s ON s.id = l.scene_id \
              WHERE s.production_id = $1 ORDER BY s.position, l.position",
         )
@@ -182,6 +197,7 @@ impl Studio {
                     duration_ms,
                     takes: u32::try_from(row.try_get::<i32, _>("takes")?).unwrap_or(0),
                     words: word_timings(row.try_get("words")?),
+                    timing_estimated: row.try_get("timing_estimated")?,
                 }),
                 _ => None,
             };
@@ -226,10 +242,14 @@ impl Studio {
     }
 
     /// Makes `audio` (a recording or an uploaded file) the voice of the
-    /// Recorded Line `line`, replacing any earlier take. The take is kept
-    /// as it came, as the Line's Working File; its duration is read from
-    /// the file and its words are spread over it in proportion to their
-    /// length.
+    /// Recorded Line `line`, replacing any earlier take. The take is
+    /// cleaned up with `ffmpeg` (silence trimmed, loudness normalised,
+    /// MP3 like the TTS Lines) into the Line's Working File and aligned to
+    /// the Line's text by the [`Aligner`](providers::alignment::Aligner),
+    /// whose cost goes to the ledger. When alignment fails, is unsure, or
+    /// the Monthly Spending Limit is reached, its words are spread over it
+    /// by their length and the take is marked
+    /// [`timing_estimated`](Take::timing_estimated).
     pub async fn record_take(
         &self,
         id: ProductionId,
@@ -239,61 +259,192 @@ impl Studio {
         if audio.len() > MAX_TAKE_BYTES {
             return Err(RecordingGateError::TooLarge);
         }
-        let mut tx = self.pool.begin().await?;
-        let niche = self.lock_at_recording_gate(&mut tx, id).await?;
-        let row = sqlx::query(
-            "SELECT l.text, l.voice_asset, l.takes FROM lines l JOIN scenes s ON s.id = l.scene_id \
-             WHERE s.production_id = $1 AND l.id = $2",
-        )
-        .bind(id.get())
-        .bind(line.get())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(RecordingGateError::LineNotFound)?;
-        if !recorded_line_ids(&mut tx, id, &niche)
-            .await?
-            .contains(&line.get())
-        {
-            return Err(RecordingGateError::NotRecorded);
-        }
-        let text: String = row.try_get("text")?;
-        let previous: Option<String> = row.try_get("voice_asset")?;
-        let takes = u32::try_from(row.try_get::<i32, _>("takes")?).unwrap_or(0) + 1;
-
+        // Checked first, and again when the take is stored: nothing stays
+        // locked while ffmpeg and the alignment run.
+        let (record, text) = {
+            let mut tx = self.pool.begin().await?;
+            let record = self.lock_at_recording_gate(&mut tx, id).await?;
+            let text = recorded_line_text(&mut tx, &record, line).await?;
+            tx.rollback().await?;
+            (record, text)
+        };
         let extension = audio_extension(audio).ok_or(RecordingGateError::UnsupportedAudio)?;
-        let upload = format!("line-{}/upload.{extension}", line.get());
+        let stamp = unique_stamp();
+        let upload = format!("line-{}/upload-{stamp}.{extension}", line.get());
         let upload = self
             .assets
             .write(id, &upload, audio)
             .await
             .map_err(file_error)?;
-        let duration_ms = match self.compositor.duration(&upload).await {
-            Ok(duration) if !duration.is_zero() => {
-                u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
+        let cleaned_key = format!("line-{}/take-{stamp}.{TAKE_EXTENSION}", line.get());
+        let cleaned = self.assets.path(id, &cleaned_key);
+        let result = self.compositor.clean_take(&upload, &cleaned).await;
+        let _ = tokio::fs::remove_file(&upload).await;
+        let duration_ms = match result {
+            Ok(duration) => u32::try_from(duration.as_millis())
+                .unwrap_or(u32::MAX)
+                .max(1),
+            Err(CompositorError::Silent) => return Err(RecordingGateError::NoSound),
+            Err(error @ (CompositorError::TimedOut | CompositorError::Spawn { .. })) => {
+                return Err(RecordingGateError::Studio(Error::Internal(format!(
+                    "take cleanup failed: {error}"
+                ))));
             }
-            result => {
-                if let Err(error) = result {
-                    tracing::info!(%error, production = id.get(), "an uploaded take was not audio");
-                }
-                let _ = tokio::fs::remove_file(&upload).await;
+            Err(error) => {
+                tracing::info!(%error, production = id.get(), "an uploaded take was not audio");
                 return Err(RecordingGateError::UnsupportedAudio);
             }
         };
-        let key = format!("line-{}/voice.{extension}", line.get());
+        let alignment = self.align_take(&record, &cleaned, &text, duration_ms).await;
+        let stored = self
+            .store_take(id, line, &cleaned, duration_ms, &alignment)
+            .await;
+        if stored.is_err() {
+            let _ = tokio::fs::remove_file(&cleaned).await;
+        }
+        stored
+    }
+
+    /// Word timings for the cleaned take at `path`: aligned when the
+    /// Aligner is sure, otherwise spread by length.
+    async fn align_take(
+        &self,
+        record: &ProductionRecord,
+        path: &Path,
+        text: &str,
+        duration_ms: u32,
+    ) -> TakeAlignment {
+        let estimate = |billed: Option<Billed<Aligned>>| TakeAlignment {
+            words: alignment::proportional(text, duration_ms),
+            estimated: true,
+            billed,
+        };
+        let (providers, _slot) = if record.dry_run {
+            (&self.dry_run_providers, None)
+        } else {
+            let slot = self.provider_slots.take(Provider::ElevenLabs).await;
+            let limit_reached = match self.pool.acquire().await {
+                Ok(mut conn) => ledger::limit_reached(&mut conn, self.clock.now())
+                    .await
+                    .unwrap_or(true),
+                Err(_) => true,
+            };
+            if limit_reached {
+                tracing::info!(
+                    production = record.id.get(),
+                    "a take was not aligned: spending limit"
+                );
+                return estimate(None);
+            }
+            (&self.providers, slot)
+        };
+        let bytes = match tokio::fs::read(path).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                tracing::warn!(%error, "could not read a cleaned take");
+                return estimate(None);
+            }
+        };
+        let request = AlignmentRequest {
+            audio: Media {
+                bytes,
+                extension: TAKE_EXTENSION,
+            },
+            text: text.to_owned(),
+            language: record.niche.settings.language.code().to_owned(),
+            duration_ms,
+        };
+        match providers.aligner.align(&request).await {
+            Ok(billed)
+                if billed.value.confident
+                    && billed.value.words.len() == text.split_whitespace().count() =>
+            {
+                TakeAlignment {
+                    words: billed.value.words.clone(),
+                    estimated: false,
+                    billed: Some(billed),
+                }
+            }
+            Ok(billed) => {
+                tracing::info!(
+                    production = record.id.get(),
+                    "a take's alignment was unsure"
+                );
+                estimate(Some(billed))
+            }
+            Err(error) => {
+                tracing::warn!(%error, production = record.id.get(), "a take could not be aligned");
+                estimate(None)
+            }
+        }
+    }
+
+    /// Stores the cleaned take at `cleaned` as the voice of `line`, with
+    /// its word timings and the alignment's charge, in one transaction.
+    async fn store_take(
+        &self,
+        id: ProductionId,
+        line: LineId,
+        cleaned: &Path,
+        duration_ms: u32,
+        alignment: &TakeAlignment,
+    ) -> Result<Take, RecordingGateError> {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        let checked = match self.lock_at_recording_gate(&mut tx, id).await {
+            Ok(record) => recorded_line_text(&mut tx, &record, line)
+                .await
+                .map(|_| record),
+            Err(error) => Err(error),
+        };
+        let number: Option<i64> = sqlx::query_scalar(
+            "SELECT n FROM (SELECT l.id, row_number() OVER (ORDER BY s.position, l.position) AS n \
+             FROM lines l JOIN scenes s ON s.id = l.scene_id WHERE s.production_id = $1) t \
+             WHERE id = $2",
+        )
+        .bind(id.get())
+        .bind(line.get())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(billed) = &alignment.billed {
+            // Paid for, whatever happens to the take.
+            let charge = ledger::Charge {
+                production_id: Some(id.get()),
+                niche_id: checked.as_ref().ok().map(|record| record.niche.id.get()),
+                provider: billed.provider,
+                capability: Capability::Alignment,
+                step: Step::Recording.slug().to_owned(),
+                cost: billed.cost,
+                estimate: billed.estimate,
+                note: format!("Line {} · penyelarasan take", number.unwrap_or(0)),
+            };
+            ledger::record(&mut tx, &charge, now).await?;
+        }
+        if let Err(error) = checked {
+            tx.commit().await?;
+            return Err(error);
+        }
+        let row = sqlx::query("SELECT voice_asset, takes FROM lines WHERE id = $1")
+            .bind(line.get())
+            .fetch_one(&mut *tx)
+            .await?;
+        let previous: Option<String> = row.try_get("voice_asset")?;
+        let takes = u32::try_from(row.try_get::<i32, _>("takes")?).unwrap_or(0) + 1;
+        let key = format!("line-{}/voice.{TAKE_EXTENSION}", line.get());
         let path = self.assets.path(id, &key);
-        tokio::fs::rename(&upload, &path)
+        tokio::fs::rename(cleaned, &path)
             .await
             .map_err(file_error)?;
-        let words = alignment::proportional(&text, duration_ms);
         sqlx::query(
             "UPDATE lines SET voice_asset = $2, duration_ms = $3, words = $4, start_ms = NULL, \
-             takes = $5 WHERE id = $1",
+             takes = $5, timing_estimated = $6 WHERE id = $1",
         )
         .bind(line.get())
         .bind(&key)
-        .bind(i32::try_from(duration_ms.max(1)).unwrap_or(i32::MAX))
-        .bind(words_json(&words))
+        .bind(i32::try_from(duration_ms).unwrap_or(i32::MAX))
+        .bind(words_json(&alignment.words))
         .bind(i32::try_from(takes).unwrap_or(i32::MAX))
+        .bind(alignment.estimated)
         .execute(&mut *tx)
         .await?;
         if let Some(previous) = previous.as_ref().filter(|previous| **previous != key) {
@@ -303,10 +454,13 @@ impl Studio {
                 .execute(&mut *tx)
                 .await?;
         }
-        record_asset(&mut tx, id, &key, &path, self.clock.now()).await?;
+        record_asset(&mut tx, id, &key, &path, now).await?;
         let seconds = f64::from(duration_ms) / 1000.0;
-        let message = format!("Take {takes} direkam · {seconds:.1} dtk");
-        pipeline::log_event(&mut tx, id, Step::Recording, &message, self.clock.now()).await?;
+        let mut message = format!("Take {takes} direkam · {seconds:.1} dtk");
+        if alignment.estimated {
+            message.push_str(" · timing perkiraan");
+        }
+        pipeline::log_event(&mut tx, id, Step::Recording, &message, now).await?;
         tx.commit().await?;
         if let Some(previous) = previous.filter(|previous| *previous != key) {
             let _ = tokio::fs::remove_file(self.assets.path(id, &previous)).await;
@@ -315,7 +469,8 @@ impl Studio {
             key,
             duration_ms: u64::from(duration_ms),
             takes,
-            words,
+            words: alignment.words.clone(),
+            timing_estimated: alignment.estimated,
         })
     }
 
@@ -323,8 +478,8 @@ impl Studio {
     /// take. The other Lines are voiced next.
     pub async fn finish_recording(&self, id: ProductionId) -> Result<(), RecordingGateError> {
         let mut tx = self.pool.begin().await?;
-        let niche = self.lock_at_recording_gate(&mut tx, id).await?;
-        let recorded = recorded_line_ids(&mut tx, id, &niche).await?;
+        let record = self.lock_at_recording_gate(&mut tx, id).await?;
+        let recorded = recorded_line_ids(&mut tx, id, &record.niche).await?;
         let with_take: Vec<i64> = sqlx::query_scalar(
             "SELECT l.id FROM lines l JOIN scenes s ON s.id = l.scene_id \
              WHERE s.production_id = $1 AND l.voice_asset IS NOT NULL",
@@ -361,12 +516,13 @@ impl Studio {
     }
 
     /// Locks the Production `id`, which must wait at the Recording Gate,
-    /// and returns its Niche (with its own Narrator voice, if it has one).
+    /// and returns it (its Niche with its own Narrator voice, if it has
+    /// one).
     async fn lock_at_recording_gate(
         &self,
         tx: &mut PgConnection,
         id: ProductionId,
-    ) -> Result<Niche, RecordingGateError> {
+    ) -> Result<ProductionRecord, RecordingGateError> {
         let row = sqlx::query("SELECT status, step FROM productions WHERE id = $1 FOR UPDATE")
             .bind(id.get())
             .fetch_optional(&mut *tx)
@@ -377,12 +533,53 @@ impl Studio {
         if status != ProductionStatus::Waiting.code() || step != Step::Recording.slug() {
             return Err(RecordingGateError::NotAtGate);
         }
-        let record = self
-            .production_record(id)
+        self.production_record(id)
             .await?
-            .ok_or(RecordingGateError::ProductionNotFound)?;
-        Ok(record.niche)
+            .ok_or(RecordingGateError::ProductionNotFound)
     }
+}
+
+/// How a take's words were timed.
+struct TakeAlignment {
+    words: Vec<WordTiming>,
+    /// Spread by length rather than aligned.
+    estimated: bool,
+    /// The alignment call, when one was paid for.
+    billed: Option<Billed<Aligned>>,
+}
+
+/// The text of `line`, which must be a Recorded Line of `record`.
+async fn recorded_line_text(
+    tx: &mut PgConnection,
+    record: &ProductionRecord,
+    line: LineId,
+) -> Result<String, RecordingGateError> {
+    let text: String = sqlx::query_scalar(
+        "SELECT l.text FROM lines l JOIN scenes s ON s.id = l.scene_id \
+         WHERE s.production_id = $1 AND l.id = $2",
+    )
+    .bind(record.id.get())
+    .bind(line.get())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(RecordingGateError::LineNotFound)?;
+    if !recorded_line_ids(tx, record.id, &record.niche)
+        .await?
+        .contains(&line.get())
+    {
+        return Err(RecordingGateError::NotRecorded);
+    }
+    Ok(text)
+}
+
+/// Tells this process's temporary take files apart.
+fn unique_stamp() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    format!("{nanos}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// Whether the stored voice id `voice` is the Operator's own.

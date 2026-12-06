@@ -8,8 +8,8 @@ use crate::components::{
     Alert, AlertTone, AudioPlayer, Badge, BadgeTone, Icon, IconName, PipelineStrip, TopBar,
 };
 use crate::recording_gate::{
-    MAX_TAKE_MB, RecordingGateView, RecordingLineView, TakeOutcome, load_recording_gate,
-    recording_gate_path, seconds, teleprompter_path,
+    MAX_TAKE_MB, RecordingGateView, RecordingLineView, TIMING_ESTIMATED_HINT, TakeOutcome,
+    load_recording_gate, recording_gate_path, seconds, teleprompter_path,
 };
 
 /// What the recorder is doing.
@@ -408,10 +408,22 @@ fn Side(
         Phase::Saving => "Menyimpan…",
     };
     let take_badge = match &line.take {
-        Some(take) => view! {
-            <Badge label=format!("Take {} · {}", take.takes, seconds(take.duration_ms)) />
+        Some(take) => {
+            let estimated = take.timing_estimated.then(|| {
+                view! {
+                    <span title=TIMING_ESTIMATED_HINT>
+                        <Badge tone=BadgeTone::Warning label="Timing perkiraan" />
+                    </span>
+                }
+            });
+            view! {
+                <span class="flex flex-wrap items-center gap-[var(--space-2)]">
+                    <Badge label=format!("Take {} · {}", take.takes, seconds(take.duration_ms)) />
+                    {estimated}
+                </span>
+            }
+            .into_any()
         }
-        .into_any(),
         None => view! { <Badge tone=BadgeTone::Warning label="Belum ada take" /> }.into_any(),
     };
     let has_take = line.take.is_some();

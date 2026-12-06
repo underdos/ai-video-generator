@@ -910,8 +910,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `recording_gate::recorded_line_ids(conn, production, niche)`. The step advances without asking when there are none.
   `operator` is never auto-assigned to a new Character; two Recurring Characters still can't both use it.
 - Studio API: `recording_gate(id) -> Option<RecordingGate>`, `record_take(id, line, &bytes) -> Take` (≤
-  `MAX_TAKE_BYTES`, audio sniffed by magic bytes, stored as `line-{id}/voice.{ext}`, Working File, words spread by
-  `providers::alignment::proportional` until #50), `finish_recording(id)` (refuses with `TakesMissing{missing}`).
+  `MAX_TAKE_BYTES`, audio sniffed by magic bytes, stored as `line-{id}/voice.{ext}`, Working File; #50 cleans and aligns it, see below), `finish_recording(id)` (refuses with `TakesMissing{missing}`).
   After the gate, Voices voices only the TTS Lines and skips the fit loop when any Line is Recorded.
 - `ReopenLine.recorded`: a changed Recorded Line reopens at `Step::Recording` at no cost; Budget Pause "back to Story
   Gate" resets from Recording.
@@ -924,3 +923,22 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `hydrate`, `Recording::start/stop/cancel` and `upload`. `VoiceProviderKind::Operator` / `operator_voice_group()` adds
   "Suara saya" to every picker. New web-sys features (MediaRecorder, FormData, fetch, ...) and `js-sys`,
   `wasm-bindgen-futures` deps are hydrate-only.
+
+## Take cleanup and word alignment (from spec #41 ticket #50)
+
+- `record_take` checks the gate, cleans the take with `Compositor::clean_take(input, output) -> Duration` (mono,
+  `silenceremove` both ends keeping 0.1 s, two-pass linear `loudnorm` to `compositor::TAKE_LOUDNESS_LUFS` = -16, MP3
+  44.1 kHz = `TAKE_EXTENSION`), aligns it, then re-locks the gate and stores it. Takes are now always
+  `line-{id}/voice.mp3`. A silent take is `RecordingGateError::NoSound` (web `TakeOutcome::NoSound`).
+- Gotcha: `silenceremove` and `loudnorm` in ONE filter graph hang ffmpeg 6.1 on takes of 3 s and more; `clean_take`
+  trims into a temporary WAV first, and has a 120 s timeout (`CompositorError::TimedOut`).
+- `providers::alignment::Aligner::align(&AlignmentRequest{audio, text, language, duration_ms}) -> Billed<Aligned{words,
+  confident}>`; `Providers.aligner` (new `Providers { .. }` test literals need it). Real: `ElevenLabsAligner`
+  (`POST /v1/forced-alignment`, multipart; $0.20 per audio hour per started second; unsure when the word count differs
+  or `loss` > `MAX_LOSS` = 1.0; keeps the script's own words). Stand-in `StandInAligner` (proportional, confident;
+  `.answer_with(fn)`, `.requests()`). reqwest's `multipart` feature is on.
+- Fallback: alignment error, unsure answer, or Monthly Spending Limit reached → `alignment::proportional` and
+  `lines.timing_estimated` (migration 0036) → `Take.timing_estimated` / web `TakeView.timing_estimated`, a
+  "Timing perkiraan" warning Badge on S6-05 and S6-06 (no pen.dev node for it yet). Dry Runs use the stand-in.
+- Charges: `Capability::Alignment` (slug `alignment`, web label "Penyelarasan take", counted under "Suara" in the
+  Storyboard budget bar), step `recording`, note `Line N · penyelarasan take`; paid even when the take is then refused.

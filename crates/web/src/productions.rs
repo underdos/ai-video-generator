@@ -754,6 +754,7 @@ mod convert {
             Capability::Research => "Riset",
             Capability::SoundEffects => "Sound Effect",
             Capability::Quality => "Quality Check",
+            Capability::Alignment => "Penyelarasan take",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",

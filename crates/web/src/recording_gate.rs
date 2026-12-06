@@ -41,9 +41,13 @@ pub enum TakeOutcome {
     Recorded {
         duration_ms: u64,
         takes: u32,
+        /// Its words are spread by length: it couldn't be aligned.
+        timing_estimated: bool,
     },
     TooLarge,
     Unsupported,
+    /// The take is silent.
+    NoSound,
     /// The Production no longer waits at the Recording Gate.
     NotAtGate,
     /// The Line is voiced by TTS.
@@ -56,13 +60,22 @@ impl TakeOutcome {
     /// What the Operator is told.
     pub fn message(self) -> String {
         match self {
-            TakeOutcome::Recorded { duration_ms, takes } => {
-                format!("Take {takes} tersimpan · {}", seconds(duration_ms))
+            TakeOutcome::Recorded {
+                duration_ms,
+                takes,
+                timing_estimated,
+            } => {
+                let mut message = format!("Take {takes} tersimpan · {}", seconds(duration_ms));
+                if timing_estimated {
+                    message.push_str(" · timing perkiraan");
+                }
+                message
             }
             TakeOutcome::TooLarge => format!("File lebih dari {MAX_TAKE_MB} MB."),
             TakeOutcome::Unsupported => {
                 "File ini bukan audio yang didukung (MP3, WAV, M4A, WebM, OGG, FLAC).".into()
             }
+            TakeOutcome::NoSound => "Take ini tidak berisi suara. Periksa mikrofon.".into(),
             TakeOutcome::NotAtGate => "Produksi ini tidak lagi menunggu di Recording Gate.".into(),
             TakeOutcome::NotRecorded => "Line ini disuarakan TTS, tidak direkam.".into(),
             TakeOutcome::NotFound => "Line ini tidak ditemukan.".into(),
@@ -165,7 +178,14 @@ pub struct TakeView {
     pub url: String,
     pub duration_ms: u64,
     pub takes: u32,
+    /// Its words are spread by length because it couldn't be aligned
+    /// ("timing perkiraan"); Captions may run a little off.
+    pub timing_estimated: bool,
 }
+
+/// What the Operator is told about a take's estimated timing.
+pub const TIMING_ESTIMATED_HINT: &str = "Penyelarasan kata gagal, jadi waktu tiap kata dibagi rata menurut panjangnya. \
+     Caption bisa sedikit meleset; rekam ulang untuk mencoba lagi.";
 
 /// The answer to *Lanjut ke Suara*.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,6 +297,7 @@ pub mod convert {
                 url: format!("{}?take={}", media_url(production, &take.key), take.takes),
                 duration_ms: take.duration_ms,
                 takes: take.takes,
+                timing_estimated: take.timing_estimated,
             }),
         }
     }
@@ -287,9 +308,11 @@ pub mod convert {
             Ok(take) => TakeOutcome::Recorded {
                 duration_ms: take.duration_ms,
                 takes: take.takes,
+                timing_estimated: take.timing_estimated,
             },
             Err(RecordingGateError::TooLarge) => TakeOutcome::TooLarge,
             Err(RecordingGateError::UnsupportedAudio) => TakeOutcome::Unsupported,
+            Err(RecordingGateError::NoSound) => TakeOutcome::NoSound,
             Err(RecordingGateError::NotAtGate) => TakeOutcome::NotAtGate,
             Err(RecordingGateError::NotRecorded) => TakeOutcome::NotRecorded,
             Err(RecordingGateError::ProductionNotFound | RecordingGateError::LineNotFound) => {

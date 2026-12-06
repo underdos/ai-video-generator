@@ -274,7 +274,7 @@ impl Studio {
         for change in &changes.lines {
             sqlx::query(
                 "UPDATE lines SET text = $2, voice_asset = NULL, duration_ms = NULL, \
-                 start_ms = NULL, words = NULL WHERE id = $1",
+                 start_ms = NULL, words = NULL, timing_estimated = false WHERE id = $1",
             )
             .bind(change.line.get())
             .bind(change.text.trim())

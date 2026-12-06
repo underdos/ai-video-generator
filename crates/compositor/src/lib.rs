@@ -18,9 +18,11 @@
 
 mod captions;
 mod motion;
+mod take;
 
 pub use captions::{CaptionLine, CaptionStyle, CaptionWord, Captions};
 pub use motion::Motion;
+pub use take::{TAKE_EXTENSION, TAKE_LOUDNESS_LUFS};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -160,6 +162,11 @@ pub enum CompositorError {
         status: std::process::ExitStatus,
         stderr: String,
     },
+    /// A take with no sound in it.
+    #[error("the take has no sound")]
+    Silent,
+    #[error("ffmpeg did not finish in time")]
+    TimedOut,
     #[error("unexpected ffprobe output: {0}")]
     Probe(String),
     #[error("file error: {0}")]
@@ -379,6 +386,20 @@ impl Compositor {
 }
 
 async fn run(program: &Path, args: Vec<OsString>) -> Result<Vec<u8>, CompositorError> {
+    Ok(run_output(program, args).await?.stdout)
+}
+
+/// Runs `program` like [`run`] and returns what it wrote to stderr, e.g.
+/// a filter's measurements.
+async fn run_for_stderr(program: &Path, args: Vec<OsString>) -> Result<String, CompositorError> {
+    let output = run_output(program, args).await?;
+    Ok(String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+async fn run_output(
+    program: &Path,
+    args: Vec<OsString>,
+) -> Result<std::process::Output, CompositorError> {
     let name = program.display().to_string();
     let output = tokio::process::Command::new(program)
         .args(&args)
@@ -398,7 +419,7 @@ async fn run(program: &Path, args: Vec<OsString>) -> Result<Vec<u8>, CompositorE
             stderr: tail.into_iter().rev().collect::<Vec<_>>().join("\n"),
         });
     }
-    Ok(output.stdout)
+    Ok(output)
 }
 
 fn seconds(duration: Duration) -> String {

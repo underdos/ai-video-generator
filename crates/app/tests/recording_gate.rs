@@ -82,7 +82,7 @@ async fn at_recording_gate() -> Gate {
     }
 }
 
-/// 0.8 s of 16 kHz mono silence as WAV.
+/// 0.8 s of a 16 kHz mono tone as WAV.
 fn wav() -> Vec<u8> {
     let samples: u32 = 12_800;
     let mut bytes = b"RIFF".to_vec();
@@ -95,7 +95,12 @@ fn wav() -> Vec<u8> {
     bytes.extend_from_slice(&[2, 0, 16, 0]);
     bytes.extend_from_slice(b"data");
     bytes.extend_from_slice(&(samples * 2).to_le_bytes());
-    bytes.resize(bytes.len() + samples as usize * 2, 0);
+    // A 220 Hz tone: a silent take would be refused.
+    for n in 0..samples {
+        let phase = f64::from(n) * 220.0 * std::f64::consts::TAU / 16_000.0;
+        let sample = (phase.sin() * 6_000.0) as i16;
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
     bytes
 }
 
@@ -178,6 +183,8 @@ async fn an_uploaded_take_becomes_the_lines_voice() {
 
     assert_eq!(status, 200);
     assert_eq!(outcome["Recorded"]["takes"], 1, "{outcome}");
+    // A Dry Run aligns with the stand-in, so the timing is not estimated.
+    assert_eq!(outcome["Recorded"]["timing_estimated"], false, "{outcome}");
     assert_eq!(refused, "Unsupported");
     let take = t.studio.recording_gate(t.id).await.unwrap().unwrap().lines[0]
         .take

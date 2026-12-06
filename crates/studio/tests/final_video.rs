@@ -67,6 +67,7 @@ impl Priced {
             quality: Arc::new(providers::stand_in::StandInQuality::new()),
             music: Arc::new(self.music.clone()),
             sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+            aligner: Arc::new(providers::stand_in::StandInAligner::new()),
             trends: Vec::new(),
         }
     }

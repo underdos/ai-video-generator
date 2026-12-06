@@ -20,6 +20,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use providers::Providers;
+use providers::alignment::ElevenLabsAligner;
 use providers::claude::{ClaudeBackends, ClaudeCli};
 use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
@@ -125,6 +126,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         sound_effects: Arc::new(ElevenLabsSoundEffects::new(
+            &config.provider_endpoints.elevenlabs,
+            studio.key_store(),
+        )),
+        aligner: Arc::new(ElevenLabsAligner::new(
             &config.provider_endpoints.elevenlabs,
             studio.key_store(),
         )),

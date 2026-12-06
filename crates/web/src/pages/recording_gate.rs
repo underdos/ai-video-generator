@@ -10,7 +10,8 @@ use crate::components::{
 use crate::live::on_production_change;
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::recording_gate::{
-    FinishRecording, RecordingGateView, RecordingLineView, load_recording_gate, teleprompter_path,
+    FinishRecording, RecordingGateView, RecordingLineView, TIMING_ESTIMATED_HINT,
+    load_recording_gate, teleprompter_path,
 };
 use crate::story_gate::clock;
 
@@ -231,14 +232,26 @@ fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl Int
         view! { <Badge label=line.voice_label.clone() /> }.into_any()
     };
     let status = match (&line.take, line.recorded) {
-        (Some(take), _) => view! {
-            <AudioPlayer
-                src=Some(take.url.clone())
-                label=format!("Putar take Line {}", line.number)
-                class="w-[170px]"
-            />
+        (Some(take), _) => {
+            let estimated = take.timing_estimated.then(|| {
+                view! {
+                    <span title=TIMING_ESTIMATED_HINT>
+                        <Badge tone=BadgeTone::Warning label="Timing perkiraan" />
+                    </span>
+                }
+            });
+            view! {
+                <span class="flex flex-col items-end gap-[var(--space-1)]">
+                    <AudioPlayer
+                        src=Some(take.url.clone())
+                        label=format!("Putar take Line {}", line.number)
+                        class="w-[170px]"
+                    />
+                    {estimated}
+                </span>
+            }
+            .into_any()
         }
-        .into_any(),
         (None, true) if next_up => {
             view! { <Badge tone=BadgeTone::Accent label="Berikutnya" /> }.into_any()
         }

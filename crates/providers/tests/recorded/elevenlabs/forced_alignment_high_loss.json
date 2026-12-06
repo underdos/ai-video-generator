@@ -1,0 +1,10 @@
+{
+  "characters": [],
+  "words": [
+    {"text": "Halo", "start": 0.0, "end": 0.02, "loss": 4.8},
+    {"text": "dunia,", "start": 0.02, "end": 0.04, "loss": 5.1},
+    {"text": "apa", "start": 0.04, "end": 0.06, "loss": 4.9},
+    {"text": "kabar?", "start": 0.06, "end": 1.98, "loss": 5.3}
+  ],
+  "loss": 5.03
+}

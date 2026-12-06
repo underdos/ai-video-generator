@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::alignment::{Aligned, Aligner, AlignmentRequest, proportional};
 use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
 use crate::research::{
@@ -1095,6 +1096,82 @@ impl SoundEffects for StandInSoundEffects {
     }
 }
 
+/// How [`StandInAligner`] answers a request.
+type Answer = Arc<dyn Fn(&AlignmentRequest) -> Aligned + Send + Sync>;
+
+/// Stands in for ElevenLabs Forced Alignment: by default the words are
+/// spread over the take by their length ([`proportional`]) and trusted. A
+/// test can set its own answer with [`StandInAligner::answer_with`]. It
+/// keeps every request it was sent.
+#[derive(Clone, Default)]
+pub struct StandInAligner {
+    script: Script,
+    requests: Arc<Mutex<Vec<AlignmentRequest>>>,
+    answer: Arc<Mutex<Option<Answer>>>,
+}
+
+impl StandInAligner {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+
+    /// Answers every later request with `answer`.
+    pub fn answer_with(
+        &self,
+        answer: impl Fn(&AlignmentRequest) -> Aligned + Send + Sync + 'static,
+    ) {
+        *self
+            .answer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(answer));
+    }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<AlignmentRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+impl std::fmt::Debug for StandInAligner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StandInAligner")
+            .field("script", &self.script)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Aligner for StandInAligner {
+    fn align<'a>(
+        &'a self,
+        request: &'a AlignmentRequest,
+    ) -> BoxFuture<'a, Result<Billed<Aligned>, ProviderError>> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+        let answer = self
+            .answer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let result = self.script.bill(Provider::ElevenLabs, || match answer {
+            Some(answer) => answer(request),
+            None => Aligned {
+                words: proportional(&request.text, request.duration_ms),
+                confident: true,
+            },
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
 /// A capability whose real adapter is not plugged in: every call fails
 /// fatally, so a Production says so instead of silently using stand-ins.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1144,6 +1221,15 @@ impl Writer for Unavailable {
         _brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
         unavailable("writer")
+    }
+}
+
+impl Aligner for Unavailable {
+    fn align<'a>(
+        &'a self,
+        _request: &'a AlignmentRequest,
+    ) -> BoxFuture<'a, Result<Billed<Aligned>, ProviderError>> {
+        unavailable("aligner")
     }
 }
 

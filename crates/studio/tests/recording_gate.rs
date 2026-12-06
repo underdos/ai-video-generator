@@ -277,7 +277,7 @@ async fn a_take_is_the_lines_voice_with_its_duration_and_words_and_the_last_take
         file.is_some(),
         "the take is served as the Line's Working File"
     );
-    // The take's words are spread over it until alignment comes.
+    // The stand-in Aligner spreads the words over the take.
     let words = &second.words;
     assert_eq!(words.len(), line.text.split_whitespace().count());
     assert_eq!(words.first().unwrap().start_ms, 0);
