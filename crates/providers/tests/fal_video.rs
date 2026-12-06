@@ -233,7 +233,12 @@ async fn a_seedance_clip_asks_for_720p_at_the_scene_length_in_whole_seconds() {
     assert_eq!(body["duration"], "5", "4.2 s rounded up to whole seconds");
     assert_eq!(body["resolution"], "720p");
     assert_eq!(body["aspect_ratio"], "9:16");
-    assert!(body["image_url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    assert!(
+        body["image_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
     // $1 per million video tokens, tokens = 720 × 1280 × 24 fps × 5 s / 1024.
     assert_eq!(billed.cost, Cost::from_micros(108_000));
 }

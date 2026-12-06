@@ -176,8 +176,7 @@ impl ImageModel {
     pub fn estimate_per_video(&self) -> Cost {
         let (width, height) = ESTIMATE_FRAME;
         let price = |references| {
-            providers::image::list_price(self.id, width, height, references)
-                .unwrap_or(Cost::ZERO)
+            providers::image::list_price(self.id, width, height, references).unwrap_or(Cost::ZERO)
         };
         let plain = STILLS_PER_VIDEO - CHARACTER_STILLS_PER_VIDEO;
         price(0) * i64::from(plain) + price(1) * i64::from(CHARACTER_STILLS_PER_VIDEO)

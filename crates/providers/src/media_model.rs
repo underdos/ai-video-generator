@@ -24,7 +24,9 @@ impl MediaProvider {
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|provider| provider.slug() == slug)
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.slug() == slug)
     }
 
     /// The provider's name for the Operator.

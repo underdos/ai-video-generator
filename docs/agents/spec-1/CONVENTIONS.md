@@ -962,3 +962,19 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `publish_kit_prompt`, `fit_beats`) and `claude/web_search.rs` (`research_system(how)`, `research_prompt(brief,
   report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
 - Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.
+
+## Provider-qualified media models (from spec #54 ticket #57)
+
+- Niche image/video models are stored as `fal:<endpoint>` (`providers::media_model::{ModelId, MediaProvider}`,
+  re-exported by studio); a bare id parses as fal.ai. Migration 0037 qualified old rows and moved the defaults to
+  FLUX.2 Dev / Seedance 1.0 Pro Fast. `edit_niche_style` qualifies a bare id before validating.
+- The real set wraps adapters in `image::ImageRouter` / `video::VideoRouter` (`.with(MediaProvider::X, adapter)`);
+  the adapter gets the provider's own id (`ModelId::name()`). Stand-ins used directly (Dry Runs) see the qualified id.
+  #58 adds `MediaProvider::Google` + one `.with(..)` per router in `app/src/lib.rs` + a `list_price` arm.
+- `IMAGE_MODELS`/`VIDEO_MODELS` carry `provider` and `note`; estimates come from the adapters' tables via
+  `providers::{image,video}::list_price` (`ImageModel::estimate_per_video`: 7 plain + 3 Character stills at 1080×1920;
+  `VideoModel::estimate_per_clip`: 5 s). `Studio::media_model_choices()` groups them by provider with `has_account`.
+- fal bills megapixels of 1024×1024 px, rounded up (1080×1920 = 2 MP). Character stills on any fal model go to
+  Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
+- Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>`; the picker's group head still
+  lacks the active account label (TODO for #55/#58, `KeyStore::active_account`).

@@ -65,18 +65,18 @@ pub use idea_gate::{
     ResearchedIdea, StageState,
 };
 pub use ledger::{Charge, Entry as SpendingEntry};
+pub use model_choices::{ModelChoice, ModelChoices, ModelGroup};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
 pub use narrator_voices::{NarratorVoicesError, VoiceGroup, VoiceGroupState};
 pub use niche_music::{
     Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
     generated_music_cost,
 };
-pub use model_choices::{ModelChoice, ModelChoices, ModelGroup};
 pub use niche_style::{
     CHARACTER_STILLS_PER_VIDEO, CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, ESTIMATE_CLIP,
-    IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
-    QUALITY_CHECK_ATTEMPTS, QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError,
-    VIDEO_MODELS, VideoModel, VisualStyle,
+    IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS,
+    QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError, VIDEO_MODELS, VideoModel,
+    VisualStyle,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,

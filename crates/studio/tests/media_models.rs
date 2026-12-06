@@ -20,7 +20,7 @@ use providers::stand_in::{
 use providers::video::{FalVideo, VideoRouter};
 use providers::{Cost, Providers};
 use studio::{
-    AssetStore, ManualClock, MasterKey, NicheSettings, NicheStyle, Provider, ProductionStatus,
+    AssetStore, ManualClock, MasterKey, NicheSettings, NicheStyle, ProductionStatus, Provider,
     StartProduction, Studio,
 };
 
@@ -142,7 +142,9 @@ async fn the_model_id_migration_qualifies_existing_niches_and_their_productions_
     let still_models: Vec<String> = images.requests().into_iter().map(|r| r.model).collect();
     assert!(!still_models.is_empty());
     assert!(
-        still_models.iter().all(|model| model == "fal-ai/flux-pro/v1.1"),
+        still_models
+            .iter()
+            .all(|model| model == "fal-ai/flux-pro/v1.1"),
         "the fal.ai adapter gets the bare endpoint: {still_models:?}"
     );
     let clip_models: Vec<String> = video.requests().into_iter().map(|r| r.model).collect();
@@ -186,7 +188,7 @@ async fn the_video_budget_estimate_prices_seedance_clips_from_fals_price_table()
             Cost::from_micros(21_600 * seconds),
             "{scene:?}"
         );
-        planned = planned + scene.motion_clip_cost;
+        planned += scene.motion_clip_cost;
     }
     assert_eq!(storyboard.estimated_cost, planned + storyboard.music_cost);
 }

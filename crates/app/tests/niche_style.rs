@@ -121,6 +121,30 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     );
     assert!(html.contains("Kling 2.1 Standard"));
     assert!(html.contains("Tanpa Motion Clip"));
+    // S7-03: both pickers group models by provider, each with its estimate.
+    assert!(html.contains(r#"data-pencil-id="Wzui9""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="hXFIy""#), "{html}");
+    assert!(html.contains("FLUX.2 Dev · ≈$0.29/video"), "{html}");
+    assert!(
+        html.contains("Seedance 1.0 Pro Fast · ≈$0.11/klip 5 dtk"),
+        "{html}"
+    );
+    assert!(
+        html.contains("Perkiraan untuk 10 still (3 dengan Character)"),
+        "{html}"
+    );
+    // No fal.ai account is saved: its models are shown but disabled.
+    let fal_groups: Vec<&str> = html
+        .split("<optgroup")
+        .skip(1)
+        .filter_map(|tag| tag.split('>').next())
+        .filter(|tag| tag.contains("fal.ai · Tambahkan akun di Pengaturan → API Keys"))
+        .collect();
+    assert_eq!(fal_groups.len(), 2, "image and video: {html}");
+    assert!(
+        fal_groups.iter().all(|tag| tag.contains("disabled")),
+        "{fal_groups:?}"
+    );
     // Captions on, Karaoke style.
     assert!(html.contains(r#"data-pencil-id="wq3uo""#));
     assert!(html.contains(r#"role="switch""#));
