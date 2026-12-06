@@ -12,22 +12,22 @@
 
 ## Blocking graph (ticket <- blockers)
 - 42 (no blockers)
-- 43 (no blockers; human task)
-- 44 <- 43
+- 44 (no blockers)
 - 45 (no blockers)
-- 46 <- 43
+- 46 (no blockers)
 - 47 <- 44
 - 48 <- 46
 - 49 <- 47, 48
 - 50 <- 49, 44
 - 51 <- 45, 42, 46, 47, 49, 50
+- 43 <- 46, 47, 50
 
-#43 is the Operator's task: an Azure Speech F0 key and a `claude setup-token` token. Everything except #42 and #45 waits on it.
+#43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
 Merged: #45 (fe532d0), #42 (8f23995).
 
-Next: waiting on #43 (Operator credentials). After that, #44 and #46 can start in parallel.
+Next: #44 and #46 are running in parallel.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
