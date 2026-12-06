@@ -143,6 +143,7 @@ impl ElevenLabsSoundEffects {
             },
             provider: Provider::ElevenLabs,
             cost,
+            estimate: None,
         })
     }
 }

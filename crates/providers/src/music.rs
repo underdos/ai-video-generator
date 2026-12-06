@@ -136,6 +136,7 @@ impl ElevenLabsMusic {
             },
             provider: Provider::ElevenLabs,
             cost: Self::price(self.price_per_minute, length),
+            estimate: None,
         })
     }
 }

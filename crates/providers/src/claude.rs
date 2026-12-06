@@ -1,6 +1,8 @@
 //! Claude as the writer: the real [`Writer`] adapter, on the Anthropic
 //! Messages API (`POST /v1/messages`), and Claude with web search as a trend
-//! source ([`ClaudeWebSearch`]).
+//! source ([`ClaudeWebSearch`]). [`ClaudeCli`] does the same through the
+//! Operator's subscription and the Claude Code CLI (ADR-0007);
+//! [`ClaudeBackends`] picks one of the two per call.
 //!
 //! Each call asks for JSON that matches a schema (structured outputs), so
 //! the answer parses straight into the writer's plain types. The Story is
@@ -25,9 +27,13 @@ use crate::writer::{
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
 
+mod backends;
+mod cli;
 mod quality;
 mod web_search;
 
+pub use backends::{ClaudeBackend, ClaudeBackends};
+pub use cli::{ClaudeCli, Now, TokenCheck, TokenChecker, reset_time};
 pub use quality::ClaudeQualityCheck;
 pub use web_search::ClaudeWebSearch;
 
@@ -207,6 +213,7 @@ impl ClaudeWriter {
             value,
             provider: Provider::Anthropic,
             cost,
+            estimate: None,
         })
     }
 }
@@ -914,6 +921,7 @@ impl Writer for ClaudeWriter {
                 value: parse_story(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
+                estimate: None,
             })
         })
     }
@@ -938,6 +946,7 @@ impl Writer for ClaudeWriter {
                 value: parse_check(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
+                estimate: None,
             })
         })
     }
@@ -971,6 +980,7 @@ impl Writer for ClaudeWriter {
                 value: parse_story(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
+                estimate: None,
             })
         })
     }
@@ -1003,6 +1013,7 @@ impl Writer for ClaudeWriter {
                 value: parse_publish_kit(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
+                estimate: None,
             })
         })
     }
@@ -1028,6 +1039,7 @@ impl Writer for ClaudeWriter {
                 value: parse_ideas(&billed.value)?,
                 provider: billed.provider,
                 cost: billed.cost,
+                estimate: None,
             })
         })
     }

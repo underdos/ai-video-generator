@@ -50,6 +50,8 @@ struct ScriptState {
     failures: VecDeque<Option<ProviderError>>,
     cost: Cost,
     calls: u32,
+    /// Bills successful calls as this provider, with this estimate.
+    billed_as: Option<(Provider, Option<Cost>)>,
 }
 
 impl Script {
@@ -80,6 +82,13 @@ impl Script {
         self.lock().cost = cost;
     }
 
+    /// Every successful call from now on is billed as `provider` with
+    /// `estimate`, e.g. the Claude subscription: `$0`, and what the call
+    /// would have cost at API prices.
+    pub fn bill_as(&self, provider: Provider, estimate: Option<Cost>) {
+        self.lock().billed_as = Some((provider, estimate));
+    }
+
     /// What a successful call reports now.
     pub fn cost(&self) -> Cost {
         self.lock().cost
@@ -106,10 +115,12 @@ impl Script {
         value: impl FnOnce() -> T,
     ) -> Result<Billed<T>, ProviderError> {
         let cost = self.call()?;
+        let (provider, estimate) = self.lock().billed_as.unwrap_or((provider, None));
         Ok(Billed {
             value: value(),
             provider,
             cost,
+            estimate,
         })
     }
 
@@ -929,6 +940,7 @@ impl StandInVideo {
             },
             provider: Provider::Fal,
             cost,
+            estimate: None,
         })
     }
 }

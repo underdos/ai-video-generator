@@ -109,6 +109,7 @@ impl ClaudeWebSearch {
                     value: trends,
                     provider: Provider::Anthropic,
                     cost,
+                    estimate: None,
                 });
             }
             // A paused turn continues when its content is sent back as is.

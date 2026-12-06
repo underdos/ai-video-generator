@@ -32,6 +32,11 @@ pub enum Provider {
     /// Telegram bot token: notifications and gate actions. Entered on its
     /// own settings tab, so it is not in [`Provider::ALL`].
     Telegram,
+    /// Claude through the Operator's subscription and the Claude Code CLI
+    /// (ADR-0007). Its secret is the `claude setup-token` token, entered
+    /// in Settings → Claude, so it is not in [`Provider::ALL`]. Its calls
+    /// are charged $0.
+    ClaudeSubscription,
 }
 
 impl Provider {
@@ -52,13 +57,14 @@ impl Provider {
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
             Provider::Telegram => "telegram",
+            Provider::ClaudeSubscription => "claude_subscription",
         }
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .chain([Provider::Telegram])
+            .chain([Provider::Telegram, Provider::ClaudeSubscription])
             .find(|provider| provider.slug() == slug)
     }
 }
@@ -153,6 +159,13 @@ impl HttpKeyValidator {
 
     async fn check_now(&self, provider: Provider, key: &str) -> KeyCheck {
         let request = match provider {
+            // Checked by running the Claude Code CLI with it, not over HTTP
+            // (`claude::ClaudeCli::check_token`).
+            Provider::ClaudeSubscription => {
+                return KeyCheck::Unavailable {
+                    reason: "the subscription token is checked with the Claude Code CLI".into(),
+                };
+            }
             // Listing models is free and needs a valid key.
             Provider::Anthropic => self
                 .client
