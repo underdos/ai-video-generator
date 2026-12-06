@@ -946,11 +946,11 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 
 ## Spec #41 review fixes
 
-- Paid calls outside a step use `Studio::paid(provider, dry_run)` (what `ctx.paid` calls). Claude
-  (`Provider::Anthropic`) on the subscription backend is never held by the Monthly Spending Limit (US 10). At claim
-  time `Studio::unheld_jobs` lets advance jobs of steps with `Step::spends_only_on_claude()` (Story, Publish Kit)
-  through the held queue (`Queue::claim(.., may_spend, Some(&Unheld { kind, payloads }))`, payload `@>` match).
-  A step that adds a non-Claude paid call must drop out of `spends_only_on_claude`.
+- Paid calls outside a step use `Studio::paid(provider, dry_run)` (what `ctx.paid` calls). YouTube, and Claude
+  (`Provider::Anthropic`) on the subscription backend, are never held by the Monthly Spending Limit (US 10). At claim
+  time `Studio::unheld_jobs` lets advance jobs of steps with `Step::free_on_claude_subscription()` (Idea, Story,
+  Publish Kit) through the held queue (`Queue::claim(.., may_spend, Some(&Unheld { kind, payloads }))`, payload `@>`
+  match). A step that adds another paid call must drop out of that list, or a held job is reclaimed in a loop.
 - Voice prices: `VoiceProvider::price_per_1000_characters()` (ElevenLabs' price; Azure and Operator $0). Reopen
   prices each Line by its own voice: `ReopenLine.voice_price_per_1000_characters` / `ReopenLine::cost(text)`, web
   `LineOptionView.voice_price_per_1000_micros`. `recording_gate::line_voice_providers` and `cast::line_voice` resolve

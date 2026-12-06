@@ -18,8 +18,8 @@ impl Studio {
     /// Claims one due job and runs it to the end. False when no job was
     /// due. While the month's spending has reached the Monthly Spending
     /// Limit, jobs that spend money stay in the queue (checked in the claim
-    /// transaction, ADR-0003), except steps that spend only on Claude while
-    /// it runs on the subscription ([`Studio::unheld_jobs`]).
+    /// transaction, ADR-0003), except steps whose calls are all free while
+    /// Claude runs on the subscription ([`Studio::unheld_jobs`]).
     pub async fn work_once(&self) -> Result<bool, Error> {
         let queue = Queue::new(self.pool.clone());
         let now = self.clock.now();
