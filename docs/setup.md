@@ -49,6 +49,7 @@ disk kosong, dan memakan waktu 20–60 menit.
 | Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check, hanya bila backend Claude = API key | opsional |
 | fal.ai | gambar dan video (Motion Clip, Animated Still, Character Reference) | ya |
 | ElevenLabs | suara Narrator dan Character, musik, Sound Effect | ya |
+| Azure Speech (key + region) | suara Narrator dan Character gratis (tier F0, 500 ribu karakter/bulan), sebagai pilihan selain ElevenLabs | opsional |
 | YouTube Data API | sinyal tren untuk riset Idea | opsional |
 | Telegram (token bot) | notifikasi dan aksi Review Gate dari Telegram | opsional |
 
@@ -169,8 +170,9 @@ user `deploy`, dan akses GHCR.
 
 1. Buka `https://<domain-anda>`. Studio membuka halaman setup.
 2. Buat password Operator: minimal 12 karakter, ketik dua kali. Anda langsung masuk.
-3. Masukkan API key provider (fal.ai, ElevenLabs; Anthropic, YouTube, dan Telegram opsional). Setiap key dicek ke
-   provider-nya sebelum disimpan, lalu disimpan terenkripsi dengan `MASTER_KEY`.
+3. Masukkan API key provider (fal.ai dan ElevenLabs wajib; Anthropic, Azure Speech, dan YouTube opsional). Azure Speech
+   juga butuh region resource-nya, misalnya `southeastasia`. Setiap key dicek ke provider-nya sebelum disimpan, lalu
+   disimpan terenkripsi dengan `MASTER_KEY`.
 4. Hubungkan Claude di **Pengaturan → Claude**. Backend bawaan adalah **Langganan (Claude CLI)**:
    1. Di laptop Anda (bukan di server), pasang Claude Code (<https://code.claude.com/docs>) lalu jalankan
       `claude setup-token`.
@@ -186,7 +188,9 @@ user `deploy`, dan akses GHCR.
    Anthropic di **Pengaturan → API Keys** (lihat [ADR-0007](adr/0007-claude-through-the-subscription-cli.md)).
 5. Opsional: hubungkan Telegram di **Pengaturan → Telegram**.
 
-Setelah itu buat Niche pertama. Semua langkahnya ada di [Panduan Pengguna](user-manual.md).
+Setelah itu buat Niche pertama. Semua langkahnya ada di [Panduan Pengguna](user-manual.md), termasuk
+[Claude lewat langganan](user-manual.md#10-claude-lewat-langganan) dan pengaturan termurah di
+[Mode hemat](user-manual.md#11-mode-hemat).
 
 Lima kali salah password berturut-turut mengunci login selama 15 menit, termasuk untuk password yang benar.
 
@@ -231,7 +235,8 @@ docker compose up -d
 
 Taruh file mp3, wav, m4a, aac, ogg, opus, atau flac di sub-folder mood, pastikan bisa dibaca semua user
 (`chmod -R a+rX music`), lalu isi **Folder musik di server** di Niche dengan path di dalam container, misalnya
-`/music/horror`. File baru langsung terbaca tanpa restart.
+`/music/horror`. File baru langsung terbaca tanpa restart. Sumber musik yang aman dipakai (Pixabay Music, CC0) dan
+catatan Content ID YouTube ada di [Mode hemat](user-manual.md#113-background-music-dari-library-lokal).
 
 ### Memisahkan UI dan worker
 
@@ -304,6 +309,10 @@ Kalau volume `appdata` dibuat oleh `docker run` sebelum container `app` pernah j
 
 ## 7. Lupa password Operator
 
+Password yang masih diingat diganti dari studio sendiri, di **Pengaturan → Password**
+(lihat [Panduan Pengguna](user-manual.md#91-mengganti-password-pengaturanpassword)). Bagian ini untuk password yang
+terlupa.
+
 Tidak ada reset lewat email (tidak ada akun lain). Reset dari server dengan perintah `reset-password` di container
 `app`: perintah ini menghapus password lama dan semua sesi yang sedang masuk, lalu setup wizard terbuka lagi.
 
@@ -345,6 +354,8 @@ docker compose exec app curl -fsS http://127.0.0.1:3000/health
 | API key ditolak saat disimpan | Key salah, atau (ElevenLabs) key dibatasi hanya untuk speech; studio butuh key yang juga bisa musik dan Sound Effect. |
 | Production berstatus **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan Claude habis. Production lanjut sendiri pada jam itu (WIB); tidak perlu apa-apa. Status token ada di **Pengaturan → Claude**. |
 | Token Claude ditolak saat disimpan, atau Production gagal dengan "Claude rejected the subscription token" | Token salah, sudah dicabut, atau kedaluwarsa (berlaku 1 tahun). Jalankan lagi `claude setup-token` di laptop dan tempel token baru di **Pengaturan → Claude**. |
+| Production gagal dengan "Azure Speech refused the Line (403)" | Kuota gratis Azure (F0) bulan ini habis. Tunggu bulan berikutnya lalu **Coba lagi**, atau pakai suara ElevenLabs. Pesan "refused the key (401)" berarti key atau region salah. |
+| Production gagal dengan "the Claude Code CLI is not installed" | Hanya tanpa Docker: atur `CLAUDE_BIN` ke path `claude`, atau pilih **API key** di **Pengaturan → Claude**. |
 | Production berstatus **Dijeda · batas** | Monthly Spending Limit tercapai. Naikkan di halaman **Pengeluaran**, atau tunggu bulan berikutnya. |
 | Disk penuh | Turunkan `WORKING_FILES_RETENTION_DAYS`, atau hapus image lama dengan `docker image prune -a`. |
 

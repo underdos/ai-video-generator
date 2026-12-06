@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f).
 
-Next: #49 is running alone; #50 follows it.
+Next: #49 is running. #50 follows it, then #51 part 2: chapter 12 "Merekam suara sendiri", after chapters 9–11.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -61,3 +61,7 @@ Next: #49 is running alone; #50 follows it.
 - **#47, previews:** Azure voice previews are generated on demand and cached under `<data>/voice-previews/`.
 - **#47, deferred:** the REST + Aligner fallback route is not built; it's only needed if #43 shows the WebSocket route failing.
 - **Disk:** during #46/#47 the disk filled to 0 bytes and the test Postgres went into recovery. Production in Docker stayed healthy. Keep `target/` small.
+- **#51 part 1, Video Budget:** a low Video Budget alone doesn't make every Scene an Animated Still; below what's already spent plus the music, it pauses for a budget decision. The manual recommends the "Tanpa Motion Clip" video model instead.
+- **#51 part 1, stills with Characters:** these always use FLUX Kontext (about $0.08), whatever the Niche model.
+- **#51 part 1, Azure voices:** Azure has only two Indonesian voices, Gadis and Ardi.
+- **#51 part 1, Content ID:** the Pixabay Content ID steps come from a secondary source (HeyGen help).
