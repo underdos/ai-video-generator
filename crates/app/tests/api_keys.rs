@@ -1,5 +1,5 @@
 //! Smoke tests: the setup wizard's API Keys step (S1-03 `zHCAh`) and
-//! Pengaturan · API Keys (S1-04 `HqoXy`) render and reach Studio, which
+//! Pengaturan · API Keys (S7-01 `cYlQv`, Provider Accounts) render and reach Studio, which
 //! tests keys against the provider (here a mock server). Key behaviour is
 //! tested at the Studio seam and the adapters at Seam 2.
 
@@ -9,7 +9,7 @@ use app::Config;
 use common::{OPERATOR_PASSWORD, request, signed_in_cookie, start_serve, start_serve_with};
 use db::testing::TestDb;
 use providers::keys::ProviderEndpoints;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const ANTHROPIC_KEY: &str = "sk-ant-api03-k9X2mPq7Lr4vTz8Wn1Yc5Hb3Jd6Fg0Sa-7Qx2";
@@ -131,10 +131,101 @@ async fn settings_save_a_key_the_provider_accepts_and_show_it_only_masked() {
         "{rejected:?}"
     );
     assert_eq!(settings.status, 200);
-    assert!(settings.body.contains(r#"data-pencil-id="HqoXy""#));
+    assert!(settings.body.contains(r#"data-pencil-id="cYlQv""#));
     assert!(settings.body.contains(r#"data-pencil-id="CSf2S""#));
     assert!(settings.body.contains("••••••••7Qx2"));
-    assert!(settings.body.contains("Ganti"));
+    assert!(settings.body.contains("Kelola akun"));
+    assert!(
+        settings
+            .body
+            .contains("1 akun · Utama · dipakai bila backend Claude")
+    );
     assert!(!settings.body.contains(ANTHROPIC_KEY));
+    app.shutdown().await;
+}
+
+const FAL_PRIBADI: &str = "fal-pribadi-3f9a1c0d2e4b-c0de";
+const FAL_KANTOR: &str = "fal-kantor-8b7d6e5f4a3b-7a41";
+
+#[tokio::test]
+async fn settings_keep_several_fal_accounts_with_one_active() {
+    let test_db = TestDb::create().await;
+    let fal = MockServer::start().await;
+    for key in [FAL_PRIBADI, FAL_KANTOR] {
+        Mock::given(method("GET"))
+            .and(path("/v1/models/pricing"))
+            .and(header("authorization", format!("Key {key}").as_str()))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_raw(r#"{"prices":[],"has_more":false}"#, "application/json"),
+            )
+            .mount(&fal)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/v1/models/pricing"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_raw(r#"{"detail":"Invalid API key"}"#, "application/json"),
+        )
+        .mount(&fal)
+        .await;
+    let mut config = Config::for_tests(&test_db.url);
+    config.provider_endpoints = ProviderEndpoints::all_at(&fal.uri());
+    let app = start_serve_with(config).await;
+    let cookie = signed_in_cookie(&test_db.url).await;
+    let add = |label: &'static str, key: &'static str| {
+        let app = &app;
+        let cookie = &cookie;
+        async move {
+            request(
+                app,
+                "POST",
+                "/api/provider-accounts/add",
+                Some(cookie),
+                &[("provider", "fal"), ("label", label), ("key", key)],
+            )
+            .await
+        }
+    };
+
+    let pribadi = add("Pribadi", FAL_PRIBADI).await;
+    let kantor = add("Kantor", FAL_KANTOR).await;
+    let rejected = add("Lain", "fal-typo-0000-0000-dead").await;
+    let settings = request(&app, "GET", "/pengaturan", Some(&cookie), &[]).await;
+
+    assert_eq!(pribadi.status, 200, "{pribadi:?}");
+    assert!(kantor.body.contains("Done"), "{kantor:?}");
+    assert!(kantor.body.contains("••••••••7a41"), "{kantor:?}");
+    assert!(!kantor.body.contains(FAL_KANTOR));
+    assert!(rejected.body.contains("Rejected"), "{rejected:?}");
+    assert!(rejected.body.contains("401"), "{rejected:?}");
+    assert!(settings.body.contains(r#"data-pencil-id="Hae3K""#), "group");
+    assert!(settings.body.contains("2 akun"));
+    assert!(settings.body.contains("Tambah akun"));
+    assert!(settings.body.contains("Aktifkan"));
+    assert!(settings.body.contains("Pribadi"));
+    assert!(settings.body.contains("Kantor"));
+    assert!(!settings.body.contains(FAL_PRIBADI));
+    // Other providers keep their single row.
+    assert!(settings.body.contains(r#"data-pencil-id="FDcvJ""#));
+
+    // The active account (Pribadi, the first) is kept while Kantor exists.
+    let first_id = pribadi
+        .body
+        .split(r#""id":"#)
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .expect("the account id")
+        .to_owned();
+    let refused = request(
+        &app,
+        "POST",
+        "/api/provider-accounts/delete",
+        Some(&cookie),
+        &[("provider", "fal"), ("id", &first_id)],
+    )
+    .await;
+    assert!(refused.body.contains("ActiveAccountInUse"), "{refused:?}");
     app.shutdown().await;
 }

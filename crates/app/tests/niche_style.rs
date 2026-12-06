@@ -205,6 +205,37 @@ async fn the_general_tab_links_to_the_style_tab() {
 }
 
 #[tokio::test]
+async fn the_model_pickers_name_the_providers_active_account() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let keys = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    keys.add_provider_account(Provider::Fal, "Kantor", "fal-key-0123456789abcdef", None)
+        .await
+        .unwrap();
+    let id = horror(&keys).await;
+
+    let reply = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    let html = reply.body;
+    let fal_groups: Vec<&str> = html
+        .split("<optgroup")
+        .skip(1)
+        .filter_map(|tag| tag.split('>').next())
+        .filter(|tag| tag.contains("fal.ai · akun aktif: Kantor"))
+        .collect();
+    assert_eq!(fal_groups.len(), 2, "image and video: {html}");
+    assert!(
+        fal_groups.iter().all(|tag| !tag.contains("disabled")),
+        "{fal_groups:?}"
+    );
+}
+
+#[tokio::test]
 async fn narrator_voices_are_listed_from_elevenlabs_with_a_preview() {
     let elevenlabs = MockServer::start().await;
     Mock::given(method("GET"))

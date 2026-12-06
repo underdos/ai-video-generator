@@ -85,9 +85,9 @@ pub struct NicheStyleEditorData {
 pub struct ModelGroupView {
     /// The provider's name, e.g. `fal.ai`.
     pub provider: String,
-    /// A key is saved for the provider; without one its models are shown
-    /// disabled.
-    pub has_account: bool,
+    /// The label of the provider's active account; without one its models
+    /// are shown disabled.
+    pub account: Option<String>,
     pub models: Vec<ModelOptionView>,
 }
 
@@ -116,11 +116,9 @@ pub const VIDEO_ESTIMATE_NOTE: &str = "Perkiraan per klip 5 detik. \
 pub const ADD_ACCOUNT_HINT: &str = "Tambahkan akun di Pengaturan → API Keys";
 
 /// Model groups as [`crate::components::Select`] option groups: each
-/// provider's models under its name, each option `name · ≈$0.29/<unit>`.
-/// A provider without a saved account is a disabled group whose heading
-/// says to add one.
-// TODO(#55/#58): name the provider's active account in the heading
-// ("fal.ai · akun aktif: Kantor").
+/// provider's models under "fal.ai · akun aktif: Kantor", each option
+/// `name · ≈$0.29/<unit>`. A provider without a saved account is a
+/// disabled group whose heading says to add one.
 pub fn model_option_groups(
     groups: &[ModelGroupView],
     unit: &str,
@@ -128,10 +126,9 @@ pub fn model_option_groups(
     groups
         .iter()
         .map(|group| crate::components::OptionGroup {
-            label: if group.has_account {
-                group.provider.clone()
-            } else {
-                format!("{} · {ADD_ACCOUNT_HINT}", group.provider)
+            label: match &group.account {
+                Some(account) => format!("{} · akun aktif: {account}", group.provider),
+                None => format!("{} · {ADD_ACCOUNT_HINT}", group.provider),
             },
             options: group
                 .models
@@ -143,7 +140,7 @@ pub fn model_option_groups(
                     )
                 })
                 .collect(),
-            disabled: !group.has_account,
+            disabled: group.account.is_none(),
         })
         .collect()
 }
@@ -485,7 +482,7 @@ pub(crate) mod convert {
             .into_iter()
             .map(|group| ModelGroupView {
                 provider: group.provider.title().to_owned(),
-                has_account: group.has_account,
+                account: group.account,
                 models: group
                     .models
                     .into_iter()

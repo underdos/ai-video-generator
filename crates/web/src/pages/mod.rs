@@ -16,6 +16,7 @@ mod niche_style_editor;
 mod not_found;
 mod production_detail;
 mod productions;
+mod provider_accounts;
 mod recording_gate;
 mod reopen;
 mod settings_api_keys;

@@ -25,7 +25,15 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-In progress: #55 and #57 running in parallel (implementers in their own worktrees).
+Merged: #55 (7a677fa).
+
+In progress: #57 and #56 (implementers in their own worktrees).
 
 ## Decisions made by implementers, for the user to review
-(none yet)
+- **#55, labels:** unique ignoring case, at most 40 characters.
+- **#55, migrated keys:** a SQL migration can't re-encrypt (the master key isn't in the database), so migrated rows keep their old associated data until Studio first reads them, then are re-sealed bound to their account.
+- **#55, inactive rows:** show both "Aktifkan" and "Ganti key" (the design shows only "Aktifkan"); "Ganti key" also renames.
+- **#55, delete:** asks for confirmation inline.
+- **#55, Telegram:** a second Telegram account is refused, and Telegram stays on its own tab although S7-01 lists it.
+- **#55, untested in a browser:** the server has none.
+- **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.

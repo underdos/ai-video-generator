@@ -963,18 +963,35 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
 - Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.
 
+## Provider Accounts (from spec #54 ticket #55)
+
+- Migration `0037_provider_accounts.sql` replaced `provider_keys` with `provider_accounts` (several named accounts per
+  provider, one `active`; labels unique per provider ignoring case). Key AAD = `<slug>:<id>`; rows migrated from
+  `provider_keys` have `legacy_seal = true` (AAD = slug) until Studio reads them once and reseals.
+- `check_result` is `'valid'` only; ticket #59 widens `provider_accounts_check_result_check` (e.g. out of credit).
+- Studio (`api_keys.rs`): `provider_accounts(provider)`, `all_provider_accounts()`, `add_provider_account(provider, label,
+  key, region)`, `activate_provider_account(id)`, `replace_provider_account_key(id, key, region)`,
+  `rename_provider_account(id, label)`, `delete_provider_account(id)` → `ProviderAccountError`; `active_account(provider)`
+  → `ActiveAccount{id, label}` (also `KeyStore::active_account`, for error messages). `save_api_key`/`store_key` write the
+  active account's key, or create the active account `MAIN_ACCOUNT_LABEL` ("Utama") when there is none (setup wizard,
+  Telegram, Claude token until #56). Everything that reads a key reads the active account's.
+- Web: `web::api_keys::{list_provider_accounts, provider_accounts, add_/activate_/edit_/delete_provider_account}` →
+  `AccountOutcome`; Settings renders `pages::provider_accounts::ProviderAccountList` (S7-01 `cYlQv`): `ApiKeyRow` with
+  `summary` + `manage` ("Kelola akun") for ≤1 account, the group `Hae3K` otherwise. #56 can reuse `AccountGroup` for Claude.
+- `StandInVoiceCatalog::keys_used()` records the key of each listing (a recording stand-in for "which account was used").
+
 ## Provider-qualified media models (from spec #54 ticket #57)
 
 - Niche image/video models are stored as `fal:<endpoint>` (`providers::media_model::{ModelId, MediaProvider}`,
-  re-exported by studio); a bare id parses as fal.ai. Migration 0037 qualified old rows and moved the defaults to
+  re-exported by studio); a bare id parses as fal.ai. Migration 0038 qualified old rows and moved the defaults to
   FLUX.2 Dev / Seedance 1.0 Pro Fast. `edit_niche_style` qualifies a bare id before validating.
 - The real set wraps adapters in `image::ImageRouter` / `video::VideoRouter` (`.with(MediaProvider::X, adapter)`);
   the adapter gets the provider's own id (`ModelId::name()`). Stand-ins used directly (Dry Runs) see the qualified id.
   #58 adds `MediaProvider::Google` + one `.with(..)` per router in `app/src/lib.rs` + a `list_price` arm.
 - `IMAGE_MODELS`/`VIDEO_MODELS` carry `provider` and `note`; estimates come from the adapters' tables via
   `providers::{image,video}::list_price` (`ImageModel::estimate_per_video`: 7 plain + 3 Character stills at 1080×1920;
-  `VideoModel::estimate_per_clip`: 5 s). `Studio::media_model_choices()` groups them by provider with `has_account`.
+  `VideoModel::estimate_per_clip`: 5 s). `Studio::media_model_choices()` groups them by provider with the active
+  account's label (`account: None` = no account, group disabled).
 - fal bills megapixels of 1024×1024 px, rounded up (1080×1920 = 2 MP). Character stills on any fal model go to
   Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
-- Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>`; the picker's group head still
-  lacks the active account label (TODO for #55/#58, `KeyStore::active_account`).
+- Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>` ("fal.ai · akun aktif: Kantor").

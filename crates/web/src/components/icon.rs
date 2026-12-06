@@ -84,6 +84,7 @@ pub enum IconName {
     Recycle,
     TextCursorInput,
     LogOut,
+    Trash2,
 }
 
 #[component]
@@ -167,6 +168,14 @@ pub fn Icon(
         IconName::KeyRound => view! {
             <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
             <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+        }
+        .into_any(),
+        IconName::Trash2 => view! {
+            <path d="M3 6h18" />
+            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            <line x1="10" x2="10" y1="11" y2="17" />
+            <line x1="14" x2="14" y1="11" y2="17" />
         }
         .into_any(),
         IconName::LogOut => view! {

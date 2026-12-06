@@ -205,7 +205,7 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
 
     let fal = &choices.images[0];
     assert_eq!(fal.provider, MediaProvider::Fal);
-    assert!(!fal.has_account, "no fal.ai key saved yet");
+    assert_eq!(fal.account, None, "no fal.ai account saved yet");
     let estimate = |id: &str| {
         fal.models
             .iter()
@@ -246,8 +246,9 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
         .await
         .unwrap();
     let choices = studio.media_model_choices().await.unwrap();
-    assert!(choices.images[0].has_account);
-    assert!(choices.video[0].has_account);
+    // Each group names the provider's active account.
+    assert_eq!(choices.images[0].account.as_deref(), Some("Utama"));
+    assert_eq!(choices.video[0].account.as_deref(), Some("Utama"));
 }
 
 struct NoKeys;

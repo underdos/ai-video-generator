@@ -10,3 +10,14 @@ The **Operator** enters provider API keys (Anthropic, fal.ai, ElevenLabs, YouTub
 
 - The master key must be backed up separately from database backups. Losing it loses no data, but every API key must be re-entered.
 - The server needs only two values to boot: the database URL and the master key.
+
+## Amendment: several Provider Accounts per provider (spec #54, 2026-12-06)
+
+A provider can now hold several named **Provider Accounts** (for example "Pribadi" and "Kantor"), because the **Operator** has more than one account at some providers and wants to move to another one when an account runs out of credit or hits its usage limit. Everything above still holds per account: keys stay global, are tested on save, encrypted with AES-256-GCM, and shown only masked.
+
+- Exactly one account per provider is active (a partial unique index), and every call to that provider uses it. Activating another account affects the next call, not calls in flight.
+- Switching is manual. Nothing fails over to another account or provider on its own, whether for lack of credit, a usage limit, or an error.
+- Each key's associated data binds its provider and account id (`<provider>:<id>`), so a ciphertext copied to another row no longer decrypts. Keys saved before accounts existed became active accounts named "Utama"; they were sealed with the provider alone and are sealed again to their account the first time Studio reads them.
+- Labels are unique within a provider, ignoring case. The active account cannot be deleted while the provider has other accounts; deleting the only one leaves the provider without a key.
+- The Telegram bot stays a single account.
+

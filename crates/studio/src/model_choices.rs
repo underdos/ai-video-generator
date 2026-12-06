@@ -1,6 +1,6 @@
 //! The Niche editor's image and video model pickers (spec #54, US 21–22):
-//! every offered model grouped by provider, with its estimate and whether
-//! the provider has a saved account to pay for it.
+//! every offered model grouped by provider, with its estimate and the
+//! provider's active account, which pays for it.
 
 use providers::media_model::MediaProvider;
 
@@ -23,11 +23,9 @@ pub struct ModelChoice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelGroup {
     pub provider: MediaProvider,
-    /// The provider has a saved key; without one its models are shown but
-    /// can't be chosen.
-    pub has_account: bool,
-    // TODO(#55/#58): the active Provider Account's label
-    // (`KeyStore::active_account`) for the group head.
+    /// The label of the provider's active Provider Account; `None` when
+    /// none is saved, and then its models are shown but can't be chosen.
+    pub account: Option<String>,
     pub models: Vec<ModelChoice>,
 }
 
@@ -45,10 +43,13 @@ impl Studio {
         let mut images = Vec::new();
         let mut video = Vec::new();
         for provider in MediaProvider::ALL {
-            let has_account = self.api_key(provider.key_provider()).await?.is_some();
+            let account = self
+                .active_account(provider.key_provider())
+                .await?
+                .map(|account| account.label);
             images.push(ModelGroup {
                 provider,
-                has_account,
+                account: account.clone(),
                 models: IMAGE_MODELS
                     .iter()
                     .filter(|model| model.provider == provider)
@@ -62,7 +63,7 @@ impl Studio {
             });
             video.push(ModelGroup {
                 provider,
-                has_account,
+                account,
                 models: VIDEO_MODELS
                     .iter()
                     .filter(|model| model.provider == provider)
