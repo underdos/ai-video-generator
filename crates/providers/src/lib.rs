@@ -192,6 +192,9 @@ impl<T> Billed<T> {
 
 /// Where real adapters get the Operator's API keys (stored encrypted by
 /// Studio, ADR-0005). Studio implements it; see `Studio::key_store`.
+/// Every answer comes from the provider's active Provider Account, read at
+/// the time of the call, so activating another account changes the next
+/// call.
 pub trait KeyStore: Send + Sync + 'static {
     /// The decrypted key for `provider`, or `None` when none is saved.
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
@@ -199,6 +202,17 @@ pub trait KeyStore: Send + Sync + 'static {
     /// The region saved with `provider`'s key, for a provider that
     /// [needs one](Provider::needs_region); `None` otherwise.
     fn region(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+        let _ = provider;
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// The id and label of `provider`'s active account, for error
+    /// messages; `None` when the provider has no account (or the store
+    /// keeps no accounts).
+    fn active_account(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<keys::ActiveAccount>, ProviderError>> {
         let _ = provider;
         Box::pin(std::future::ready(Ok(None)))
     }

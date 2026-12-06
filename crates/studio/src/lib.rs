@@ -45,7 +45,11 @@ use std::sync::Arc;
 
 use db::PgPool;
 
-pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
+pub use api_keys::{
+    ACCOUNT_LABEL_MAX_CHARS, ApiKey, ApiKeyState, ApiKeyStatus, MAIN_ACCOUNT_LABEL,
+    ProviderAccount, ProviderAccountError, ProviderAccountId, ProviderAccountList,
+    QUOTA_WARNING_PERCENT, SaveApiKeyError,
+};
 pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
@@ -92,6 +96,7 @@ pub use productions::{
 pub use provider_slots::ProviderConcurrency;
 pub use providers::ProviderError;
 pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
+pub use providers::keys::ActiveAccount;
 pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{

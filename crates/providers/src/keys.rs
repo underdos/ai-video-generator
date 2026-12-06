@@ -80,6 +80,16 @@ impl Provider {
     }
 }
 
+/// The Provider Account every call to a provider uses: one named, saved
+/// set of credentials, the provider's active one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveAccount {
+    /// Studio's account id.
+    pub id: i64,
+    /// The Operator's name for it, e.g. `Utama` or `Kantor`.
+    pub label: String,
+}
+
 /// What a provider said about a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyCheck {
