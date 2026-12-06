@@ -25,7 +25,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Not started.
+In progress: #55 running (implementer in its own worktree). Everything else waits on it.
 
 ## Decisions made by implementers, for the user to review
 (none yet)
