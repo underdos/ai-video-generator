@@ -16,7 +16,10 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 6. [Hasil: Final Video dan Publish Kit](#6-hasil-final-video-dan-publish-kit)
 7. [Telegram](#7-telegram)
 8. [Kalau ada masalah](#8-kalau-ada-masalah)
-9. [Daftar istilah](#daftar-istilah)
+9. [Akun](#9-akun)
+10. [Claude lewat langganan](#10-claude-lewat-langganan)
+11. [Mode hemat](#11-mode-hemat)
+12. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -60,9 +63,10 @@ Menu di sisi kiri:
 | **Niche** | `/niche` | Daftar Niche dan pengaturannya. |
 | **Cadangan Ide** | `/cadangan-ide` | Idea Backlog: Idea hasil riset yang belum dipakai. |
 | **Pengeluaran** | `/pengeluaran` | Biaya bulan ini dan Monthly Spending Limit. |
-| **Pengaturan** | `/pengaturan` | API key provider dan Telegram. |
+| **Pengaturan** | `/pengaturan` | API key provider, Telegram, Password, dan backend Claude. |
 
-Di bawah menu ada meter **Bulan ini** yang menunjukkan berapa persen Monthly Spending Limit sudah terpakai.
+Di bawah menu ada meter **Bulan ini** yang menunjukkan berapa persen Monthly Spending Limit sudah terpakai, dan
+**Keluar** untuk mengakhiri sesi di browser itu (lihat [bagian 9.2](#92-keluar)).
 
 ---
 
@@ -86,10 +90,15 @@ Anda sendiri, jadi setiap provider butuh API key.
 
 | Provider (di layar) | Dipakai untuk | Wajib? | Tempat membuat key |
 |---|---|---|---|
-| **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check | Ya | console.anthropic.com, menu API Keys |
+| **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check, hanya kalau backend Claude = **API key** | Tidak | console.anthropic.com, menu API Keys |
 | **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
 | **ElevenLabs** | Suara, musik, sound effect | Ya | elevenlabs.io, menu API Keys di akun Anda |
+| **Azure Speech** | Suara gratis (tier F0, 500 ribu karakter per bulan) | Tidak | portal.azure.com: buat resource **Speech** dengan pricing tier **Free F0**, lalu buka **Keys and Endpoint** |
 | **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
+
+Secara bawaan Claude berjalan lewat langganan Claude Anda, bukan lewat API key Anthropic. Token langganan diisi di tab
+**Claude**, bukan di sini (lihat [bagian 10](#10-claude-lewat-langganan)). Isi baris Anthropic hanya kalau Anda memilih
+backend **API key**.
 
 Untuk setiap provider:
 
@@ -106,21 +115,29 @@ Studio langsung mengetes key ke provider-nya:
 Key ElevenLabs harus boleh dipakai untuk suara, musik, dan Sound Effect. Key yang dibatasi hanya untuk suara akan
 ditolak.
 
+Azure Speech butuh key dan **Region** resource Speech-nya, misalnya `southeastasia` (huruf kecil, tanpa spasi, sama
+seperti di halaman Keys and Endpoint). Region tampil di judul baris setelah tersimpan, misalnya "Azure Speech ·
+southeastasia". Key dari region lain akan ditolak.
+
 Key disimpan terenkripsi dengan master key server. Setelah tersimpan, key hanya tampil tersamar (misalnya `••••••••a1b2`)
 dan tidak bisa dibaca lagi dari layar. Untuk mengganti key, klik **Ganti** di barisnya dan simpan key baru.
 
-Tombol **Selesai** baru aktif setelah ketiga key wajib (Anthropic, fal.ai, ElevenLabs) valid. Tanpa key YouTube, riset
-tren tetap berjalan, hanya tanpa sumber YouTube.
+Tombol **Selesai** baru aktif setelah kedua key wajib (fal.ai dan ElevenLabs) valid. Tanpa key YouTube, riset tren
+tetap berjalan, hanya tanpa sumber YouTube. Tanpa key Azure, hanya suara ElevenLabs yang bisa dipilih.
 
 Key bisa diubah kapan saja di **Pengaturan**, tab **API Keys** (`/pengaturan`). Token bot Telegram diisi di tab
 **Telegram** (lihat [bagian 7](#7-telegram)).
+
+Setelah setup selesai, hubungkan Claude di **Pengaturan**, tab **Claude** (lihat
+[bagian 10](#10-claude-lewat-langganan)). Tanpa token langganan (atau API key Anthropic dengan backend API key), langkah
+yang memakai Claude, seperti riset dan menulis Story, akan gagal.
 
 ### 2.3 Masuk
 
 Halaman **Masuk** (`/login`) hanya meminta **Password**. Setelah masuk, Anda tetap masuk di browser itu selama 30 hari.
 
-Kalau password salah 5 kali berturut-turut, login dikunci 15 menit. Password belum bisa diganti dari studio (tab
-**Password** di Pengaturan belum aktif). Kalau lupa password, lihat [bagian 8](#88-lupa-password).
+Kalau password salah 5 kali berturut-turut, login dikunci 15 menit. Cara mengganti password, keluar, dan memulihkan
+password yang terlupa ada di [bagian 9](#9-akun).
 
 ---
 
@@ -190,9 +207,20 @@ Production (default $3.00). Lihat [bagian 5](#5-biaya).
 | **Model gambar (fal.ai)** | Model untuk still, misalnya FLUX 1.1 Pro atau FLUX 1.1 Pro Ultra. Model yang lebih bagus biasanya lebih mahal. |
 | **Model video (fal.ai)** | Model untuk Motion Clip, misalnya Kling 2.1 Standard, Kling 2.1 Pro, atau Hailuo 02 Standard (paling murah). Pilih **Tanpa Motion Clip · Animated Still saja** kalau semua Scene cukup berupa Animated Still. |
 
-**Suara Narator**: pilih suara Narrator dari daftar suara di akun ElevenLabs Anda, sesuai bahasa Niche. Klik tombol putar
-untuk mendengar contohnya. Daftar ini butuh API key ElevenLabs. Kalau daftarnya kosong, tambahkan suara dari Voice
-Library ke akun ElevenLabs Anda dulu.
+**Suara Narator**: pilih penyedia dan suaranya sekaligus. Suara dikelompokkan per penyedia, dan hanya suara untuk bahasa
+Niche yang tampil:
+
+| Kelompok | Isi |
+|---|---|
+| **ElevenLabs · Berbayar** | Suara di akun ElevenLabs Anda. Kalau kosong, tambahkan suara dari Voice Library ke akun ElevenLabs Anda dulu. |
+| **Azure Speech · Gratis F0** | Suara neural Azure. Untuk Bahasa Indonesia saat ini hanya ada dua: **Gadis** (perempuan) dan **Ardi** (laki-laki). |
+
+Penyedia yang key-nya belum disimpan bertanda "Belum tersedia · simpan key … dulu". Klik tombol putar untuk mendengar
+contoh suara. Contoh suara Azure dibuat saat pertama kali diputar, jadi butuh beberapa detik. Penyedia ikut tersimpan
+bersama suaranya, jadi Niche yang berbeda boleh memakai penyedia yang berbeda.
+
+Suara Azure punya durasi per kata seperti ElevenLabs, jadi panjang Scene, toleransi durasi ±10%, dan Captions bekerja
+sama persis. Biayanya $0 selama masih dalam kuota gratis (lihat [bagian 11](#11-mode-hemat)).
 
 **Captions**: teks per kata yang dibakar ke video, mengikuti suara.
 
@@ -251,7 +279,8 @@ lain dibuat baru oleh penulis untuk setiap Story. Character tidak di-lip-sync.
 2. Isi **Nama** (misalnya "Mbah Sarmi").
 3. Isi **Penampilan (untuk Character Reference)**: usia, wajah, rambut, pakaian, ciri khas.
 4. Isi **Peran & sifat**: perannya di setiap cerita dan cara bicaranya.
-5. Pilih **Suara (ElevenLabs)**. Setiap Recurring Character di satu Niche harus punya suara yang berbeda.
+5. Pilih **Suara**. Daftarnya dikelompokkan per penyedia (ElevenLabs dan Azure Speech), sama seperti Suara Narator.
+   Setiap Recurring Character di satu Niche harus punya suara yang berbeda.
 6. Klik **Simpan Character**.
 
 Setelah disimpan, studio membuat **Character Reference** (gambar acuan) dengan fal.ai. Ini memakan biaya kecil. Gambar ini
@@ -263,7 +292,10 @@ dipakai di setiap Scene agar wajah dan pakaian tokoh konsisten. Untuk Character 
 Untuk menghapus, pilih Character, klik **Hapus**, lalu **Ya, hapus Character**.
 
 Penulis memakai Recurring Character kalau nama tokoh di Story sama dengan namanya. Character baru di sebuah Story
-otomatis mendapat suara yang berbeda dari Narrator dan dari Character lain.
+otomatis mendapat suara yang berbeda dari Narrator dan dari Character lain, dari penyedia yang sama dengan Suara Narator
+Niche (Azure kalau Narrator memakai Azure, selain itu ElevenLabs). Kalau Character lebih banyak dari suara yang tersedia,
+beberapa Character memakai suara yang sama. Ini mudah terjadi dengan Azure berbahasa Indonesia, yang hanya punya dua
+suara.
 
 ### 3.5 Tab Jadwal (`/niche/<nomor>/jadwal`)
 
@@ -337,7 +369,7 @@ Production adalah pembuatan satu Final Video dari satu Idea.
    | **Aspect ratio** | **9:16 Vertikal** atau **16:9 Horizontal**. |
    | **Durasi target** | 15 detik sampai 3 menit. |
    | **Video Budget (USD)** | Video Budget untuk Production ini saja. |
-   | **Suara Narator** | Suara Narrator untuk Production ini saja. **Default Niche** memakai suara Niche. |
+   | **Suara Narator** | Suara Narrator untuk Production ini saja, dari ElevenLabs atau Azure Speech. **Default Niche** memakai suara Niche. |
 
    Klik **Selesai**. Pengaturan Niche tidak berubah.
 5. (Opsional) Nyalakan **Dry Run** untuk mencoba tanpa biaya (lihat di bawah).
@@ -369,6 +401,7 @@ Halaman **Produksi** (`/`) menampilkan:
 | **Ditolak** | Anda menolak semua Idea atau menolak Story. |
 | **Dibatalkan** | Anda membatalkan Production. |
 | **Dijeda · batas** | Ditahan karena Monthly Spending Limit tercapai. |
+| **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan Claude habis. Lanjut sendiri pada jam itu (WIB). Lihat [bagian 10.3](#103-saat-kuota-langganan-habis). |
 
 ### 4.3 Mengikuti kemajuan (`/produksi/<nomor>`)
 
@@ -432,6 +465,11 @@ Mengedit langsung:
 - Klik teks Line atau deskripsi Scene, lalu ubah. Perubahan tersimpan sendiri ("Perubahan Story disimpan").
 - Geser Scene untuk mengubah urutan: seret dari pegangannya, atau pakai panah atas/bawah.
 - Line dan deskripsi Scene tidak boleh kosong.
+- Di bawah setiap Line ada **catatan pembacaan** dari Claude: nada, penekanan, atau jeda, misalnya "pelan, berbisik,
+  jeda sebelum kata terakhir". Klik untuk mengubahnya, atau kosongkan untuk menghapusnya. Catatan paling panjang 120
+  karakter; yang lebih panjang dipotong di batas kata dengan "…". Catatan ini panduan untuk Anda saat merekam suara
+  sendiri; suara ElevenLabs dan Azure tidak membacanya. Seperti mengedit Line, mengubah catatan saja juga membuat hasil
+  **Content Rules** dan **Klaim faktual** diberi tanda "· sebelum diedit".
 
 Keputusan:
 
@@ -565,7 +603,7 @@ Bulan dihitung dalam UTC, jadi bulan baru dimulai jam 07:00 WIB tanggal 1.
 |---|---|
 | **Bulan ini · …** | Total bulan ini dari Monthly Spending Limit, tanda **Peringatan di 80%**, dan **Proyeksi akhir bulan**. |
 | **Per Niche** | Biaya tiap Niche dan jumlah videonya bulan ini. |
-| **Per provider** | Biaya per provider: Anthropic, fal.ai, ElevenLabs, YouTube Data API. |
+| **Per provider** | Biaya per provider: Anthropic, fal.ai, ElevenLabs, YouTube Data API, ditambah **Azure Speech · suara (gratis F0)** dan **Claude langganan · $0, estimasi di Pengaturan** kalau dipakai. Keduanya selalu $0. |
 | **Monthly Spending Limit** | Tempat mengubah batas. |
 | **Produksi bulan ini** | Production termahal bulan ini: **PRODUKSI**, **TERPAKAI** (dari Video Budget), dan **DOWNGRADE** (berapa Scene di-Downgrade). |
 
@@ -664,7 +702,7 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 
 | Pilihan | Isi pesan |
 |---|---|
-| **Review Gate menunggu** | Production menunggu di Idea, Story, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Jeda keputusan biaya dan jeda Quality Check juga dikirim lewat pilihan ini. |
+| **Review Gate menunggu** | Production menunggu di Idea, Story, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
 | **Final Video siap** | Dengan tombol **Unduh MP4** dan **Publish Kit**. |
 | **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. |
 | **Batas pengeluaran** | Saat 80% dan 100% Monthly Spending Limit. |
@@ -754,10 +792,10 @@ giliran kosong. Production yang menunggu di Review Gate tidak memakai giliran.
 
 ### 8.6 Daftar suara kosong
 
-Daftar suara Narrator dan Character diambil dari akun ElevenLabs Anda, sesuai bahasa Niche. Pastikan:
+Daftar suara Narrator dan Character diambil per penyedia, sesuai bahasa Niche. Pastikan:
 
-- API key ElevenLabs sudah valid di Pengaturan,
-- akun ElevenLabs Anda punya suara untuk bahasa itu (tambahkan dari Voice Library).
+- key penyedia itu sudah valid di **Pengaturan → API Keys** (untuk Azure: key dan region-nya),
+- untuk ElevenLabs: akun Anda punya suara untuk bahasa itu (tambahkan dari Voice Library).
 
 ### 8.7 "Belum bisa dibuka ulang"
 
@@ -766,17 +804,322 @@ baru dari Idea yang sama.
 
 ### 8.8 Lupa password
 
-Studio tidak punya tombol reset password. Password di-reset dari server dengan satu perintah di container `app`:
-
-```sh
-docker compose exec app ai-video-generator reset-password
-```
-
-Ketik `ya` saat ditanya. Perintah ini menghapus password dan mengeluarkan semua sesi, lalu halaman `/setup` meminta
-password baru: buat segera. Reset ini tidak menghapus API key, Niche, atau video. Langkah lengkapnya ada di bagian
-"Lupa password Operator" di [Panduan Setup](setup.md#7-lupa-password-operator).
+Password di-reset dari server dengan perintah `reset-password`. Lihat [bagian 9.3](#93-lupa-password).
 
 Kalau login terkunci karena terlalu banyak password salah, tunggu 15 menit lalu coba lagi.
+
+### 8.9 Azure Speech menolak karena kuota
+
+Tier gratis Azure (F0) memberi 500.000 karakter per bulan dan 20 permintaan per menit. Batas per menit dijaga studio
+sendiri: suara Azure dibuat satu per satu, jadi langkah Suara bisa lebih lambat daripada dengan ElevenLabs. Kalau kuota
+bulanan habis, langkah Suara gagal dengan pesan "Azure Speech refused the Line (403): Azure Speech's free quota … is used
+up or was exceeded". Studio tidak pindah ke ElevenLabs sendiri.
+
+- Tunggu kuota bulan berikutnya, lalu klik **Coba lagi dari Suara**. Line yang sudah disuarakan tidak dibuat ulang.
+- Untuk Production berikutnya, pilih suara ElevenLabs di Niche (atau di **Suara Narator** saat Produksi Baru) kalau
+  tidak mau menunggu.
+
+Kalau pesannya "Azure Speech refused the key (401)", key atau region-nya salah: simpan ulang di **Pengaturan → API
+Keys**.
+
+### 8.10 Masalah Claude
+
+| Gejala | Artinya dan solusinya |
+|---|---|
+| **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan habis. Tidak perlu apa-apa; Production lanjut sendiri. Lihat [bagian 10.3](#103-saat-kuota-langganan-habis). |
+| Gagal dengan "Claude rejected the subscription token" | Token salah, dicabut, atau kedaluwarsa (berlaku 1 tahun). Buat token baru dengan `claude setup-token` dan tempel di **Pengaturan → Claude**, lalu **Coba lagi**. |
+| Gagal dengan "no Claude subscription token is saved" | Backend **Langganan** dipilih, tetapi token belum disimpan. Isi di **Pengaturan → Claude**, atau pilih **API key**. |
+| Gagal dengan "the Claude Code CLI is not installed" | CLI `claude` tidak ditemukan di server. Image Docker sudah memuatnya, jadi ini biasanya hanya terjadi saat studio dijalankan tanpa Docker: atur `CLAUDE_BIN` (lihat [Panduan Setup](setup.md#4-pengaturan-opsional)), atau pilih **API key**. |
+| Gagal dengan "Claude declined to write this" | Claude menolak menulis isi ini. Ubah Idea atau arahannya, lalu coba lagi. |
+
+---
+
+## 9. Akun
+
+Studio hanya punya satu akun, milik Operator, dengan satu password. Tidak ada nama pengguna, akun lain, atau reset lewat
+email.
+
+### 9.1 Mengganti password (`/pengaturan/password`)
+
+1. Buka **Pengaturan**, tab **Password**.
+2. Isi **Password lama**: password yang dipakai sekarang.
+3. Isi **Password baru** (minimal 12 karakter, sama seperti saat setup).
+4. Isi **Konfirmasi password baru** dengan password baru yang sama.
+5. Klik **Ganti password**.
+
+Kalau berhasil, muncul pesan "Password diganti." Semua sesi di perangkat lain otomatis keluar, dan pesan menyebut berapa
+sesi yang dikeluarkan, misalnya "Password diganti. 2 sesi lain sudah dikeluarkan." Browser yang Anda pakai untuk mengganti
+password tetap masuk. Ganti password segera kalau perangkat yang pernah masuk ke studio hilang atau dipinjam orang lain.
+
+| Pesan | Artinya |
+|---|---|
+| **Minimal 12 karakter.** | Password baru terlalu pendek. |
+| **Password tidak sama.** | Konfirmasi berbeda dari password baru. Pesan ini muncul langsung saat Anda mengetik. |
+| **Password lama salah. Sisa N percobaan sebelum dikunci 15 menit.** | Password lama yang Anda isi salah. |
+| **Terlalu banyak password salah. Coba lagi dalam N menit.** | Password lama salah 5 kali berturut-turut. |
+
+Password lama yang salah dihitung bersama password salah di halaman Masuk: 5 kali salah berturut-turut, dari halaman mana
+pun, mengunci login dan penggantian password selama 15 menit. Kesalahan di kolom password baru atau konfirmasi tidak
+dihitung.
+
+### 9.2 Keluar
+
+Klik **Keluar** di bagian bawah menu kiri. Sesi di browser itu berakhir dan halaman **Masuk** terbuka. Sesi di perangkat
+lain tidak terpengaruh; untuk mengeluarkan semuanya, ganti password (bagian 9.1).
+
+Selalu klik Keluar setelah memakai studio di komputer bersama. Tanpa Keluar, browser itu tetap masuk selama 30 hari.
+
+### 9.3 Lupa password
+
+Karena tidak ada email, password yang terlupa di-reset dari server dengan perintah `reset-password`. Anda (atau orang
+yang mengurus server) butuh akses ke server lewat SSH.
+
+1. Di server, jalankan:
+
+   ```sh
+   cd /opt/ai-video-generator
+   docker compose exec app ai-video-generator reset-password
+   ```
+
+2. Perintah bertanya dulu. Ketik `ya` lalu Enter. Jawaban lain membatalkan reset, dan password tidak diubah.
+3. Perintah menulis, misalnya, "Password Operator dihapus dan 1 sesi diakhiri."
+4. Segera buka `https://<alamat-studio>/setup` dan buat password baru (lihat [bagian 2.1](#21-membuat-password-operator)).
+   Sampai password baru dibuat, siapa pun yang membuka alamat studio bisa membuatnya.
+
+Reset ini menghapus password, kunci login, dan semua sesi. API key, token Claude, Niche, Production, dan video tidak
+tersentuh. Di langkah API key setup, key yang sudah tersimpan langsung tampil **Valid**, jadi Anda cukup klik
+**Selesai**. Detail teknisnya (misalnya `--yes` untuk skrip) ada di
+[Panduan Setup](setup.md#7-lupa-password-operator).
+
+---
+
+## 10. Claude lewat langganan
+
+Claude meriset tren, menilai Idea, menulis dan mengecek Story, membuat Publish Kit, dan menjalankan Quality Check. Studio
+bisa memanggil Claude dengan dua cara, yang dipilih di **Pengaturan**, tab **Claude** (`/pengaturan/claude`), bagian
+**Backend Claude**:
+
+| Backend | Cara kerja | Biaya |
+|---|---|---|
+| **Langganan (Claude CLI)** | Studio menjalankan Claude Code CLI di server, masuk dengan langganan Claude Pro/Max Anda lewat token dari `claude setup-token`. | Sudah termasuk langganan. Dihitung $0 di studio. |
+| **API key** | Studio memanggil API Anthropic dengan API key dari tab **API Keys**. | Ditagih Anthropic per token, sesuai tarif API. |
+
+Satu pilihan ini berlaku untuk semua pekerjaan Claude di semua Niche. Instalasi baru memakai **Langganan**. Studio yang
+sudah punya API key Anthropic sebelum fitur ini ada tetap memakai **API key** sampai Anda menggantinya.
+
+Anthropic mengizinkan pemilik langganan memakai Claude Code yang asli dengan langganannya sendiri, tetapi batas pemakaian
+langganan dirancang untuk pemakaian pribadi yang wajar. Studio yang berjalan otomatis tidak jelas termasuk di situ, dan
+studio menyimpan token Anda (terenkripsi). Anthropic bisa mencabut token atau membatasi akun tanpa pemberitahuan. Risiko
+ini Anda terima secara sadar (lihat [ADR-0007](adr/0007-claude-through-the-subscription-cli.md)). Kalau itu terjadi, pindah
+ke API key (bagian 10.4).
+
+### 10.1 Menghubungkan langganan
+
+Langkah ini dilakukan sekali di laptop Anda, bukan di server. Server tidak perlu login apa pun.
+
+1. Di laptop yang punya browser, pasang Claude Code (<https://code.claude.com/docs>).
+2. Di terminal laptop, jalankan:
+
+   ```sh
+   claude setup-token
+   ```
+
+3. Browser terbuka. Login dengan akun Claude Pro/Max Anda.
+4. Terminal menampilkan token yang diawali `sk-ant-oat01-`. Token ini berlaku **1 tahun**. Salin token itu.
+5. Di studio, buka **Pengaturan → Claude**, pastikan **Langganan (Claude CLI)** terpilih, lalu tempel token di kolom
+   **Token langganan**.
+6. Klik **Tes & Simpan**.
+
+Studio mengetes token dengan satu panggilan kecil ke Claude sebelum menyimpannya:
+
+- Kalau berhasil, muncul "Token langganan valid dan tersimpan (terenkripsi)." Setelah itu hanya 4 karakter terakhir token
+  yang tampil, dan token tidak bisa dibaca lagi dari layar.
+- Kalau Claude menolak, muncul "Claude menolak token ini (…). Jalankan lagi claude setup-token lalu tempel tokennya."
+  Token tidak disimpan.
+- Kalau token belum bisa dites (misalnya Claude sedang tidak bisa dihubungi), token juga belum disimpan. Coba lagi nanti.
+
+Badge di samping token:
+
+| Badge | Artinya |
+|---|---|
+| **Belum diisi** | Belum ada token. Selama backend Langganan terpilih, langkah yang memakai Claude akan gagal. |
+| **Mengetes…** | Token sedang dites. |
+| **Valid · dites <tanggal>** | Token tersimpan dan berhasil dites pada tanggal itu. |
+| **Ditolak** | Token yang baru Anda tempel ditolak dan tidak disimpan. |
+| **Kuota habis · reset <jam>** | Token berlaku, tetapi kuota langganan sedang habis (bagian 10.3). |
+
+Untuk mengganti token, klik **Ganti**, tempel token baru, lalu **Tes & Simpan**. Buat token baru sebelum setahun lewat.
+Token yang kedaluwarsa atau dicabut membuat Production gagal dengan pesan "Claude rejected the subscription token": buat
+token baru, simpan, lalu klik **Coba lagi** di Production itu.
+
+### 10.2 Biaya lewat langganan
+
+Panggilan lewat langganan dihitung **$0** terhadap Video Budget dan Monthly Spending Limit, karena tidak ada tagihan
+tambahan. CLI tetap melaporkan berapa kira-kira harganya kalau lewat API. Perkiraan itu hanya info: totalnya untuk bulan
+ini tampil di tab Claude ("Estimasi bulan ini (dari CLI, hanya info)"), dan di halaman **Pengeluaran** baris providernya
+bernama **Claude langganan · $0, estimasi di Pengaturan**.
+
+Yang membatasi pemakaian lewat langganan adalah kuota paket Claude Anda, bukan Monthly Spending Limit.
+
+### 10.3 Saat kuota langganan habis
+
+Paket Claude punya batas pemakaian per jendela waktu. Kalau batas itu tercapai di tengah Production:
+
+- Langkah yang sedang memakai Claude dijeda, bukan gagal. Production berstatus **Dijeda · kuota Claude, lanjut pukul
+  HH:MM**, dengan jam dalam WIB. Aktivitas mencatat langkah mana yang dijeda.
+- Production lanjut sendiri sekitar 1 menit setelah kuota di-reset. Kalau jam reset tidak bisa dibaca dari pesan Claude,
+  studio mencoba lagi setelah 1 jam.
+- Telegram mengirim "⏸ Kuota Claude habis" sekali per waktu reset, berapa pun Production yang dijeda (lewat pilihan
+  **Review Gate menunggu**).
+- Tab Claude menampilkan "Kuota langganan habis · reset …".
+- Studio **tidak pernah** pindah ke API key sendiri, jadi tidak ada tagihan tak terduga.
+
+Production yang dijeda karena kuota tetap memakai satu dari 2 giliran berjalan. Production lain bisa menunggu dengan
+status **Antre** sampai jeda selesai.
+
+Tidak ada yang perlu Anda lakukan. Kalau tidak mau menunggu, pindah ke API key (bagian 10.4) untuk Production
+berikutnya. Production yang sudah dijeda tetap menunggu sampai jam yang tertulis, lalu lanjut dengan backend yang
+terpilih saat itu.
+
+### 10.4 Pindah ke API key
+
+1. Buat API key di console.anthropic.com (menu API Keys).
+2. Buka **Pengaturan → API Keys**, isi baris **Anthropic (Claude)**, lalu klik **Tes & Simpan**.
+3. Buka **Pengaturan → Claude** dan klik **API key** di **Backend Claude**. Muncul pesan "Claude kini memakai API key
+   Anthropic."
+
+Pilihan berlaku untuk panggilan Claude berikutnya. Sejak itu Claude ditagih per token dan dihitung terhadap Video Budget
+dan Monthly Spending Limit, seperti provider lain. Token langganan tetap tersimpan: untuk kembali, klik **Langganan
+(Claude CLI)** di tab yang sama.
+
+Riset tren dengan pencarian web dan Quality Check dengan gambar lewat langganan belum diuji dengan token sungguhan. Kalau
+langkah itu terus gagal dengan backend Langganan sementara token **Valid**, pakai API key sambil menunggu perbaikan.
+
+---
+
+## 11. Mode hemat
+
+fal.ai tidak bisa diganti dengan Claude: Claude hanya membuat teks, bukan gambar atau video. Yang bisa dilakukan adalah
+memilih pengaturan termurah. "Mode hemat" bukan tombol, melainkan kombinasi pengaturan di bawah ini. Semuanya diatur per
+Niche, kecuali backend Claude yang berlaku untuk semua Niche. Anda bisa membuat satu Niche hemat dan Niche lain tetap
+dengan kualitas penuh.
+
+| Pengaturan | Di mana | Yang dihemat | Yang dikorbankan |
+|---|---|---|---|
+| Semua Scene Animated Still | Niche → **Gaya & Suara** → **Model video**, atau Video Budget rendah | Motion Clip, biaya terbesar | Tidak ada gerakan dari model video, hanya gerak kamera |
+| **FLUX.1 Schnell · paling murah** | Niche → **Gaya & Suara** → **Model gambar** | Still Storyboard | Detail dan kerapian gambar |
+| **Hanya library lokal** | Niche → **Musik & SFX** | Musik ElevenLabs | Musik tidak dibuat khusus untuk Story |
+| Sound Effect mati | Niche → **Musik & SFX** | Sound Effect ElevenLabs | Tidak ada Sound Effect |
+| Suara Azure | Niche → **Gaya & Suara** → **Suara Narator** | Suara ElevenLabs | Pilihan suara sedikit, kuota bulanan |
+| Claude lewat langganan | **Pengaturan → Claude** | Semua biaya Claude | Bisa dijeda berjam-jam saat kuota habis |
+
+Untuk mencoba pengaturan baru tanpa biaya sama sekali, jalankan dulu sebagai Dry Run (lihat
+[bagian 4.1](#41-produksi-baru)).
+
+### 11.1 Semua Scene menjadi Animated Still
+
+Ada dua cara:
+
+- **Paling pasti**: di tab **Gaya & Suara**, pilih **Model video** = **Tanpa Motion Clip · Animated Still saja**. Semua
+  Scene langsung menjadi Animated Still dan Video Budget tidak perlu diatur. Di Storyboard Gate, pilihan **Jadikan Motion
+  Clip** tidak tersedia.
+- **Lewat Video Budget**: biarkan model video terpilih, tetapi isi **Video Budget (USD)** yang rendah, misalnya $0.50.
+  Studio men-Downgrade Motion Clip menjadi Animated Still sampai biayanya muat (lihat [bagian 5.2](#52-downgrade)). Cara
+  ini memberi Motion Clip kalau budget-nya ternyata cukup, tetapi hasilnya kurang bisa ditebak.
+
+Hati-hati dengan Video Budget yang terlalu rendah. Perkiraan biaya di Storyboard Gate juga menghitung yang sudah terpakai
+(suara, still, Character Reference) dan Background Music yang masih akan dibuat. Kalau budget lebih kecil dari itu, meski
+semua Scene sudah Animated Still, Production dijeda untuk keputusan biaya, juga di Autopilot (lihat
+[bagian 5.3](#53-jeda-keputusan-biaya)). Dengan **Tanpa Motion Clip**, jeda ini tidak terjadi.
+
+Yang dikorbankan: Animated Still adalah satu gambar dengan gerak kamera. Tidak ada orang yang bergerak, api yang menyala,
+atau air yang mengalir. Untuk Niche cerita atau fakta dengan narasi kuat, ini biasanya cukup.
+
+### 11.2 Model gambar FLUX.1 Schnell
+
+Di tab **Gaya & Suara**, pilih **Model gambar (fal.ai)** = **FLUX.1 Schnell · paling murah**. Satu still 1080×1920
+dengan Schnell kurang dari 1 sen, sedangkan dengan FLUX 1.1 Pro sekitar 8 sen.
+
+Yang dikorbankan: gambar kurang detail, dan cacat seperti tangan rusak atau teks kacau lebih sering muncul. Akibatnya
+Quality Check lebih sering gagal, dan still harus dibuat ulang (lihat [bagian 4.7](#47-jeda-quality-check)).
+
+Yang tidak ikut murah: still Scene yang menampilkan Character selalu dibuat dengan model khusus untuk gambar dengan
+referensi (FLUX Kontext), apa pun model gambar Niche, sekitar 8 sen per still. Character Reference baru juga ada biayanya.
+Niche yang paling hemat hanya memakai Narrator, tanpa Character yang berbicara.
+
+### 11.3 Background Music dari library lokal
+
+Di tab **Musik & SFX**, pilih **Sumber Background Music** = **Hanya library lokal**. Musik selalu diambil dari folder
+library, tanpa biaya. Folder harus sudah diatur di tab **Gaya & Suara** (lihat [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)),
+dengan satu sub-folder per mood. Cara menaruh file di server ada di [Panduan Setup](setup.md#library-musik).
+
+Sumber musik yang aman untuk video yang di-upload:
+
+- **Pixabay Music** (pixabay.com/music): gratis, boleh untuk video komersial dan yang dimonetisasi, tanpa wajib
+  mencantumkan nama pembuat (Pixabay Content License). Yang dilarang antara lain menjual atau membagikan ulang file
+  musiknya sendiri, terpisah dari video Anda.
+- **Musik CC0** (public domain), misalnya dari FreePD (freepd.com) atau karya lain yang jelas berlabel CC0: boleh dipakai
+  untuk apa saja tanpa izin dan tanpa atribusi.
+
+Hindari musik berlisensi CC BY-NC (tidak boleh komersial) atau CC BY-ND, dan musik yang lisensinya tidak jelas. CC BY
+boleh, tetapi wajib mencantumkan nama pembuat di deskripsi video: tambahkan sendiri ke Publish Kit, karena studio tidak
+melakukannya.
+
+Simpan catatan sumber dan lisensi setiap track, misalnya file teks di folder yang sama berisi link halaman track dan
+tanggal unduh. Untuk Pixabay, unduh saat login, supaya track tercatat di riwayat unduhan akun Anda, dan simpan bukti
+lisensinya.
+
+**Content ID YouTube.** Sebagian pembuat musik mendaftarkan karyanya, termasuk yang ada di Pixabay, ke sistem Content
+ID. Video Anda bisa mendapat klaim hak cipta meski lisensinya sah. Biasanya video tetap tayang, tetapi iklan atau
+pendapatannya dialihkan ke pengklaim, dan kadang video diblokir di sebagian negara. Kalau itu terjadi, ajukan sanggahan
+(dispute) di YouTube Studio dengan link halaman track dan bukti lisensi. Untuk mengurangi risiko, pilih track yang di
+halamannya tidak menyebut Content ID. CC0 pun tidak menjamin bebas klaim, karena orang lain bisa saja mendaftarkan musik
+yang sama secara keliru.
+
+Yang dikorbankan: musik tidak dibuat sesuai Story. Studio hanya memilih track dari mood yang paling cocok, dan track yang
+sama bisa muncul berulang di banyak video kalau library-nya kecil.
+
+### 11.4 Sound Effect dimatikan
+
+Di tab **Musik & SFX**, matikan **Aktifkan Sound Effect**. Penulis tidak lagi menandai momen Sound Effect, dan tidak ada
+biaya ElevenLabs untuk efek. Sound Effect hanya bisa dibuat oleh ElevenLabs; tidak ada library Sound Effect lokal.
+
+Yang dikorbankan: tidak ada suara pintu berderit, langkah kaki, dan sejenisnya. Video hanya berisi suara Line dan
+Background Music.
+
+### 11.5 Suara Azure
+
+Simpan key Azure Speech di **Pengaturan → API Keys** (lihat [bagian 2.2](#22-memasukkan-api-key-provider)), lalu pilih
+suara dari kelompok **Azure Speech · Gratis F0** sebagai **Suara Narator** Niche. Character baru otomatis ikut memakai
+suara Azure. Suara Azure dihitung $0.
+
+Tier gratis F0 memberi **500.000 karakter per bulan**, kira-kira 400–500 voiceover satu menit. Setiap kali suara dibuat
+ulang, kuotanya ikut terpakai: penyesuaian durasi otomatis (sampai 2 kali) dan **Edit satu Line** saat Buka ulang.
+
+Yang dikorbankan:
+
+- Pilihan suara sedikit. Untuk Bahasa Indonesia hanya ada **Gadis** dan **Ardi**, jadi dalam Story dengan banyak
+  Character, beberapa Character memakai suara yang sama.
+- Suara dibuat satu per satu (paling banyak 20 permintaan per menit), jadi langkah Suara lebih lambat.
+- Kalau kuota bulanan habis, langkah Suara gagal dan studio tidak pindah ke ElevenLabs sendiri (lihat
+  [bagian 8.9](#89-azure-speech-menolak-karena-kuota)).
+
+Anda bisa mencampur: misalnya Narrator Azure dan Recurring Character dengan suara ElevenLabs.
+
+### 11.6 Claude lewat langganan
+
+Pilih **Langganan (Claude CLI)** di **Pengaturan → Claude** (lihat [bagian 10](#10-claude-lewat-langganan)). Riset,
+Story, revisi, Publish Kit, dan Quality Check menjadi $0. Karena Quality Check tidak lagi menambah biaya, biarkan tetap
+aktif. Dengan backend API key, mematikan Quality Check menghemat biaya Claude, dengan risiko cacat visual lolos.
+
+Yang dikorbankan: saat kuota paket habis, Production dijeda sampai kuota di-reset, kadang berjam-jam (lihat
+[bagian 10.3](#103-saat-kuota-langganan-habis)). Ada juga risiko kebijakan Anthropic yang dijelaskan di bagian 10.
+
+### 11.7 Yang tetap berbayar
+
+Dengan semua pengaturan di atas, biaya yang tersisa hampir hanya dari fal.ai: satu still per Scene, still yang dibuat
+ulang, dan Character Reference. Production yang hanya memakai Narrator biasanya habis beberapa sen saja. Lihat
+rinciannya di **Total biaya** di halaman Final Video dan di halaman **Pengeluaran**.
 
 ---
 
