@@ -46,7 +46,7 @@ use db::PgPool;
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
 pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
-pub use cast::{CHARACTER_VOICES, CastMember, CastRole};
+pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
@@ -62,7 +62,7 @@ pub use idea_gate::{
 };
 pub use ledger::{Charge, Entry as SpendingEntry};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
-pub use narrator_voices::NarratorVoicesError;
+pub use narrator_voices::{NarratorVoicesError, VoiceGroup, VoiceGroupState};
 pub use niche_music::{
     Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
     generated_music_cost,
@@ -94,7 +94,7 @@ pub use providers::telegram::{
     Chat as TelegramChat, Message as TelegramMessage, Update as TelegramUpdate,
     UpdateEvent as TelegramEvent,
 };
-pub use providers::voices::Voice;
+pub use providers::voices::{Voice, VoiceId, VoiceProvider};
 pub use providers::{Capability, Cost, Providers};
 pub use quality_check::{
     QualityCheckReport, QualityDecision, QualityDecisionError, QualityPause, QualityStatus,
@@ -144,7 +144,7 @@ pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 pub use worker::JOB_LEASE;
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
-use providers::voices::{HttpVoiceCatalog, VoiceCatalog};
+use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog, VoiceCatalog};
 
 /// A failure Studio cannot do anything about (the database is unreachable,
 /// a query failed). Callers report it; they do not branch on it.
@@ -173,8 +173,10 @@ pub struct Studio {
     /// Where Productions keep their files.
     assets: AssetStore,
     compositor: Compositor,
-    /// Lists the ElevenLabs voices a Narrator can use.
+    /// Lists the ElevenLabs voices a Narrator or Character can use.
     voice_catalog: Arc<dyn VoiceCatalog>,
+    /// Lists the Azure Speech voices.
+    azure_voice_catalog: Arc<dyn VoiceCatalog>,
     /// How long Working Files are kept after the Final Video is made.
     working_files_retention: time::Duration,
     /// How often, and how far apart, a step that failed in a way worth
@@ -204,6 +206,9 @@ impl Studio {
             compositor: Compositor::default(),
             voice_catalog: Arc::new(HttpVoiceCatalog::new(
                 &ProviderEndpoints::production().elevenlabs,
+            )),
+            azure_voice_catalog: Arc::new(AzureVoiceCatalog::new(
+                &ProviderEndpoints::production().azure_speech,
             )),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             retry_policy: RetryPolicy::default(),
@@ -262,10 +267,16 @@ impl Studio {
         self
     }
 
-    /// Replaces where Narrator voices are listed from, e.g. with a stand-in
-    /// in tests.
+    /// Replaces where ElevenLabs voices are listed from, e.g. with a
+    /// stand-in in tests.
     pub fn with_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
         self.voice_catalog = Arc::new(catalog);
+        self
+    }
+
+    /// Replaces where Azure Speech voices are listed from.
+    pub fn with_azure_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
+        self.azure_voice_catalog = Arc::new(catalog);
         self
     }
 

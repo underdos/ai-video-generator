@@ -19,17 +19,22 @@ pub struct ProviderConcurrency {
     pub fal: usize,
     pub elevenlabs: usize,
     pub youtube: usize,
+    /// Azure Speech. Its free tier also allows only 20 requests a minute,
+    /// which the adapter paces itself.
+    pub azure: usize,
 }
 
 impl Default for ProviderConcurrency {
     /// Claude and fal.ai 4 each; ElevenLabs 2 (its smaller plans allow 2
-    /// to 3 requests at once); YouTube 2.
+    /// to 3 requests at once); YouTube 2; Azure Speech 1 (the free tier's
+    /// 20 requests a minute leave no room for more).
     fn default() -> Self {
         Self {
             anthropic: 4,
             fal: 4,
             elevenlabs: 2,
             youtube: 2,
+            azure: 1,
         }
     }
 }
@@ -43,6 +48,7 @@ impl ProviderConcurrency {
             Provider::Fal => Some(self.fal),
             Provider::ElevenLabs => Some(self.elevenlabs),
             Provider::YouTube => Some(self.youtube),
+            Provider::AzureSpeech => Some(self.azure),
             Provider::Telegram => None,
         }
     }

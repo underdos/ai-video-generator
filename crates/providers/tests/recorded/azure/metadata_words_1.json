@@ -1,0 +1,5 @@
+{"Metadata":[
+ {"Type":"WordBoundary","Data":{"Offset":1000000,"Duration":3375000,"text":{"Text":"Halo","Length":4,"BoundaryType":"WordBoundary"}}},
+ {"Type":"WordBoundary","Data":{"Offset":4500000,"Duration":4250000,"text":{"Text":"dunia","Length":5,"BoundaryType":"WordBoundary"}}},
+ {"Type":"WordBoundary","Data":{"Offset":8750000,"Duration":1000000,"text":{"Text":",","Length":1,"BoundaryType":"PunctuationBoundary"}}}
+]}

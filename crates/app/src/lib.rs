@@ -26,10 +26,10 @@ use providers::keys::HttpKeyValidator;
 use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
 use providers::sound_effects::ElevenLabsSoundEffects;
-use providers::speech::ElevenLabsSpeech;
+use providers::speech::{AzureSpeech, ElevenLabsSpeech};
 use providers::telegram::HttpTelegram;
 use providers::video::FalVideo;
-use providers::voices::HttpVoiceCatalog;
+use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog};
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -87,6 +87,9 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         .with_master_key(config.master_key.clone())
         .with_key_validator(HttpKeyValidator::new(config.provider_endpoints.clone()))
         .with_voice_catalog(HttpVoiceCatalog::new(&config.provider_endpoints.elevenlabs))
+        .with_azure_voice_catalog(AzureVoiceCatalog::new(
+            &config.provider_endpoints.azure_speech,
+        ))
         .with_assets(AssetStore::new(&config.data_dir))
         .with_retry_policy(config.retry_policy)
         .with_working_files_retention(config.working_files_retention)
@@ -96,6 +99,10 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     let real_providers = Providers {
         speech: Arc::new(ElevenLabsSpeech::new(
             &config.provider_endpoints.elevenlabs,
+            studio.key_store(),
+        )),
+        azure_speech: Arc::new(AzureSpeech::new(
+            &config.provider_endpoints.azure_speech,
             studio.key_store(),
         )),
         writer: Arc::new(ClaudeWriter::new(

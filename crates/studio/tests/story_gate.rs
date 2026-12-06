@@ -43,6 +43,7 @@ impl Scripted {
         Providers {
             writer: Arc::new(self.writer.clone()),
             speech: Arc::new(self.speech.clone()),
+            azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
             images: Arc::new(self.images.clone()),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             quality: Arc::new(providers::stand_in::StandInQuality::new()),

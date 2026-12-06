@@ -146,6 +146,13 @@ pub struct Billed<T> {
 pub trait KeyStore: Send + Sync + 'static {
     /// The decrypted key for `provider`, or `None` when none is saved.
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
+
+    /// The region saved with `provider`'s key, for a provider that
+    /// [needs one](Provider::needs_region); `None` otherwise.
+    fn region(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+        let _ = provider;
+        Box::pin(std::future::ready(Ok(None)))
+    }
 }
 
 /// One provider per capability: the set a Production runs with. Studio
@@ -153,7 +160,10 @@ pub trait KeyStore: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Providers {
     pub writer: Arc<dyn writer::Writer>,
+    /// ElevenLabs speech, the default voice provider.
     pub speech: Arc<dyn speech::Speech>,
+    /// Azure Speech voices (`azure:<voice name>`).
+    pub azure_speech: Arc<dyn speech::Speech>,
     pub images: Arc<dyn image::ImageGenerator>,
     pub video: Arc<dyn video::VideoGenerator>,
     pub quality: Arc<dyn quality::QualityChecker>,
@@ -169,6 +179,7 @@ impl Providers {
         Self {
             writer: Arc::new(stand_in::StandInWriter::new()),
             speech: Arc::new(stand_in::StandInSpeech::new()),
+            azure_speech: Arc::new(stand_in::StandInSpeech::azure()),
             images: Arc::new(stand_in::StandInImages::new()),
             video: Arc::new(stand_in::StandInVideo::new()),
             quality: Arc::new(stand_in::StandInQuality::new()),
@@ -189,12 +200,25 @@ impl Providers {
         Self {
             writer: unavailable.clone(),
             speech: unavailable.clone(),
+            azure_speech: unavailable.clone(),
             images: unavailable.clone(),
             video: unavailable.clone(),
             quality: unavailable.clone(),
             music: unavailable.clone(),
             sound_effects: unavailable,
             trends: Vec::new(),
+        }
+    }
+}
+
+impl Providers {
+    /// The speech adapter that speaks voices of `provider`; `None` for the
+    /// Operator's own voice, which is recorded, not synthesised.
+    pub fn speech_for(&self, provider: voices::VoiceProvider) -> Option<&Arc<dyn speech::Speech>> {
+        match provider {
+            voices::VoiceProvider::ElevenLabs => Some(&self.speech),
+            voices::VoiceProvider::Azure => Some(&self.azure_speech),
+            voices::VoiceProvider::Operator => None,
         }
     }
 }

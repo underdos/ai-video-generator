@@ -242,6 +242,7 @@ pub(crate) async fn insert_production(
     now: OffsetDateTime,
 ) -> Result<ProductionId, Error> {
     let first = Step::ALL[0];
+    let narrator_voice = crate::niche_style::qualified_narrator(new.narrator_voice.clone());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
          duration_seconds, video_budget_cents, status, step, created_at, updated_at, \
@@ -256,8 +257,8 @@ pub(crate) async fn insert_production(
     .bind(new.video_budget.cents())
     .bind(first.slug())
     .bind(now)
-    .bind(new.narrator_voice.as_ref().map(|voice| voice.id.as_str()))
-    .bind(new.narrator_voice.as_ref().map(|voice| voice.name.as_str()))
+    .bind(narrator_voice.as_ref().map(|voice| voice.id.as_str()))
+    .bind(narrator_voice.as_ref().map(|voice| voice.name.as_str()))
     .fetch_one(&mut *tx)
     .await?;
     for step in Step::ALL {

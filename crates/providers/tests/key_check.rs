@@ -1,7 +1,9 @@
 //! Seam 2: key validation on save, for each real adapter, against a local
 //! mock HTTP server serving recorded provider responses (spec #1, US 4).
 
-use providers::keys::{HttpKeyValidator, KeyCheck, KeyValidator, Provider, ProviderEndpoints};
+use providers::keys::{
+    Credentials, HttpKeyValidator, KeyCheck, KeyValidator, Provider, ProviderEndpoints,
+};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -299,6 +301,86 @@ async fn an_unreachable_provider_cannot_verify_the_key_and_the_reason_hides_it()
         KeyCheck::Unavailable { reason } => assert!(!reason.contains(KEY), "{reason}"),
         other => panic!("expected Unavailable, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn azure_key_is_valid_when_its_regions_voice_list_answers() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cognitiveservices/voices/list"))
+        .and(header("Ocp-Apim-Subscription-Key", KEY))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/azure/voices_list.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = HttpKeyValidator::new(ProviderEndpoints::all_at(&server.uri()))
+        .check_credentials(
+            Provider::AzureSpeech,
+            &Credentials::in_region(KEY, "southeastasia"),
+        )
+        .await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Valid {
+            quota_used_percent: None
+        }
+    );
+}
+
+#[tokio::test]
+async fn azure_key_of_another_region_is_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cognitiveservices/voices/list"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+
+    let result = HttpKeyValidator::new(ProviderEndpoints::all_at(&server.uri()))
+        .check_credentials(
+            Provider::AzureSpeech,
+            &Credentials::in_region(KEY, "westeurope"),
+        )
+        .await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Rejected {
+            reason: "401 Unauthorized".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn azure_key_without_a_valid_region_is_rejected_without_asking() {
+    // A region becomes part of the host name, so it is checked first.
+    let validator = HttpKeyValidator::new(ProviderEndpoints::all_at("http://127.0.0.1:9"));
+
+    for credentials in [
+        Credentials::key(KEY),
+        Credentials::in_region(KEY, "evil.example.com/"),
+    ] {
+        let result = validator
+            .check_credentials(Provider::AzureSpeech, &credentials)
+            .await;
+        assert!(
+            matches!(result, KeyCheck::Rejected { .. }),
+            "{credentials:?}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn the_azure_host_takes_the_region() {
+    assert_eq!(
+        ProviderEndpoints::production().azure_speech_in("southeastasia"),
+        "https://southeastasia.tts.speech.microsoft.com"
+    );
 }
 
 #[test]

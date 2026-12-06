@@ -7,12 +7,12 @@
 //! Lines it changed are voiced again (the duration-fit loop, US 55).
 
 use providers::speech::SpeechRequest;
+use providers::voices::VoiceId;
 use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft};
 use providers::{Capability, ProviderError};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome, clock_time};
-use crate::Provider;
 use crate::{AssetKind, cast};
 
 /// Silence after each Line before the next one starts.
@@ -86,17 +86,31 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
         let voice = cast::voice_for(&cast, speaker.as_deref()).ok_or_else(|| {
             crate::Error::Internal(format!("no voice for the speaker {speaker:?}"))
         })?;
+        // No voice: the default provider's default voice.
+        let voice = match voice.as_str() {
+            "" => VoiceId::elevenlabs(""),
+            id => VoiceId::parse(id).ok_or_else(|| {
+                crate::Error::Internal(format!("unknown voice {id:?} for the speaker {speaker:?}"))
+            })?,
+        };
+        let Some(key_provider) = voice.provider().key_provider() else {
+            return Err(ProviderError::fatal(
+                "Lines in the Operator's own voice are recorded, and recording is not available yet",
+            )
+            .into());
+        };
         let request = SpeechRequest {
             text: line.try_get("text")?,
-            voice,
+            voice: voice.name().to_owned(),
             language: language.to_owned(),
         };
-        let billed = ctx
-            .paid(Provider::ElevenLabs)
-            .await?
-            .speech
-            .speak(&request)
-            .await?;
+        let paid = ctx.paid(key_provider).await?;
+        let speech = paid
+            .speech_for(voice.provider())
+            .unwrap_or(&paid.speech)
+            .clone();
+        let billed = speech.speak(&request).await?;
+        drop(paid);
         let voiced = &billed.value;
         let key = format!("line-{id}/voice.{}", voiced.audio.extension);
         let words = serde_json::Value::Array(
@@ -322,7 +336,7 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
             .unwrap_or(u32::MAX),
     };
     let billed = ctx
-        .paid(Provider::Anthropic)
+        .paid(crate::Provider::Anthropic)
         .await?
         .writer
         .fit_story(&brief)

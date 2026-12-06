@@ -742,6 +742,7 @@ mod convert {
             Provider::Anthropic => "Claude",
             Provider::Fal => "fal.ai",
             Provider::ElevenLabs => "ElevenLabs",
+            Provider::AzureSpeech => "Azure Speech",
             Provider::YouTube => "YouTube",
             Provider::Telegram => "Telegram",
         };

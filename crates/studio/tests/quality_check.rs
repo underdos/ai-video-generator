@@ -43,6 +43,7 @@ async fn setup(clip: Cost, quality_check: QualityCheckSettings) -> Setup {
     let harness = studio_with(Providers {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
         images: Arc::new(images.clone()),
         video: Arc::new(video.clone()),
         quality: Arc::new(quality.clone()),

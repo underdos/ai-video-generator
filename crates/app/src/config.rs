@@ -96,8 +96,8 @@ pub struct Config {
     /// and Publish Kit are kept forever.
     pub working_files_retention: time::Duration,
     /// How many paid calls to each provider run at once per process:
-    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`
-    /// (1-32 each; defaults in [`ProviderConcurrency::default`]).
+    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`,
+    /// `_AZURE` (1-32 each; defaults in [`ProviderConcurrency::default`]).
     pub provider_concurrency: ProviderConcurrency,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
@@ -220,6 +220,7 @@ pub fn provider_concurrency(
         ("PROVIDER_CONCURRENCY_FAL", &mut limits.fal),
         ("PROVIDER_CONCURRENCY_ELEVENLABS", &mut limits.elevenlabs),
         ("PROVIDER_CONCURRENCY_YOUTUBE", &mut limits.youtube),
+        ("PROVIDER_CONCURRENCY_AZURE", &mut limits.azure),
     ] {
         if let Some(value) = var(name) {
             *limit = value

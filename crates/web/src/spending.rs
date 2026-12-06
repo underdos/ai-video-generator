@@ -207,6 +207,7 @@ pub(crate) mod convert {
             Provider::Anthropic => "Anthropic · riset, Story, QC",
             Provider::Fal => "fal.ai · gambar & video",
             Provider::ElevenLabs => "ElevenLabs · suara & musik",
+            Provider::AzureSpeech => "Azure Speech · suara (gratis F0)",
             Provider::YouTube => "YouTube Data API",
             Provider::Telegram => "Telegram",
         }

@@ -634,12 +634,13 @@ fn fitted_story(brief: &FitBrief) -> StoryDraft {
     story
 }
 
-/// Stands in for ElevenLabs speech: a quiet tone per word at a steady pace
+/// Stands in for ElevenLabs (or, [`StandInSpeech::azure`], Azure) speech: a quiet tone per word at a steady pace
 /// (by default [`StandInSpeech::MS_PER_WORD`]), with matching word timings.
 /// Clones share their script, pace, and record of what was spoken.
 #[derive(Debug, Clone)]
 pub struct StandInSpeech {
     script: Script,
+    provider: Provider,
     ms_per_word: Arc<AtomicU32>,
     spoken: Arc<Mutex<Vec<SpeechRequest>>>,
 }
@@ -648,6 +649,7 @@ impl Default for StandInSpeech {
     fn default() -> Self {
         Self {
             script: Script::default(),
+            provider: Provider::ElevenLabs,
             ms_per_word: Arc::new(AtomicU32::new(Self::MS_PER_WORD)),
             spoken: Arc::default(),
         }
@@ -660,6 +662,14 @@ impl StandInSpeech {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stands in for Azure Speech: the same voices, billed to Azure.
+    pub fn azure() -> Self {
+        Self {
+            provider: Provider::AzureSpeech,
+            ..Self::default()
+        }
     }
 
     pub fn script(&self) -> &Script {
@@ -689,7 +699,7 @@ impl Speech for StandInSpeech {
         request: &'a SpeechRequest,
     ) -> BoxFuture<'a, Result<Billed<Voiced>, ProviderError>> {
         let pace = self.ms_per_word.load(Ordering::Relaxed);
-        let result = self.script.bill(Provider::ElevenLabs, || {
+        let result = self.script.bill(self.provider, || {
             self.spoken
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())

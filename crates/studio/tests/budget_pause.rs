@@ -37,6 +37,7 @@ async fn setup() -> Setup {
     let harness = studio_with(Providers {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(StandInSpeech::azure()),
         images: Arc::new(images),
         video: Arc::new(video.clone()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),

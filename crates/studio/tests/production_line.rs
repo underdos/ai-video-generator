@@ -142,6 +142,7 @@ async fn a_failed_production_gives_its_place_to_the_next_in_line() {
     let harness = studio_with(Providers {
         writer: Arc::new(writer.clone()),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
         images: Arc::new(StandInImages::new()),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),

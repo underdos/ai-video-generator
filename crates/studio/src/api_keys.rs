@@ -3,7 +3,7 @@
 //! stored encrypted under the master key, and afterwards shown only masked.
 //! A saved key can be replaced, never revealed.
 
-use providers::keys::{KeyCheck, Provider};
+use providers::keys::{Credentials, KeyCheck, Provider, valid_region};
 
 use crate::{Error, Studio};
 
@@ -31,6 +31,9 @@ pub enum ApiKeyState {
         masked: String,
         /// Share of the provider's quota in use when the key was checked.
         quota_used_percent: Option<u8>,
+        /// The region the key works in, for a provider that
+        /// [needs one](Provider::needs_region).
+        region: Option<String>,
     },
 }
 
@@ -49,6 +52,10 @@ impl ApiKeyStatus {
 pub enum SaveApiKeyError {
     #[error("the key is empty")]
     Empty,
+    /// The provider needs a region (Azure Speech) and none, or not a
+    /// region name, was given.
+    #[error("a valid region is needed with this key")]
+    Region,
     #[error("the provider rejected the key: {reason}")]
     Rejected { reason: String },
     #[error("the provider could not check the key: {reason}")]
@@ -79,7 +86,14 @@ impl std::fmt::Debug for ApiKey {
     }
 }
 
-type StoredKey = (Vec<u8>, Vec<u8>, Option<i16>);
+type StoredKey = (Vec<u8>, Vec<u8>, Option<i16>, Option<String>);
+
+/// A decrypted key with what was saved next to it.
+struct Stored {
+    key: ApiKey,
+    quota_used_percent: Option<u8>,
+    region: Option<String>,
+}
 
 impl Studio {
     /// Every provider's key status, in [`Provider::ALL`] order.
@@ -95,9 +109,10 @@ impl Studio {
     /// What the Operator sees of `provider`'s key.
     pub(crate) async fn api_key_state(&self, provider: Provider) -> Result<ApiKeyState, Error> {
         Ok(match self.stored_key(provider).await? {
-            Some((key, quota_used_percent)) => ApiKeyState::Saved {
-                masked: mask(key.expose()),
-                quota_used_percent,
+            Some(stored) => ApiKeyState::Saved {
+                masked: mask(stored.key.expose()),
+                quota_used_percent: stored.quota_used_percent,
+                region: stored.region,
             },
             None => ApiKeyState::Empty,
         })
@@ -105,18 +120,51 @@ impl Studio {
 
     /// Tests `key` against `provider` and, if accepted, saves it encrypted,
     /// replacing any previous key. A refused key leaves the old one in place.
+    /// For a provider that [needs a region](Provider::needs_region), use
+    /// [`Studio::save_api_key_in_region`].
     pub async fn save_api_key(
         &self,
         provider: Provider,
         key: &str,
     ) -> Result<ApiKeyStatus, SaveApiKeyError> {
+        self.save_api_key_in_region(provider, key, None).await
+    }
+
+    /// Like [`Studio::save_api_key`], with the region the key works in
+    /// (spec #41, US 11: the Azure Speech key and region, e.g.
+    /// `southeastasia`). The key is tested in that region; the region is
+    /// saved in plain text next to the encrypted key. Providers that need
+    /// no region ignore it.
+    pub async fn save_api_key_in_region(
+        &self,
+        provider: Provider,
+        key: &str,
+        region: Option<&str>,
+    ) -> Result<ApiKeyStatus, SaveApiKeyError> {
         let key = key.trim();
         if key.is_empty() {
             return Err(SaveApiKeyError::Empty);
         }
+        let region = if provider.needs_region() {
+            let region = region.map(|region| region.trim().to_lowercase());
+            match region {
+                Some(region) if valid_region(&region) => Some(region),
+                _ => return Err(SaveApiKeyError::Region),
+            }
+        } else {
+            None
+        };
         let master_key = self.master_key()?;
 
-        let quota_used_percent = match self.key_validator.check(provider, key).await {
+        let credentials = Credentials {
+            key: key.to_owned(),
+            region: region.clone(),
+        };
+        let check = self
+            .key_validator
+            .check_credentials(provider, &credentials)
+            .await;
+        let quota_used_percent = match check {
             KeyCheck::Valid { quota_used_percent } => quota_used_percent,
             KeyCheck::Rejected { reason } => {
                 tracing::info!(provider = provider.slug(), %reason, "API key rejected");
@@ -130,17 +178,18 @@ impl Studio {
 
         let (nonce, ciphertext) = master_key.seal(provider.slug(), key);
         sqlx::query(
-            "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at) \
-             VALUES ($1, $2, $3, $4, $5) \
+            "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at, \
+             region) VALUES ($1, $2, $3, $4, $5, $6) \
              ON CONFLICT (provider) DO UPDATE SET nonce = EXCLUDED.nonce, \
              ciphertext = EXCLUDED.ciphertext, quota_used_percent = EXCLUDED.quota_used_percent, \
-             checked_at = EXCLUDED.checked_at",
+             checked_at = EXCLUDED.checked_at, region = EXCLUDED.region",
         )
         .bind(provider.slug())
         .bind(nonce)
         .bind(ciphertext)
         .bind(quota_used_percent.map(i16::from))
         .bind(self.clock.now())
+        .bind(&region)
         .execute(&self.pool)
         .await?;
         tracing::info!(provider = provider.slug(), "API key saved");
@@ -153,6 +202,7 @@ impl Studio {
             state: ApiKeyState::Saved {
                 masked: mask(key),
                 quota_used_percent,
+                region,
             },
         })
     }
@@ -160,17 +210,30 @@ impl Studio {
     /// The decrypted key for `provider`, for its adapter. `None` when no key
     /// is saved or the current master key cannot read it.
     pub async fn api_key(&self, provider: Provider) -> Result<Option<ApiKey>, Error> {
-        Ok(self.stored_key(provider).await?.map(|(key, _)| key))
+        Ok(self.stored_key(provider).await?.map(|stored| stored.key))
     }
 
-    async fn stored_key(&self, provider: Provider) -> Result<Option<(ApiKey, Option<u8>)>, Error> {
+    /// The saved key of `provider` with the region it works in, for a
+    /// provider adapter or voice list. `None` when no key is saved.
+    pub(crate) async fn credentials(
+        &self,
+        provider: Provider,
+    ) -> Result<Option<Credentials>, Error> {
+        Ok(self.stored_key(provider).await?.map(|stored| Credentials {
+            key: stored.key.0,
+            region: stored.region,
+        }))
+    }
+
+    async fn stored_key(&self, provider: Provider) -> Result<Option<Stored>, Error> {
         let row: Option<StoredKey> = sqlx::query_as(
-            "SELECT nonce, ciphertext, quota_used_percent FROM provider_keys WHERE provider = $1",
+            "SELECT nonce, ciphertext, quota_used_percent, region FROM provider_keys \
+             WHERE provider = $1",
         )
         .bind(provider.slug())
         .fetch_optional(&self.pool)
         .await?;
-        let Some((nonce, ciphertext, quota_used_percent)) = row else {
+        let Some((nonce, ciphertext, quota_used_percent, region)) = row else {
             return Ok(None);
         };
         let Some(key) = self
@@ -184,7 +247,11 @@ impl Studio {
             return Ok(None);
         };
         let quota_used_percent = quota_used_percent.and_then(|used| u8::try_from(used).ok());
-        Ok(Some((ApiKey(key), quota_used_percent)))
+        Ok(Some(Stored {
+            key: ApiKey(key),
+            quota_used_percent,
+            region,
+        }))
     }
 
     fn master_key(&self) -> Result<&crate::MasterKey, Error> {
@@ -218,6 +285,21 @@ impl providers::KeyStore for StoredKeys {
                 .api_key(provider)
                 .await
                 .map(|key| key.map(|key| key.0))
+                .map_err(|error| {
+                    providers::ProviderError::retryable(format!("API key unavailable: {error}"))
+                })
+        })
+    }
+
+    fn region(
+        &self,
+        provider: Provider,
+    ) -> providers::BoxFuture<'_, Result<Option<String>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0
+                .credentials(provider)
+                .await
+                .map(|credentials| credentials.and_then(|credentials| credentials.region))
                 .map_err(|error| {
                     providers::ProviderError::retryable(format!("API key unavailable: {error}"))
                 })

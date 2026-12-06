@@ -11,6 +11,7 @@
 //! `production_characters` for the rest of the Production.
 
 use providers::speech::ElevenLabsSpeech;
+use providers::voices::{VoiceId, VoiceProvider};
 use sqlx::{PgConnection, Row};
 
 use crate::{CharacterId, CharacterVoice, Error, Niche, ProductionId, Studio};
@@ -37,9 +38,9 @@ pub struct CastMember {
 }
 
 /// Voices for new Characters when the Operator's ElevenLabs voices cannot
-/// be listed (Dry Runs, no key, listing failed): ElevenLabs' default voices,
-/// which every account has and which speak every language the multilingual
-/// model does.
+/// be listed (Dry Runs, no key, listing failed): ElevenLabs' default voices
+/// (their ElevenLabs ids), which every account has and which speak every
+/// language the multilingual model does.
 pub const CHARACTER_VOICES: &[(&str, &str)] = &[
     ("EXAVITQu4vr4xnSDxMaL", "Sarah"),
     ("TX3LPaxmHKxFdv7VOQHJ", "Liam"),
@@ -61,6 +62,63 @@ pub const CHARACTER_VOICES: &[(&str, &str)] = &[
     ("bIHbv24MWmeRgasZH58o", "Will"),
     ("pqHfZKP75CvOlQylNhV4", "Bill"),
 ];
+
+/// Voices for new Characters of a Niche narrated by Azure when Azure's
+/// voices cannot be listed: its standard neural voices for the language
+/// (`(voice name, name)`).
+pub const AZURE_CHARACTER_VOICES: &[(&str, &str)] = &[
+    ("id-ID-GadisNeural", "Gadis"),
+    ("id-ID-ArdiNeural", "Ardi"),
+    ("en-US-JennyNeural", "Jenny"),
+    ("en-US-GuyNeural", "Guy"),
+    ("en-US-AriaNeural", "Aria"),
+    ("en-US-DavisNeural", "Davis"),
+    ("en-US-AvaNeural", "Ava"),
+    ("en-US-AndrewNeural", "Andrew"),
+    ("en-US-EmmaNeural", "Emma"),
+    ("en-US-BrianNeural", "Brian"),
+];
+
+/// The built-in voices of `provider` that speak `language`, with their
+/// stored ids.
+fn built_in_voices(provider: VoiceProvider, language: &str) -> Vec<CharacterVoice> {
+    match provider {
+        VoiceProvider::Azure => {
+            let locale = providers::voices::azure_locale(language).unwrap_or("id-ID");
+            AZURE_CHARACTER_VOICES
+                .iter()
+                .filter(|(id, _)| id.starts_with(locale))
+                .map(|(id, name)| CharacterVoice {
+                    id: VoiceId::azure(*id).to_string(),
+                    name: (*name).to_owned(),
+                })
+                .collect()
+        }
+        _ => CHARACTER_VOICES
+            .iter()
+            .map(|(id, name)| CharacterVoice {
+                id: VoiceId::elevenlabs(*id).to_string(),
+                name: (*name).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// The provider new Characters' voices come from: the Narrator's, or
+/// ElevenLabs when the Narrator has no voice (the default) or is the
+/// Operator's own (which is never given to a Character).
+pub(crate) fn narrator_provider(niche: &Niche) -> VoiceProvider {
+    match niche
+        .style
+        .narrator_voice
+        .as_ref()
+        .and_then(|voice| VoiceId::parse(&voice.id))
+        .map(|voice| voice.provider())
+    {
+        Some(VoiceProvider::Azure) => VoiceProvider::Azure,
+        _ => VoiceProvider::ElevenLabs,
+    }
+}
 
 /// How speaker names compare: trimmed, case-insensitive.
 pub(crate) fn key(name: &str) -> String {
@@ -176,11 +234,12 @@ pub(crate) fn voice_for(cast: &[CastMember], speaker: Option<&str>) -> Option<St
 }
 
 /// Gives every new Character of the Story of `production` that has no voice
-/// yet a voice of its own. Candidates are the Operator's ElevenLabs voices
-/// for the Niche's language (except in a Dry Run), else
-/// [`CHARACTER_VOICES`]. Voices already taken by the Narrator, the Niche's
-/// Recurring Characters, or another new Character are skipped while any
-/// other is left.
+/// yet a voice of its own, from the Narrator's provider (US 12;
+/// [`narrator_provider`]). Candidates are that provider's voices for the
+/// Niche's language (except in a Dry Run), else its built-in voices
+/// ([`CHARACTER_VOICES`], [`AZURE_CHARACTER_VOICES`]). Voices already
+/// taken by the Narrator, the Niche's Recurring Characters, or another new
+/// Character are skipped while any other is left.
 pub(crate) async fn cast_new_characters(
     studio: &Studio,
     production: ProductionId,
@@ -199,22 +258,17 @@ pub(crate) async fn cast_new_characters(
     }
     drop(conn);
 
+    let provider = narrator_provider(niche);
     let listed = if dry_run {
         Vec::new()
     } else {
         studio
-            .narrator_voices(niche.settings.language)
+            .provider_voices(provider, niche.settings.language)
             .await
             .unwrap_or_default()
     };
     let candidates: Vec<CharacterVoice> = if listed.is_empty() {
-        CHARACTER_VOICES
-            .iter()
-            .map(|(id, name)| CharacterVoice {
-                id: (*id).to_owned(),
-                name: (*name).to_owned(),
-            })
-            .collect()
+        built_in_voices(provider, niche.settings.language.code())
     } else {
         listed
             .into_iter()
@@ -234,14 +288,10 @@ pub(crate) async fn cast_new_characters(
     .bind(production.get())
     .fetch_all(&mut *conn)
     .await?;
-    taken.push(
-        niche
-            .style
-            .narrator_voice
-            .as_ref()
-            .map_or(ElevenLabsSpeech::DEFAULT_VOICE, |voice| voice.id.as_str())
-            .to_owned(),
-    );
+    taken.push(niche.style.narrator_voice.as_ref().map_or_else(
+        || VoiceId::elevenlabs(ElevenLabsSpeech::DEFAULT_VOICE).to_string(),
+        |voice| voice.id.clone(),
+    ));
     let now = studio.clock.now();
     for (index, name) in unvoiced.iter().enumerate() {
         let voice = candidates

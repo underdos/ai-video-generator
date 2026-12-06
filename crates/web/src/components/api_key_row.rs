@@ -11,7 +11,9 @@ use crate::api_keys::{KeyProvider, SaveApiKey, SaveApiKeyOutcome, SavedKey, mask
 /// States (S1-03/S1-04): valid, quota warning, testing, rejected, empty.
 /// A saved key shows only its mask and can be replaced ("Ganti"), never
 /// revealed. Entering a key opens the entry form ("Tes & Simpan"), which
-/// tests the key with the provider before it is saved.
+/// tests the key with the provider before it is saved. A provider whose key
+/// works only in one region (Azure Speech, `G9P7V`) also asks for the
+/// region and shows it in the title ("Azure Speech · southeastasia").
 #[component]
 pub fn ApiKeyRow(
     provider: KeyProvider,
@@ -28,6 +30,11 @@ pub fn ApiKeyRow(
 ) -> impl IntoView {
     let save = ServerAction::<SaveApiKey>::new();
     let key = RwSignal::new(String::new());
+    let region = RwSignal::new(
+        saved
+            .with_untracked(|saved| saved.as_ref().and_then(|saved| saved.region.clone()))
+            .unwrap_or_default(),
+    );
     let editing = RwSignal::new(open_when_empty && saved.with_untracked(Option::is_none));
     let testing = save.pending();
 
@@ -54,6 +61,10 @@ pub fn ApiKeyRow(
             provider.name()
         )),
         Some(Ok(SaveApiKeyOutcome::Empty)) => Some("Tempel API key terlebih dahulu.".to_owned()),
+        Some(Ok(SaveApiKeyOutcome::Region)) => Some(
+            "Isi region resource Speech Anda, mis. southeastasia (huruf kecil, tanpa spasi)."
+                .to_owned(),
+        ),
         Some(Err(_)) => Some("Terjadi kesalahan di server. Coba lagi.".to_owned()),
         Some(Ok(SaveApiKeyOutcome::Saved(_))) | None => None,
     });
@@ -117,7 +128,14 @@ pub fn ApiKeyRow(
         view! {
             <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
                 <p class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]">
-                    {move || title.map_or_else(|| provider.title().to_owned(), |title| title.get())}
+                    {move || {
+                        let base = title
+                            .map_or_else(|| provider.title().to_owned(), |title| title.get());
+                        match saved.with(|saved| saved.as_ref().and_then(|s| s.region.clone())) {
+                            Some(region) => format!("{base} · {region}"),
+                            None => base,
+                        }
+                    }}
                 </p>
                 <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
                     {provider.usage()}
@@ -171,6 +189,23 @@ pub fn ApiKeyRow(
                 </div>
                 <ActionForm action=save attr:class="flex w-full items-start gap-[10px]">
                     <input type="hidden" name="provider" value=provider.slug() />
+                    {provider
+                        .needs_region()
+                        .then(|| {
+                            view! {
+                                <div class="w-[160px] shrink-0">
+                                    <Input
+                                        label="Region"
+                                        hide_label=true
+                                        name="region"
+                                        id="api-key-region"
+                                        autocomplete="off"
+                                        placeholder="Region, mis. southeastasia"
+                                        value=region
+                                    />
+                                </div>
+                            }
+                        })}
                     <div class="min-w-0 flex-1">
                         <Input
                             label=provider.field_label()

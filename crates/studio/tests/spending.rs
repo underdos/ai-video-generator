@@ -36,6 +36,7 @@ fn priced() -> Priced {
         providers: Providers {
             writer: Arc::new(writer),
             speech: Arc::new(speech),
+            azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
             images: Arc::new(images),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             quality: Arc::new(providers::stand_in::StandInQuality::new()),

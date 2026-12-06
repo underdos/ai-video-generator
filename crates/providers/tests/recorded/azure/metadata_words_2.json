@@ -1,0 +1,5 @@
+{"Metadata":[
+ {"Type":"WordBoundary","Data":{"Offset":11250000,"Duration":2875000,"text":{"Text":"apa","Length":3,"BoundaryType":"WordBoundary"}}},
+ {"Type":"WordBoundary","Data":{"Offset":14250000,"Duration":5000000,"text":{"Text":"kabar","Length":5,"BoundaryType":"WordBoundary"}}},
+ {"Type":"SessionEnd","Data":{"Offset":21000000}}
+]}
