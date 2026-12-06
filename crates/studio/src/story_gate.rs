@@ -5,7 +5,7 @@
 //! The writing and checking themselves are the pipeline's Story step
 //! (`pipeline/story.rs`); a revision re-runs that step.
 
-use providers::writer::{LineDraft, SceneDraft, StoryDraft};
+use providers::writer::{LineDraft, SceneDraft, StoryDraft, delivery_note};
 use sqlx::{PgConnection, Row};
 
 use crate::cast::{self, CastMember};
@@ -95,6 +95,8 @@ pub struct LineReview {
     /// `None` for the Narrator, else the Character's name.
     pub character: Option<String>,
     pub text: String,
+    /// How to say the Line, as the writer or the Operator put it.
+    pub delivery: Option<String>,
     /// Voiced or estimated length.
     pub duration_ms: u32,
 }
@@ -175,6 +177,9 @@ pub struct SceneEdit {
 pub struct LineEdit {
     pub id: LineId,
     pub text: String,
+    /// The Line's delivery note; empty removes it. A changed note never
+    /// re-voices the Line.
+    pub delivery: String,
 }
 
 /// Why an answer at the Story Gate was not taken.
@@ -265,6 +270,7 @@ pub(crate) async fn load_draft(
                 .map(|line| LineDraft {
                     character: line.character,
                     text: line.text,
+                    delivery: line.delivery,
                 })
                 .collect(),
         });
@@ -310,12 +316,14 @@ pub(crate) async fn replace_scenes(
             .filter(|line| !line.text.trim().is_empty());
         for (position, line) in (0i32..).zip(lines) {
             sqlx::query(
-                "INSERT INTO lines (scene_id, position, character, text) VALUES ($1, $2, $3, $4)",
+                "INSERT INTO lines (scene_id, position, character, text, delivery) \
+                 VALUES ($1, $2, $3, $4, $5)",
             )
             .bind(scene_id)
             .bind(position)
             .bind(&line.character)
             .bind(line.text.trim())
+            .bind(line.delivery.as_deref().and_then(delivery_note))
             .execute(&mut *conn)
             .await?;
         }
@@ -336,6 +344,7 @@ struct LineRow {
     id: LineId,
     character: Option<String>,
     text: String,
+    delivery: Option<String>,
     duration_ms: Option<i32>,
 }
 
@@ -351,7 +360,7 @@ async fn scene_rows(
     .fetch_all(&mut *conn)
     .await?;
     let lines = sqlx::query(
-        "SELECT l.id, l.scene_id, l.character, l.text, l.duration_ms FROM lines l \
+        "SELECT l.id, l.scene_id, l.character, l.text, l.delivery, l.duration_ms FROM lines l \
          JOIN scenes s ON s.id = l.scene_id WHERE s.production_id = $1 \
          ORDER BY l.scene_id, l.position",
     )
@@ -370,6 +379,7 @@ async fn scene_rows(
                 id: LineId(line.try_get("id")?),
                 character: line.try_get("character")?,
                 text: line.try_get("text")?,
+                delivery: line.try_get("delivery")?,
                 duration_ms: line.try_get("duration_ms")?,
             });
         }
@@ -429,6 +439,7 @@ impl Studio {
                         id: line.id,
                         character: line.character,
                         text: line.text,
+                        delivery: line.delivery,
                         duration_ms,
                     }
                 })
@@ -685,8 +696,9 @@ impl Studio {
         Ok(())
     }
 
-    /// Saves the Operator's inline edits: Line text, Scene visual
-    /// descriptions, and Scene order.
+    /// Saves the Operator's inline edits: Line text and delivery notes,
+    /// Scene visual descriptions, and Scene order. Nothing here clears a
+    /// Line's voice.
     pub async fn edit_story(
         &self,
         id: ProductionId,
@@ -750,9 +762,10 @@ impl Studio {
                 .execute(&mut *tx)
                 .await?;
             for line in &scene.lines {
-                sqlx::query("UPDATE lines SET text = $2 WHERE id = $1")
+                sqlx::query("UPDATE lines SET text = $2, delivery = $3 WHERE id = $1")
                     .bind(line.id.get())
                     .bind(line.text.trim())
+                    .bind(delivery_note(&line.delivery))
                     .execute(&mut *tx)
                     .await?;
             }

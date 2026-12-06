@@ -144,6 +144,33 @@ pub struct LineDraft {
     /// `None` for the Narrator, else the Character's name.
     pub character: Option<String>,
     pub text: String,
+    /// How to say the Line (tone, emphasis, pauses), in the Story's
+    /// language and at most [`DELIVERY_NOTE_MAX_CHARS`] characters. It
+    /// guides the Operator when recording; speech never reads it.
+    pub delivery: Option<String>,
+}
+
+/// How long a delivery note may run, in characters.
+pub const DELIVERY_NOTE_MAX_CHARS: usize = 120;
+
+/// `note` as a delivery note: whitespace collapsed, `None` when empty, and
+/// cut at a word with `…` when longer than [`DELIVERY_NOTE_MAX_CHARS`].
+pub fn delivery_note(note: &str) -> Option<String> {
+    let note = note.split_whitespace().collect::<Vec<_>>().join(" ");
+    if note.is_empty() {
+        return None;
+    }
+    if note.chars().count() <= DELIVERY_NOTE_MAX_CHARS {
+        return Some(note);
+    }
+    // Room for the ellipsis.
+    let head: String = note.chars().take(DELIVERY_NOTE_MAX_CHARS - 1).collect();
+    let cut = match head.rfind(' ') {
+        Some(space) if space > 0 => &head[..space],
+        _ => head.as_str(),
+    };
+    let cut = cut.trim_end_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace());
+    Some(format!("{cut}…"))
 }
 
 /// A finished Story to check before the Story Gate.

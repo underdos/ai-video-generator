@@ -863,3 +863,16 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   "Dijeda · kuota Claude, lanjut pukul HH:MM" badge (list row and detail).
 - App config `CLAUDE_BIN` (`Config.claude_bin`, image `/usr/local/bin/claude`); `Config::for_tests` points it at a path
   that doesn't exist, so app tests never reach a real CLI. The CLI version and SHA-256 are ARGs in the `Dockerfile`.
+
+## Delivery notes on Lines (from spec #41 ticket #48)
+
+- Migration `0033_line_delivery.sql`: `lines.delivery` (nullable). `LineDraft.delivery: Option<String>` (test literals need
+  it); always store it through `providers::writer::delivery_note` (whitespace collapsed, empty → `None`, cut at a word
+  with `…` past `DELIVERY_NOTE_MAX_CHARS` = 120).
+- Claude story schema: each Line has required `delivery`; `story_json` sends notes in revisions, fits and checks. Both
+  backends share it. A fit keeps the note of an unchanged Line; a changed Line takes the writer's new note, else its old one.
+- `LineReview.delivery`, `LineEdit.delivery: String` (empty removes it). Editing a note never touches the Line's voice.
+  Speech never sees the note (`SpeechRequest` has no field for it).
+- Stand-ins: `STAND_IN_DELIVERY` on every written Line, `STAND_IN_FITTED_DELIVERY` on Lines a fit changes.
+- Web: `LineView.delivery`, `LineEditForm{id, text, delivery}` (was a tuple); `LineRow delivery=RwSignal` renders slot
+  `X5mQGO` (hidden when empty and read-only). Icon `MessageSquareQuote`. Studio tests: `Harness.pool` for setup only.

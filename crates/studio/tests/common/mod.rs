@@ -36,6 +36,8 @@ pub struct Harness {
     pub studio: Studio,
     pub clock: ManualClock,
     pub assets: TempDir,
+    /// The Studio's database, for setting up states no command reaches.
+    pub pool: db::PgPool,
     _db: TestDb,
 }
 
@@ -45,7 +47,7 @@ pub async fn studio_with(providers: Providers) -> Harness {
     let (test_db, pool) = TestDb::migrated().await;
     let clock = ManualClock::starting_now();
     let assets = TempDir::new();
-    let studio = Studio::new(pool)
+    let studio = Studio::new(pool.clone())
         .with_clock(clock.clone())
         .with_assets(AssetStore::new(assets.path()))
         .with_providers(providers);
@@ -53,6 +55,7 @@ pub async fn studio_with(providers: Providers) -> Harness {
         studio,
         clock,
         assets,
+        pool,
         _db: test_db,
     }
 }

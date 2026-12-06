@@ -539,6 +539,7 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
                         LineDraft {
                             character: None,
                             text,
+                            delivery: Some(STAND_IN_DELIVERY.to_owned()),
                         }
                     })
                     .collect(),
@@ -556,6 +557,13 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
         scenes,
     }
 }
+
+/// The delivery note the stand-in writer gives every Line it writes.
+pub const STAND_IN_DELIVERY: &str = "Pelan dan tenang, jeda sebelum kata terakhir.";
+
+/// The delivery note the stand-in writer gives a Line it changes to fit
+/// the duration.
+pub const STAND_IN_FITTED_DELIVERY: &str = "Lebih cepat, tanpa jeda.";
 
 /// What the stand-in writer's Sound Effects sound like, in turn.
 pub const STAND_IN_SOUND_EFFECTS: [&str; 3] = [
@@ -632,7 +640,10 @@ fn fitted_story(brief: &FitBrief) -> StoryDraft {
             let words: Vec<&str> = line.text.split_whitespace().collect();
             let keep = words.len().saturating_sub(surplus).max(1);
             surplus -= words.len() - keep;
-            line.text = words[..keep].join(" ");
+            if keep < words.len() {
+                line.text = words[..keep].join(" ");
+                line.delivery = Some(STAND_IN_FITTED_DELIVERY.to_owned());
+            }
         }
     } else if brief.word_target > current
         && let Some(last) = lines.last_mut()
@@ -641,6 +652,7 @@ fn fitted_story(brief: &FitBrief) -> StoryDraft {
         let more = vocabulary(&brief.language).iter().cycle().take(extra);
         let words: Vec<&str> = last.text.split_whitespace().chain(more.copied()).collect();
         last.text = words.join(" ");
+        last.delivery = Some(STAND_IN_FITTED_DELIVERY.to_owned());
     }
     story
 }

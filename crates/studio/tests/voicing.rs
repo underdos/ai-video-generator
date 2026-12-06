@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use common::{short_niche, studio_with, work_through_gates};
 use compositor::Compositor;
-use providers::stand_in::{StandInSpeech, StandInWriter};
+use providers::stand_in::{
+    STAND_IN_DELIVERY, STAND_IN_FITTED_DELIVERY, StandInSpeech, StandInWriter,
+};
 use providers::{ProviderError, Providers};
 use studio::{
     Capability, NarratorVoice, NicheId, ProductionId, ProductionStatus, StartProduction, Step,
@@ -238,6 +240,16 @@ async fn a_story_voiced_too_long_is_trimmed_and_only_its_changed_lines_are_voice
         revoiced, changed,
         "exactly the changed Lines are voiced again"
     );
+    // The changed Lines got fresh delivery notes; the others kept theirs.
+    let review = studio.story_review(id).await.unwrap().unwrap();
+    for line in review.scenes.iter().flat_map(|scene| &scene.lines) {
+        let note = if changed.contains(&line.text) {
+            STAND_IN_FITTED_DELIVERY
+        } else {
+            STAND_IN_DELIVERY
+        };
+        assert_eq!(line.delivery.as_deref(), Some(note), "{line:?}");
+    }
 
     let entries = studio.production_spending(id).await.unwrap();
     let count = |capability| {

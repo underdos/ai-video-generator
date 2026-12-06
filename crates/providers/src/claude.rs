@@ -23,7 +23,7 @@ use crate::keys::{ProviderEndpoints, reason, redact};
 use crate::research::{Evidence, IdeaBrief, IdeaDraft, SignalKind};
 use crate::writer::{
     FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
-    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer, delivery_note,
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
 
@@ -325,6 +325,7 @@ fn story_json(story: &StoryDraft) -> Value {
             "lines": scene.lines.iter().map(|line| json!({
                 "speaker": line.character.as_deref().unwrap_or_default(),
                 "text": line.text,
+                "delivery": line.delivery.as_deref().unwrap_or_default(),
             })).collect::<Vec<_>>(),
             "sound_effects": scene.sound_effects.iter().map(|effect| json!({
                 "description": effect.description,
@@ -364,10 +365,11 @@ fn story_schema(beats: &[String]) -> Value {
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["speaker", "text"],
+                                "required": ["speaker", "text", "delivery"],
                                 "properties": {
                                     "speaker": { "type": "string" },
                                     "text": { "type": "string" },
+                                    "delivery": { "type": "string" },
                                 },
                             },
                         },
@@ -402,8 +404,10 @@ fn story_system() -> String {
      no visible mouth movement. Hook the viewer within the first three seconds. Follow the \
      Story Template beats in order and tag each Scene with the beat it plays. Write every \
      Line to be read aloud: short sentences, no stage directions, no speaker names in the \
-     text. Stay within the Word Budget: the spoken words of all Lines together must land \
-     within 10% of it. Obey the Content Rules strictly."
+     text. Give every Line a delivery note: how to say it (tone, emphasis, pauses), at \
+     most 120 characters, in the Story's language, as guidance for a human reading it \
+     aloud; it is never spoken. Stay within the Word Budget: the spoken words of all Lines \
+     together must land within 10% of it. Obey the Content Rules strictly."
         .to_owned()
 }
 
@@ -440,8 +444,9 @@ fn story_prompt(brief: &StoryBrief) -> String {
         prompt.push_str(&format!(
             "\n\nRevise this Story, which the Operator reviewed:\n{previous}\n\n\
              The Operator's feedback: {feedback}\n\
-             Apply the feedback; keep what it does not ask to change. The rules above still \
-             hold.",
+             Apply the feedback; keep what it does not ask to change. Keep the delivery \
+             note of every Line you keep; write a fresh one for each Line you change or add. \
+             The rules above still hold.",
             previous = story_json(&revision.previous),
             feedback = revision.feedback,
         ));
@@ -534,6 +539,8 @@ fn fit_prompt(brief: &FitBrief) -> String {
          description, and sound effects. Change as few Lines as possible; copy every Line you do not change \
          exactly, character for character, because only changed Lines are voiced again. \
          Every Line keeps its speaker; a new Line is spoken by someone already in the Story. \
+         A Line you do not change keeps its delivery note; rewrite the note of a Line you \
+         change where it no longer fits, and give each new Line one. \
          Keep the language ({language}), the hook, and the tone.",
         voiced = f64::from(brief.voiced_ms) / 1000.0,
         target = brief.duration_seconds,
@@ -570,6 +577,10 @@ fn parse_story(value: &Value) -> Result<StoryDraft, ProviderError> {
                         Ok(LineDraft {
                             character: character_named(line.get("speaker").and_then(Value::as_str)),
                             text: text(line, "text").ok_or_else(malformed)?,
+                            delivery: line
+                                .get("delivery")
+                                .and_then(Value::as_str)
+                                .and_then(delivery_note),
                         })
                     })
                     .collect::<Result<_, ProviderError>>()?,
