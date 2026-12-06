@@ -21,6 +21,10 @@ pub fn AudioPlayer(
     /// Extra layout classes, e.g. a width.
     #[prop(optional)]
     class: &'static str,
+    /// Fetch nothing before play: for a clip the server makes on first
+    /// request (an Azure voice sample).
+    #[prop(optional)]
+    on_demand: bool,
 ) -> impl IntoView {
     let audio = NodeRef::<html::Audio>::new();
     let playing = RwSignal::new(false);
@@ -68,7 +72,7 @@ pub fn AudioPlayer(
             <audio
                 node_ref=audio
                 src=src
-                preload="metadata"
+                preload=if on_demand { "none" } else { "metadata" }
                 on:loadedmetadata=move |_| sync()
                 on:timeupdate=move |_| sync()
                 on:play=move |_| playing.set(true)

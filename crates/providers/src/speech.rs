@@ -1,8 +1,12 @@
-//! Speech (ElevenLabs): voices one Line and reports when each word is
-//! spoken, which drives Scene durations (ADR-0004) and Captions.
+//! Speech: voices one Line and reports when each word is spoken, which
+//! drives Scene durations (ADR-0004) and Captions.
 //!
-//! [`ElevenLabsSpeech`] is the real adapter; the stand-in lives in
-//! [`crate::stand_in`].
+//! [`ElevenLabsSpeech`] and [`AzureSpeech`] are the real adapters; the
+//! stand-in lives in [`crate::stand_in`].
+
+mod azure;
+
+pub use azure::AzureSpeech;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +27,9 @@ pub trait Speech: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeechRequest {
     pub text: String,
-    /// The provider's voice id; empty for the provider's default voice.
+    /// The provider's own voice id (an ElevenLabs voice id, an Azure voice
+    /// name, without the `elevenlabs:`/`azure:` prefix); empty for the
+    /// provider's default voice.
     pub voice: String,
     /// ISO 639-1 code.
     pub language: String,
@@ -144,11 +150,7 @@ impl ElevenLabsSpeech {
                 .saturating_mul(characters)
                 / 1000,
         );
-        Ok(Billed {
-            value: voiced,
-            provider: Provider::ElevenLabs,
-            cost,
-        })
+        Ok(Billed::new(voiced, Provider::ElevenLabs, cost))
     }
 }
 

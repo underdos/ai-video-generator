@@ -348,11 +348,24 @@ impl Studio {
             problems.push(NicheStyleProblem::QualityCheckAttemptsOutOfRange);
         }
         if problems.is_empty() {
-            Ok(style)
+            Ok(NicheStyle {
+                narrator_voice: qualified_narrator(style.narrator_voice),
+                ..style
+            })
         } else {
             Err(SaveNicheStyleError::Invalid(problems))
         }
     }
+}
+
+/// The Narrator voice with its provider-qualified id (an unqualified id is
+/// an ElevenLabs voice); `None` for an empty or unusable id.
+pub(crate) fn qualified_narrator(voice: Option<NarratorVoice>) -> Option<NarratorVoice> {
+    let voice = voice?;
+    Some(NarratorVoice {
+        id: crate::narrator_voices::qualified(&voice.id)?,
+        name: voice.name.trim().to_owned(),
+    })
 }
 
 pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {

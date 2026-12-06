@@ -36,6 +36,8 @@ pub struct Harness {
     pub studio: Studio,
     pub clock: ManualClock,
     pub assets: TempDir,
+    /// The Studio's database, for setting up states no command reaches.
+    pub pool: db::PgPool,
     _db: TestDb,
 }
 
@@ -45,7 +47,7 @@ pub async fn studio_with(providers: Providers) -> Harness {
     let (test_db, pool) = TestDb::migrated().await;
     let clock = ManualClock::starting_now();
     let assets = TempDir::new();
-    let studio = Studio::new(pool)
+    let studio = Studio::new(pool.clone())
         .with_clock(clock.clone())
         .with_assets(AssetStore::new(assets.path()))
         .with_providers(providers);
@@ -53,6 +55,7 @@ pub async fn studio_with(providers: Providers) -> Harness {
         studio,
         clock,
         assets,
+        pool,
         _db: test_db,
     }
 }
@@ -91,7 +94,8 @@ pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
 }
 
 /// Runs the Production `id` as far as it goes, approving every Review Gate
-/// it waits at (choosing the top Idea at the Idea Gate).
+/// it waits at (choosing the top Idea at the Idea Gate, recording every
+/// Recorded Line at the Recording Gate).
 pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
     loop {
         studio.work_until_idle().await.expect("work runs");
@@ -107,10 +111,47 @@ pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
             (ProductionStatus::Waiting, Step::Story) => {
                 studio.approve_story(id).await.expect("approved");
             }
+            (ProductionStatus::Waiting, Step::Recording) => {
+                let gate = studio.recording_gate(id).await.unwrap().expect("a Story");
+                for line in gate.lines {
+                    if line.recorded && line.take.is_none() {
+                        studio
+                            .record_take(id, line.id, &take(1_200))
+                            .await
+                            .expect("recorded");
+                    }
+                }
+                studio.finish_recording(id).await.expect("passed");
+            }
             (ProductionStatus::Waiting, Step::Storyboard) => {
                 studio.approve_storyboard(id).await.expect("approved");
             }
             _ => return,
         }
     }
+}
+
+/// A mono 16-bit WAV take of `ms` milliseconds: a quiet 220 Hz tone.
+pub fn take(ms: u32) -> Vec<u8> {
+    const RATE: u32 = 16_000;
+    let samples = RATE * ms / 1000;
+    let mut bytes = Vec::with_capacity(44 + samples as usize * 2);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&RATE.to_le_bytes());
+    bytes.extend_from_slice(&(RATE * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(samples * 2).to_le_bytes());
+    for n in 0..samples {
+        let phase = f64::from(n) * 220.0 * std::f64::consts::TAU / f64::from(RATE);
+        let sample = (phase.sin() * 6_000.0) as i16;
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
 }

@@ -1,7 +1,12 @@
-//! Seam 2: listing ElevenLabs voices for a Niche's language (spec #1,
-//! US 13) against a local mock HTTP server serving recorded responses.
+//! Seam 2: listing ElevenLabs and Azure Speech voices for a Niche's
+//! language (spec #1, US 13; spec #41, US 12) against a local mock HTTP
+//! server serving recorded responses.
 
-use providers::voices::{HttpVoiceCatalog, Voice, VoiceCatalog, VoiceListError};
+use providers::keys::Credentials;
+use providers::voices::{
+    AzureVoiceCatalog, HttpVoiceCatalog, Voice, VoiceCatalog, VoiceId, VoiceListError,
+    VoiceProvider,
+};
 use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -42,7 +47,7 @@ async fn voice_library() -> MockServer {
 
 async fn voices(server: &MockServer, language: &str) -> Result<Vec<Voice>, VoiceListError> {
     HttpVoiceCatalog::new(&server.uri())
-        .voices(KEY, language)
+        .voices(&Credentials::key(KEY), language)
         .await
 }
 
@@ -56,7 +61,7 @@ async fn indonesian_voices_are_the_ones_verified_or_labelled_for_indonesian() {
         voices,
         vec![
             Voice {
-                id: "pNInz6obpgDQGcFmaJgB".into(),
+                id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
                 name: "Adam".into(),
                 description: "Dominant, firm".into(),
                 preview_url: Some(
@@ -65,7 +70,7 @@ async fn indonesian_voices_are_the_ones_verified_or_labelled_for_indonesian() {
                 ),
             },
             Voice {
-                id: "Xb7hH8MSUJpSbSDYk0k2".into(),
+                id: "elevenlabs:Xb7hH8MSUJpSbSDYk0k2".into(),
                 name: "Budi Narator".into(),
                 description: "deep, middle aged, male".into(),
                 preview_url: Some(
@@ -145,9 +150,131 @@ async fn rate_limits_and_outages_are_retryable() {
 #[tokio::test]
 async fn an_unreachable_provider_is_retryable() {
     let error = HttpVoiceCatalog::new("http://127.0.0.1:9")
-        .voices(KEY, "id")
+        .voices(&Credentials::key(KEY), "id")
         .await
         .unwrap_err();
 
     assert!(error.is_retryable(), "{error:?}");
+}
+
+const AZURE_KEY: &str = "4f1c0d2e3b5a69788c1d2e3f4a5b6c7d";
+
+async fn azure_voice_list(status: u16, body: &str) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cognitiveservices/voices/list"))
+        .and(header("Ocp-Apim-Subscription-Key", AZURE_KEY))
+        .respond_with(recorded(status, body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn azure_voices(server: &MockServer, language: &str) -> Result<Vec<Voice>, VoiceListError> {
+    AzureVoiceCatalog::new(&server.uri())
+        .voices(
+            &Credentials::in_region(AZURE_KEY, "southeastasia"),
+            language,
+        )
+        .await
+}
+
+#[tokio::test]
+async fn azure_indonesian_voices_are_its_standard_id_id_neural_voices() {
+    let server = azure_voice_list(200, include_str!("recorded/azure/voices_list.json")).await;
+
+    let voices = azure_voices(&server, "id").await.unwrap();
+
+    // The HD voice (a name with a `:`) is left out; Azure has no samples.
+    assert_eq!(
+        voices,
+        vec![
+            Voice {
+                id: "azure:id-ID-GadisNeural".into(),
+                name: "Gadis".into(),
+                description: "id-ID · perempuan".into(),
+                preview_url: None,
+            },
+            Voice {
+                id: "azure:id-ID-ArdiNeural".into(),
+                name: "Ardi".into(),
+                description: "id-ID · laki-laki".into(),
+                preview_url: None,
+            },
+        ]
+    );
+    assert!(
+        voices
+            .iter()
+            .all(|voice| voice.provider() == Some(VoiceProvider::Azure))
+    );
+}
+
+#[tokio::test]
+async fn azure_english_voices_are_the_en_us_ones() {
+    let server = azure_voice_list(200, include_str!("recorded/azure/voices_list.json")).await;
+
+    let ids: Vec<String> = azure_voices(&server, "en")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|voice| voice.id)
+        .collect();
+
+    assert_eq!(ids, vec!["azure:en-US-JennyNeural".to_owned()]);
+}
+
+#[tokio::test]
+async fn an_azure_quota_refusal_is_worth_asking_again_later() {
+    let server = azure_voice_list(429, include_str!("recorded/azure/tts_429.json")).await;
+
+    let error = azure_voices(&server, "id").await.unwrap_err();
+
+    assert!(error.is_retryable(), "{error:?}");
+}
+
+#[tokio::test]
+async fn an_azure_key_from_another_region_is_refused() {
+    let server = azure_voice_list(401, "").await;
+
+    let error = azure_voices(&server, "id").await.unwrap_err();
+
+    assert!(!error.is_retryable(), "{error:?}");
+}
+
+#[tokio::test]
+async fn azure_voices_need_a_region() {
+    let error = AzureVoiceCatalog::new("http://127.0.0.1:9")
+        .voices(&Credentials::key(AZURE_KEY), "id")
+        .await
+        .unwrap_err();
+
+    assert!(!error.is_retryable());
+}
+
+#[test]
+fn voice_ids_carry_their_provider() {
+    let azure = VoiceId::parse("azure:id-ID-GadisNeural").unwrap();
+    assert_eq!(azure.provider(), VoiceProvider::Azure);
+    assert_eq!(azure.name(), "id-ID-GadisNeural");
+    assert_eq!(azure.to_string(), "azure:id-ID-GadisNeural");
+
+    let elevenlabs = VoiceId::parse("elevenlabs:JBFqnCBsd6RMkjVDRZzb").unwrap();
+    assert_eq!(elevenlabs, VoiceId::elevenlabs("JBFqnCBsd6RMkjVDRZzb"));
+
+    let operator = VoiceId::parse("operator").unwrap();
+    assert_eq!(operator.provider(), VoiceProvider::Operator);
+    assert_eq!(operator.to_string(), "operator");
+}
+
+#[test]
+fn a_voice_id_from_before_providers_is_an_elevenlabs_voice() {
+    assert_eq!(
+        VoiceId::parse("JBFqnCBsd6RMkjVDRZzb").map(|id| id.to_string()),
+        Some("elevenlabs:JBFqnCBsd6RMkjVDRZzb".to_owned())
+    );
+    assert_eq!(VoiceId::parse(""), None);
+    assert_eq!(VoiceId::parse("azure:"), None);
+    assert_eq!(VoiceId::parse("operator:someone"), None);
 }

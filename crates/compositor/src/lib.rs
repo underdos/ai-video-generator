@@ -18,9 +18,11 @@
 
 mod captions;
 mod motion;
+mod take;
 
 pub use captions::{CaptionLine, CaptionStyle, CaptionWord, Captions};
 pub use motion::Motion;
+pub use take::{TAKE_EXTENSION, TAKE_LOUDNESS_LUFS};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -160,6 +162,11 @@ pub enum CompositorError {
         status: std::process::ExitStatus,
         stderr: String,
     },
+    /// A take with no sound in it.
+    #[error("the take has no sound")]
+    Silent,
+    #[error("ffmpeg did not finish in time")]
+    TimedOut,
     #[error("unexpected ffprobe output: {0}")]
     Probe(String),
     #[error("file error: {0}")]
@@ -308,7 +315,8 @@ impl Compositor {
         Ok(())
     }
 
-    /// The playing time of an audio or video file.
+    /// The playing time of an audio or video file. A file whose container
+    /// does not say (a browser's WebM recording) is decoded to find out.
     pub async fn duration(&self, file: &Path) -> Result<Duration, CompositorError> {
         let output = run(
             &self.ffprobe,
@@ -328,10 +336,30 @@ impl Compositor {
         .await?;
         let json: serde_json::Value = serde_json::from_slice(&output)
             .map_err(|error| CompositorError::Probe(error.to_string()))?;
-        json["format"]["duration"]
+        let stated = json["format"]["duration"]
             .as_str()
             .and_then(|seconds| seconds.parse::<f64>().ok())
-            .map(Duration::from_secs_f64)
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .map(Duration::from_secs_f64);
+        match stated {
+            Some(duration) => Ok(duration),
+            None => self.decoded_duration(file).await,
+        }
+    }
+
+    /// The playing time of `file`'s first audio stream, by decoding it.
+    async fn decoded_duration(&self, file: &Path) -> Result<Duration, CompositorError> {
+        let mut args = Args::default();
+        args.push(["-hide_banner", "-nostats", "-v", "error", "-i"]);
+        args.path(file);
+        args.push(["-map", "0:a:0", "-f", "null", "-progress", "pipe:1", "-"]);
+        let output = run(&self.ffmpeg, args.0).await?;
+        String::from_utf8_lossy(&output)
+            .lines()
+            .filter_map(|line| line.strip_prefix("out_time_us="))
+            .filter_map(|micros| micros.trim().parse::<u64>().ok())
+            .next_back()
+            .map(Duration::from_micros)
             .ok_or_else(|| CompositorError::Probe("duration".into()))
     }
 
@@ -358,6 +386,20 @@ impl Compositor {
 }
 
 async fn run(program: &Path, args: Vec<OsString>) -> Result<Vec<u8>, CompositorError> {
+    Ok(run_output(program, args).await?.stdout)
+}
+
+/// Runs `program` like [`run`] and returns what it wrote to stderr, e.g.
+/// a filter's measurements.
+async fn run_for_stderr(program: &Path, args: Vec<OsString>) -> Result<String, CompositorError> {
+    let output = run_output(program, args).await?;
+    Ok(String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+async fn run_output(
+    program: &Path,
+    args: Vec<OsString>,
+) -> Result<std::process::Output, CompositorError> {
     let name = program.display().to_string();
     let output = tokio::process::Command::new(program)
         .args(&args)
@@ -377,7 +419,7 @@ async fn run(program: &Path, args: Vec<OsString>) -> Result<Vec<u8>, CompositorE
             stderr: tail.into_iter().rev().collect::<Vec<_>>().join("\n"),
         });
     }
-    Ok(output.stdout)
+    Ok(output)
 }
 
 fn seconds(duration: Duration) -> String {

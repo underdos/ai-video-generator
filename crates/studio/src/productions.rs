@@ -207,6 +207,9 @@ pub struct Production {
     pub paused: bool,
     /// The budget decision it waits for, if it paused for one (US 67).
     pub budget_pause: Option<BudgetPause>,
+    /// When it goes on by itself, while its step waits for the Claude
+    /// subscription's usage limit to reset (ADR-0007).
+    pub claude_paused_until: Option<OffsetDateTime>,
     /// The Final Video file, once assembled.
     pub final_video: Option<PathBuf>,
     pub created_at: OffsetDateTime,
@@ -242,6 +245,7 @@ pub(crate) async fn insert_production(
     now: OffsetDateTime,
 ) -> Result<ProductionId, Error> {
     let first = Step::ALL[0];
+    let narrator_voice = crate::niche_style::qualified_narrator(new.narrator_voice.clone());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
          duration_seconds, video_budget_cents, status, step, created_at, updated_at, \
@@ -256,8 +260,8 @@ pub(crate) async fn insert_production(
     .bind(new.video_budget.cents())
     .bind(first.slug())
     .bind(now)
-    .bind(new.narrator_voice.as_ref().map(|voice| voice.id.as_str()))
-    .bind(new.narrator_voice.as_ref().map(|voice| voice.name.as_str()))
+    .bind(narrator_voice.as_ref().map(|voice| voice.id.as_str()))
+    .bind(narrator_voice.as_ref().map(|voice| voice.name.as_str()))
     .fetch_one(&mut *tx)
     .await?;
     for step in Step::ALL {
@@ -449,7 +453,7 @@ impl Studio {
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
              p.step, p.error, p.created_at, p.updated_at, p.narrator_voice_id, \
-             p.narrator_voice_name \
+             p.narrator_voice_name, p.claude_limit_until \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
@@ -535,6 +539,11 @@ impl Studio {
             spent,
             paused,
             budget_pause,
+            claude_paused_until: if status == ProductionStatus::Running {
+                row.try_get("claude_limit_until")?
+            } else {
+                None
+            },
             final_video: final_video.map(|key| self.assets.path(id, &key)),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,

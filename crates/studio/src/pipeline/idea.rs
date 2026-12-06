@@ -206,6 +206,21 @@ async fn research(
         since: rfc3339(ctx.now() - TREND_WINDOW),
     };
 
+    // A run that no source answered failed the Production. Running it again
+    // (the Operator retried, typically after saving a key) asks every source
+    // afresh instead of replaying the recorded failures. While any source
+    // has answered, failed sources stay skipped so nothing is paid twice.
+    sqlx::query(
+        "DELETE FROM research_sources \
+         WHERE production_id = $1 AND round = $2 AND error IS NOT NULL \
+         AND NOT EXISTS (SELECT 1 FROM research_sources \
+             WHERE production_id = $1 AND round = $2 AND error IS NULL)",
+    )
+    .bind(production.get())
+    .bind(round)
+    .execute(ctx.pool())
+    .await?;
+
     for source in &ctx.providers().trends {
         let kind = source.kind();
         let asked: bool = sqlx::query_scalar(

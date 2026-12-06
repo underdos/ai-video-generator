@@ -59,7 +59,7 @@ pub use production_row::ProductionRow;
 pub use progress::{Progress, ProgressFill};
 pub use scene_card::SceneCard;
 pub use segment::{Segment, SegmentedControl};
-pub use select::Select;
+pub use select::{OptionGroup, Select};
 pub use sidebar::Sidebar;
 pub use skeleton_block::SkeletonBlock;
 pub use spending_meter::SpendingMeter;

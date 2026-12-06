@@ -230,6 +230,10 @@ pub(crate) enum NotificationEvent {
     /// The Production paused: an Animated Still failed its Quality Check
     /// (US 75).
     QualityPause,
+    /// The Production paused at the Claude subscription's usage limit
+    /// until the given reset time (ADR-0007). Sent once per reset time,
+    /// however many Productions pause for it.
+    ClaudeLimit(OffsetDateTime),
 }
 
 /// Records `event` of `production` for delivery, within the caller's
@@ -247,6 +251,12 @@ pub(crate) async fn notify(
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
         NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
         NotificationEvent::QualityPause => ("quality", "notify_gate", None, None),
+        NotificationEvent::ClaudeLimit(until) => (
+            "claude_limit",
+            "notify_gate",
+            None,
+            Some(format!("claude_limit:{}", until.unix_timestamp())),
+        ),
         NotificationEvent::AutopilotPassed(gate) => (
             "autopilot",
             "notify_autopilot",
@@ -292,6 +302,9 @@ mod paths {
     }
     pub fn storyboard_gate(id: i64) -> String {
         format!("/produksi/{id}/storyboard")
+    }
+    pub fn recording_gate(id: i64) -> String {
+        format!("/produksi/{id}/rekaman")
     }
     pub fn final_video(id: i64) -> String {
         format!("/produksi/{id}/final")
@@ -823,6 +836,25 @@ impl Studio {
                             buttons,
                         }
                     }
+                    Gate::Recording => {
+                        let Some(gate) = self.recording_gate(id).await? else {
+                            return Ok(None);
+                        };
+                        let mut lines = vec![format!("{niche} · “{title}”")];
+                        lines.push(format!(
+                            "{} Line menunggu rekaman suara Anda",
+                            gate.missing_takes()
+                        ));
+                        let open = link("Buka Recording Gate ↗", paths::recording_gate(id.get()));
+                        if open.is_none() {
+                            lines.push("Buka Recording Gate di web UI untuk merekam.".into());
+                        }
+                        Message {
+                            title: "🎙️ Story siap direkam".into(),
+                            lines,
+                            buttons: open.map(|b| vec![b]).into_iter().collect(),
+                        }
+                    }
                     Gate::Storyboard => {
                         let Some(board) = self.storyboard(id).await? else {
                             return Ok(None);
@@ -938,6 +970,23 @@ impl Studio {
                 Message {
                     title: "🔍 Quality Check menunggu keputusan".into(),
                     lines,
+                    buttons: open.map(|b| vec![b]).into_iter().collect(),
+                }
+            }
+            "claude_limit" => {
+                let Some(until) = production.claude_paused_until else {
+                    return Ok(None);
+                };
+                let open = link("Buka di web ↗", paths::production(id.get()));
+                Message {
+                    title: "⏸ Kuota Claude habis".into(),
+                    lines: vec![
+                        format!("{niche} · “{title}”"),
+                        format!(
+                            "Produksi dijeda dan lanjut otomatis pukul {} WIB. Tidak pindah ke API key, jadi tidak ada tagihan tak terduga.",
+                            crate::wib_clock(until)
+                        ),
+                    ],
                     buttons: open.map(|b| vec![b]).into_iter().collect(),
                 }
             }

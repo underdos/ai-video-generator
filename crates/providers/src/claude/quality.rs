@@ -87,11 +87,7 @@ impl ClaudeQualityCheck {
             .ok_or_else(|| ProviderError::retryable("Claude's answer has no text"))?;
         let value: Value = serde_json::from_str(text)
             .map_err(|_| ProviderError::retryable("Claude's answer is not valid JSON"))?;
-        Ok(Billed {
-            value: parse(&value)?,
-            provider: Provider::Anthropic,
-            cost,
-        })
+        Ok(Billed::new(parse(&value)?, Provider::Anthropic, cost))
     }
 }
 
@@ -104,7 +100,7 @@ impl QualityChecker for ClaudeQualityCheck {
     }
 }
 
-const SYSTEM: &str = "You are the Quality Check of a faceless short-video studio. You judge one \
+pub(super) const SYSTEM: &str = "You are the Quality Check of a faceless short-video studio. You judge one \
 generated Scene visual: does it show what its visual description asks for, and is it free of \
 visible defects? Defects are things a viewer would notice: malformed hands or fingers, extra or \
 missing limbs, distorted or melted faces, garbled, mirrored, or nonsense text, broken anatomy, \
@@ -129,7 +125,7 @@ fn image_block(media: &Media) -> Value {
     })
 }
 
-fn prompt(request: &QualityRequest) -> String {
+pub(super) fn prompt(request: &QualityRequest) -> String {
     let subject = match request.subject {
         QualitySubject::Still => {
             "The image above is the Scene's still; it is shown with a slow camera move.".to_owned()
@@ -152,7 +148,7 @@ fn prompt(request: &QualityRequest) -> String {
     )
 }
 
-fn schema() -> Value {
+pub(super) fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -165,7 +161,7 @@ fn schema() -> Value {
     })
 }
 
-fn parse(value: &Value) -> Result<Verdict, ProviderError> {
+pub(super) fn parse(value: &Value) -> Result<Verdict, ProviderError> {
     let passed = value
         .get("passed")
         .and_then(Value::as_bool)

@@ -29,18 +29,27 @@ pub enum Provider {
     ElevenLabs,
     /// YouTube Data API: trend signals.
     YouTube,
+    /// Azure Speech (free tier F0): voices. Its key works only in the
+    /// region of the Operator's Speech resource, saved next to it.
+    AzureSpeech,
     /// Telegram bot token: notifications and gate actions. Entered on its
     /// own settings tab, so it is not in [`Provider::ALL`].
     Telegram,
+    /// Claude through the Operator's subscription and the Claude Code CLI
+    /// (ADR-0007). Its secret is the `claude setup-token` token, entered
+    /// in Settings → Claude, so it is not in [`Provider::ALL`]. Its calls
+    /// are charged $0.
+    ClaudeSubscription,
 }
 
 impl Provider {
     /// Every provider on the API Keys tab, in the order the UI lists them
     /// (the Telegram bot has a tab of its own, and spends nothing).
-    pub const ALL: [Provider; 4] = [
+    pub const ALL: [Provider; 5] = [
         Provider::Anthropic,
         Provider::Fal,
         Provider::ElevenLabs,
+        Provider::AzureSpeech,
         Provider::YouTube,
     ];
 
@@ -51,14 +60,22 @@ impl Provider {
             Provider::Fal => "fal",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
+            Provider::AzureSpeech => "azure",
             Provider::Telegram => "telegram",
+            Provider::ClaudeSubscription => "claude_subscription",
         }
+    }
+
+    /// Whether the provider's key works only in a region, which is saved
+    /// with it (see [`Credentials`]).
+    pub fn needs_region(self) -> bool {
+        self == Provider::AzureSpeech
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .chain([Provider::Telegram])
+            .chain([Provider::Telegram, Provider::ClaudeSubscription])
             .find(|provider| provider.slug() == slug)
     }
 }
@@ -76,9 +93,65 @@ pub enum KeyCheck {
     Unavailable { reason: String },
 }
 
+/// A key and, for a provider that [needs one](Provider::needs_region), the
+/// region it works in. Never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Credentials {
+    pub key: String,
+    /// E.g. `southeastasia` for Azure Speech; `None` for other providers.
+    pub region: Option<String>,
+}
+
+impl Credentials {
+    /// A key that works everywhere.
+    pub fn key(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            region: None,
+        }
+    }
+
+    /// A key that works in `region`.
+    pub fn in_region(key: impl Into<String>, region: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            region: Some(region.into()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("region", &self.region)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether `region` looks like an Azure region name (`southeastasia`,
+/// `westeurope`): lowercase letters and digits only. It becomes part of a
+/// host name, so nothing else is let through.
+pub fn valid_region(region: &str) -> bool {
+    !region.is_empty()
+        && region.len() <= 40
+        && region
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
 /// Checks a key against its provider.
 pub trait KeyValidator: Send + Sync + 'static {
     fn check<'a>(&'a self, provider: Provider, key: &'a str) -> BoxFuture<'a, KeyCheck>;
+
+    /// Checks a key with its region, for a provider that
+    /// [needs one](Provider::needs_region). Others ignore the region.
+    fn check_credentials<'a>(
+        &'a self,
+        provider: Provider,
+        credentials: &'a Credentials,
+    ) -> BoxFuture<'a, KeyCheck> {
+        self.check(provider, &credentials.key)
+    }
 }
 
 /// Base URLs of the providers' APIs (no trailing slash).
@@ -93,6 +166,9 @@ pub struct ProviderEndpoints {
     pub youtube: String,
     /// The Telegram Bot API.
     pub telegram: String,
+    /// Azure Speech's regional text-to-speech host, with `{region}` where
+    /// the region goes (see [`ProviderEndpoints::azure_speech_in`]).
+    pub azure_speech: String,
 }
 
 impl ProviderEndpoints {
@@ -105,7 +181,13 @@ impl ProviderEndpoints {
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
             telegram: "https://api.telegram.org".into(),
+            azure_speech: "https://{region}.tts.speech.microsoft.com".into(),
         }
+    }
+
+    /// The Azure Speech host of `region`.
+    pub fn azure_speech_in(&self, region: &str) -> String {
+        azure_host(&self.azure_speech, region)
     }
 
     /// Every provider at one base URL, e.g. a local mock server.
@@ -117,9 +199,18 @@ impl ProviderEndpoints {
             fal_queue: base.clone(),
             elevenlabs: base.clone(),
             youtube: base.clone(),
-            telegram: base,
+            telegram: base.clone(),
+            azure_speech: base,
         }
     }
+}
+
+/// `template` with `{region}` replaced, without a trailing slash.
+pub(crate) fn azure_host(template: &str, region: &str) -> String {
+    template
+        .replace("{region}", region)
+        .trim_end_matches('/')
+        .to_owned()
 }
 
 impl Default for ProviderEndpoints {
@@ -151,8 +242,15 @@ impl HttpKeyValidator {
         Self { client, endpoints }
     }
 
-    async fn check_now(&self, provider: Provider, key: &str) -> KeyCheck {
+    async fn check_now(&self, provider: Provider, key: &str, region: Option<&str>) -> KeyCheck {
         let request = match provider {
+            // Checked by running the Claude Code CLI with it, not over HTTP
+            // (`claude::ClaudeCli::check_token`).
+            Provider::ClaudeSubscription => {
+                return KeyCheck::Unavailable {
+                    reason: "the subscription token is checked with the Claude Code CLI".into(),
+                };
+            }
             // Listing models is free and needs a valid key.
             Provider::Anthropic => self
                 .client
@@ -188,6 +286,21 @@ impl HttpKeyValidator {
             Provider::Telegram => self
                 .client
                 .get(format!("{}/bot{key}/getMe", self.endpoints.telegram)),
+            // The region's voice list: free, and needs a key of that region.
+            Provider::AzureSpeech => {
+                let Some(region) = region.filter(|region| valid_region(region)) else {
+                    return KeyCheck::Rejected {
+                        reason: "no valid Azure region was given".into(),
+                    };
+                };
+                self.client
+                    .get(format!(
+                        "{}{}",
+                        self.endpoints.azure_speech_in(region),
+                        crate::voices::AZURE_VOICE_LIST_PATH
+                    ))
+                    .header("Ocp-Apim-Subscription-Key", key)
+            }
         };
 
         let response = match request.send().await {
@@ -223,7 +336,15 @@ impl HttpKeyValidator {
 
 impl KeyValidator for HttpKeyValidator {
     fn check<'a>(&'a self, provider: Provider, key: &'a str) -> BoxFuture<'a, KeyCheck> {
-        Box::pin(self.check_now(provider, key))
+        Box::pin(self.check_now(provider, key, None))
+    }
+
+    fn check_credentials<'a>(
+        &'a self,
+        provider: Provider,
+        credentials: &'a Credentials,
+    ) -> BoxFuture<'a, KeyCheck> {
+        Box::pin(self.check_now(provider, &credentials.key, credentials.region.as_deref()))
     }
 }
 

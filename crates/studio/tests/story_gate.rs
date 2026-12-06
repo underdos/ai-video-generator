@@ -7,7 +7,9 @@ mod common;
 use std::sync::Arc;
 
 use common::{Harness, short_niche, studio_with};
-use providers::stand_in::{StandInImages, StandInMusic, StandInSpeech, StandInWriter};
+use providers::stand_in::{
+    STAND_IN_DELIVERY, StandInImages, StandInMusic, StandInSpeech, StandInWriter,
+};
 use providers::{Cost, Providers};
 use studio::{
     FactualClaim, LineEdit, ProductionId, ProductionStatus, SceneEdit, StartProduction, Step,
@@ -43,11 +45,13 @@ impl Scripted {
         Providers {
             writer: Arc::new(self.writer.clone()),
             speech: Arc::new(self.speech.clone()),
+            azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
             images: Arc::new(self.images.clone()),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             quality: Arc::new(providers::stand_in::StandInQuality::new()),
             music: Arc::new(self.music.clone()),
             sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+            aligner: Arc::new(providers::stand_in::StandInAligner::new()),
             trends: Vec::new(),
         }
     }
@@ -119,6 +123,21 @@ async fn approving_the_story_voices_every_line_and_runs_on_to_the_final_video() 
     let lines: usize = review.scenes.iter().map(|scene| scene.lines.len()).sum();
     assert_eq!(scripted.speech.script().calls() as usize, lines);
     assert_eq!(review.state, StoryGateState::Approved);
+    // Speech reads each Line's text, never its delivery note.
+    let texts: Vec<String> = review
+        .scenes
+        .iter()
+        .flat_map(|scene| &scene.lines)
+        .map(|line| line.text.clone())
+        .collect();
+    let spoken: Vec<String> = scripted
+        .speech
+        .spoken()
+        .into_iter()
+        .map(|request| request.text)
+        .collect();
+    assert_eq!(spoken, texts);
+    assert!(spoken.iter().all(|text| !text.contains(STAND_IN_DELIVERY)));
 }
 
 #[tokio::test]
@@ -159,6 +178,7 @@ fn as_edit(review: &studio::StoryReview) -> Vec<SceneEdit> {
                 .map(|line| LineEdit {
                     id: line.id,
                     text: line.text.clone(),
+                    delivery: line.delivery.clone().unwrap_or_default(),
                 })
                 .collect(),
         })
@@ -197,6 +217,57 @@ async fn inline_edits_of_lines_scene_descriptions_and_scene_order_persist() {
     common::work_through_gates(studio, id).await;
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+}
+
+#[tokio::test]
+async fn each_line_shows_its_delivery_note_and_an_edited_note_keeps_the_lines_voice() {
+    let scripted = Scripted::new();
+    let (harness, id) = at_story_gate(&scripted).await;
+    let studio = &harness.studio;
+    let before = studio.story_review(id).await.unwrap().unwrap();
+    assert!(
+        before
+            .scenes
+            .iter()
+            .flat_map(|scene| &scene.lines)
+            .all(|line| line.delivery.as_deref() == Some(STAND_IN_DELIVERY)),
+        "the writer's notes are shown: {before:?}"
+    );
+    // A Line that already has a voice (no command voices one before the
+    // gate is passed, so it is set up directly).
+    let voiced = before.scenes[0].lines[0].id;
+    sqlx::query(
+        "UPDATE lines SET voice_asset = 'scene-1/line-1.mp3', duration_ms = 4321, \
+         start_ms = 0 WHERE id = $1",
+    )
+    .bind(voiced.get())
+    .execute(&harness.pool)
+    .await
+    .unwrap();
+
+    let mut scenes = as_edit(&before);
+    scenes[0].lines[0].delivery = "  Berbisik,   tekan kata terakhir. ".into();
+    scenes[1].lines[0].delivery = " ".into();
+    studio.edit_story(id, StoryEdit { scenes }).await.unwrap();
+
+    let after = studio.story_review(id).await.unwrap().unwrap();
+    let first = &after.scenes[0].lines[0];
+    assert_eq!(
+        first.delivery.as_deref(),
+        Some("Berbisik, tekan kata terakhir.")
+    );
+    assert_eq!(first.text, before.scenes[0].lines[0].text);
+    assert_eq!(first.duration_ms, 4321, "the Line keeps its voice");
+    assert_eq!(
+        after.scenes[1].lines[0].delivery, None,
+        "an emptied note is gone"
+    );
+    assert_eq!(after.scenes[2].lines, before.scenes[2].lines);
+    assert_eq!(
+        scripted.speech.script().calls(),
+        0,
+        "nothing is voiced again"
+    );
 }
 
 #[tokio::test]
@@ -271,6 +342,14 @@ async fn a_revision_with_feedback_is_shown_in_progress_and_then_replaces_the_sto
     assert!(
         revised.checks.content.is_some(),
         "the revised Story is checked"
+    );
+    assert!(
+        revised
+            .scenes
+            .iter()
+            .flat_map(|scene| &scene.lines)
+            .all(|line| line.delivery.is_some()),
+        "the revised Lines have delivery notes: {revised:?}"
     );
     // The revision and its check are paid for; nothing else is.
     assert_eq!(scripted.writer.script().calls(), writer_calls + 2);

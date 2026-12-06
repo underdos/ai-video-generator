@@ -390,11 +390,13 @@ fn priced() -> Providers {
     Providers {
         writer: Arc::new(writer),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(StandInSpeech::azure()),
         images: Arc::new(StandInImages::new()),
         video: Arc::new(StandInVideo::new()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+        aligner: Arc::new(providers::stand_in::StandInAligner::new()),
         trends: Vec::new(),
     }
 }
@@ -652,4 +654,43 @@ fn every_gate_action_survives_the_trip_through_telegram() {
     }
     assert_eq!(TelegramAction::parse("sa:12:extra"), None);
     assert_eq!(TelegramAction::parse("zz:12"), None);
+}
+
+#[tokio::test]
+async fn a_script_waiting_to_be_recorded_links_to_the_recording_gate() {
+    let (harness, telegram) = linked(studio().await).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let mut style = studio.niche(niche).await.unwrap().unwrap().style;
+    style.narrator_voice = Some(studio::NarratorVoice {
+        id: "operator".into(),
+        name: "Suara saya".into(),
+    });
+    studio.edit_niche_style(niche, style).await.unwrap();
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+            narrator_voice: None,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    studio.deliver_notifications().await.unwrap();
+
+    let message = last(&telegram);
+    assert_eq!(message.title, "🎙️ Story siap direkam");
+    assert_eq!(
+        message.buttons,
+        vec![vec![link(
+            "Buka Recording Gate ↗",
+            &format!("/produksi/{}/rekaman", id.get())
+        )]]
+    );
 }

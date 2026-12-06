@@ -1,0 +1,16 @@
+{
+  "characters": [
+    {"text": "H", "start": 0.12, "end": 0.18},
+    {"text": "a", "start": 0.18, "end": 0.26},
+    {"text": "l", "start": 0.26, "end": 0.33},
+    {"text": "o", "start": 0.33, "end": 0.44},
+    {"text": " ", "start": 0.44, "end": 0.47}
+  ],
+  "words": [
+    {"text": "Halo", "start": 0.12, "end": 0.44, "loss": 0.21},
+    {"text": "dunia,", "start": 0.47, "end": 0.93, "loss": 0.18},
+    {"text": "apa", "start": 1.18, "end": 1.41, "loss": 0.25},
+    {"text": "kabar?", "start": 1.44, "end": 1.98, "loss": 0.2}
+  ],
+  "loss": 0.21
+}

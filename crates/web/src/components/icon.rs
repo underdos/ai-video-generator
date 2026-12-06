@@ -14,6 +14,7 @@ pub enum IconName {
     CalendarClock,
     Check,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     CircleAlert,
     CircleCheck,
@@ -35,6 +36,7 @@ pub enum IconName {
     LoaderCircle,
     Lock,
     Megaphone,
+    MessageSquareQuote,
     Mic,
     Monitor,
     OctagonAlert,
@@ -81,6 +83,7 @@ pub enum IconName {
     Music,
     Recycle,
     TextCursorInput,
+    LogOut,
 }
 
 #[component]
@@ -164,6 +167,12 @@ pub fn Icon(
         IconName::KeyRound => view! {
             <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
             <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+        }
+        .into_any(),
+        IconName::LogOut => view! {
+            <path d="m16 17 5-5-5-5" />
+            <path d="M21 12H9" />
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
         }
         .into_any(),
         IconName::Info => view! {
@@ -278,6 +287,7 @@ pub fn Icon(
             <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
         }
         .into_any(),
+        IconName::ChevronLeft => view! { <path d="m15 18-6-6 6-6" /> }.into_any(),
         IconName::ChevronRight => view! { <path d="m9 18 6-6-6-6" /> }.into_any(),
         IconName::Clapperboard => view! {
             <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
@@ -336,6 +346,12 @@ pub fn Icon(
             <path d="M17 3v18" />
             <path d="M17 7.5h4" />
             <path d="M17 16.5h4" />
+        }
+        .into_any(),
+        IconName::MessageSquareQuote => view! {
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            <path d="M8 12a2 2 0 0 0 2-2V8H8" />
+            <path d="M14 12a2 2 0 0 0 2-2V8h-2" />
         }
         .into_any(),
         IconName::Mic => view! {

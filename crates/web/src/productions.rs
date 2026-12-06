@@ -101,6 +101,9 @@ pub struct ProductionView {
     pub status: String,
     /// Held by the Monthly Spending Limit.
     pub paused: bool,
+    /// Paused for the Claude subscription's usage limit until this WIB
+    /// clock time (`15:01`); it resumes by itself.
+    pub claude_paused_until: Option<String>,
     /// `HH:MM` (UTC).
     pub started_at: String,
     /// The step the Production is at.
@@ -262,6 +265,9 @@ pub struct ProductionRowView {
     pub spent: String,
     /// Held by the Monthly Spending Limit.
     pub paused: bool,
+    /// Paused for the Claude subscription's usage limit until this WIB
+    /// clock time (`15:01`); it resumes by itself.
+    pub claude_paused_until: Option<String>,
     /// URL of the first Scene's still, once made.
     pub thumbnail: Option<String>,
 }
@@ -313,6 +319,7 @@ pub fn gate_name(slug: &str) -> Option<&'static str> {
     match slug {
         "idea" => Some("Idea"),
         "story" => Some("Story"),
+        "recording" => Some("Recording"),
         "storyboard" => Some("Storyboard"),
         _ => None,
     }
@@ -379,6 +386,9 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("story", "waiting") => "Story Gate",
         ("story", "failed") => "Story",
         ("story", _) => "Story",
+        ("recording", "done") => "Rekaman selesai",
+        ("recording", "waiting") => "Recording Gate",
+        ("recording", _) => "Rekaman",
         ("voices", "done") => "Suara dibuat",
         ("voices", "running") => "Membuat suara",
         ("voices", _) => "Suara",
@@ -395,6 +405,12 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("publish_kit", _) => "Publish Kit",
         _ => "Langkah",
     }
+}
+
+/// `Dijeda · kuota Claude, lanjut pukul 15:01`: a Production waiting for
+/// the Claude subscription's usage limit to reset at `at` (WIB).
+pub fn claude_pause_label(at: &str) -> String {
+    format!("Dijeda · kuota Claude, lanjut pukul {at}")
 }
 
 /// `Berjalan`, `Selesai`, ... plus ` · Dry Run` for a Dry Run.
@@ -619,6 +635,7 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
             let label = match step.step.slug() {
                 "idea" => "Idea",
                 "story" => "Story",
+                "recording" => "Rekaman",
                 "voices" => "Suara",
                 "storyboard" => "Storyboard",
                 "visuals" => "Visual",
@@ -737,13 +754,16 @@ mod convert {
             Capability::Research => "Riset",
             Capability::SoundEffects => "Sound Effect",
             Capability::Quality => "Quality Check",
+            Capability::Alignment => "Penyelarasan take",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
             Provider::Fal => "fal.ai",
             Provider::ElevenLabs => "ElevenLabs",
+            Provider::AzureSpeech => "Azure Speech",
             Provider::YouTube => "YouTube",
             Provider::Telegram => "Telegram",
+            Provider::ClaudeSubscription => "Claude langganan",
         };
         format!("{what} ({who})")
     }
@@ -753,12 +773,23 @@ mod convert {
         spending: &[SpendingEntry],
         activity: &[Activity],
     ) -> ProductionView {
-        let mut totals: Vec<(String, Cost)> = Vec::new();
+        // Subscription calls cost $0; what they would have cost at API
+        // prices is shown next to them, as information (ADR-0007).
+        let mut totals: Vec<(String, Cost, Option<Cost>)> = Vec::new();
         for entry in spending {
             let label = capability_label(entry.charge.capability, entry.charge.provider);
-            match totals.iter_mut().find(|(existing, _)| *existing == label) {
-                Some((_, total)) => *total += entry.charge.cost,
-                None => totals.push((label, entry.charge.cost)),
+            let estimate = entry.charge.estimate;
+            match totals
+                .iter_mut()
+                .find(|(existing, _, _)| *existing == label)
+            {
+                Some((_, total, estimated)) => {
+                    *total += entry.charge.cost;
+                    if let Some(estimate) = estimate {
+                        *estimated = Some(estimated.unwrap_or(Cost::ZERO) + estimate);
+                    }
+                }
+                None => totals.push((label, entry.charge.cost, estimate)),
             }
         }
         let failure = (production.status == ProductionStatus::Failed).then(|| {
@@ -795,6 +826,7 @@ mod convert {
             dry_run: production.dry_run,
             status: status_code(production.status).to_owned(),
             paused: production.paused,
+            claude_paused_until: production.claude_paused_until.map(studio::wib_clock),
             started_at: hh_mm(production.created_at),
             current_step: production.step.slug().to_owned(),
             steps: production
@@ -814,7 +846,13 @@ mod convert {
             budget_percent: u32::try_from(budget_percent).unwrap_or(0),
             spending: totals
                 .into_iter()
-                .map(|(label, cost)| (label, cost.to_string()))
+                .map(|(label, cost, estimate)| match estimate {
+                    Some(estimate) => (
+                        format!("{label} · perkiraan API {estimate}, info"),
+                        cost.to_string(),
+                    ),
+                    None => (label, cost.to_string()),
+                })
                 .collect(),
             activity: activity
                 .iter()
@@ -932,6 +970,7 @@ mod convert {
             percent: (row.steps_done * 100 / steps).min(100),
             spent: row.spent.to_string(),
             paused: row.paused,
+            claude_paused_until: row.claude_paused_until.map(studio::wib_clock),
             thumbnail: row
                 .thumbnail
                 .as_deref()

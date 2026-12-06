@@ -6,13 +6,14 @@ use leptos_router::hooks::use_params_map;
 
 use super::niche_editor::{Card, NicheNotFound, NicheTab, NicheTabs};
 use crate::components::{
-    Alert, AlertTone, AudioPlayer, Button, ButtonKind, ButtonSize, Icon, IconName, Input, Select,
-    ToggleRow, TopBar,
+    Alert, AlertTone, AudioPlayer, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon,
+    IconName, Input, Select, ToggleRow, TopBar,
 };
 use crate::niche_style::{
-    CheckMusicFolder, MusicFolderCheck, NarratorVoiceForm, NarratorVoicesOutcome,
-    NicheStyleEditorData, NicheStyleFieldError, NicheStyleForm, SETTINGS_PATH, SaveNicheStyle,
-    SaveNicheStyleOutcome, VoiceOption, list_narrator_voices, load_niche_style,
+    CheckMusicFolder, MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData,
+    NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle,
+    SaveNicheStyleOutcome, VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind,
+    list_voice_choices, load_niche_style, made_on_demand, voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -287,84 +288,55 @@ fn VisualStyleCard(
     }
 }
 
-/// S1-08 `zrgxE` · Suara Narator: the ElevenLabs voices for the Niche's
-/// language, each with a preview.
+/// S1-08 `zrgxE` / S6-04 `qyqAT` · Suara Narator: the voices for the
+/// Niche's language, grouped by provider (ElevenLabs, Azure Speech), each
+/// with a preview. The provider is saved with the voice.
 #[component]
 fn NarratorCard(language: String, voice: RwSignal<Option<NarratorVoiceForm>>) -> impl IntoView {
-    let description = format!("ElevenLabs · {}", language_name(&language));
     let language_label = language_name(&language);
-    let voices = Resource::new(move || language.clone(), list_narrator_voices);
-    let list = move |outcome: Result<NarratorVoicesOutcome, ServerFnError>| {
-        match outcome {
-        Ok(NarratorVoicesOutcome::Listed(options)) => {
-            let saved = voice.get_untracked();
-            // A saved voice ElevenLabs no longer offers stays visible.
-            let missing = saved
-                .filter(|saved| !options.iter().any(|option| option.id == saved.id))
-                .map(|saved| VoiceOption {
-                    id: saved.id,
-                    name: saved.name,
-                    description: "Tidak ada lagi di daftar ElevenLabs".to_owned(),
-                    preview_url: None,
-                });
-            if options.is_empty() && missing.is_none() {
-                return view! {
-                    <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                        {format!(
-                            "Belum ada suara ElevenLabs untuk {language_label}. Tambahkan suara dari Voice Library ke akun ElevenLabs Anda.",
-                        )}
-                    </p>
-                }
-                .into_any();
-            }
-            view! {
-                <div role="radiogroup" aria-label="Suara Narator" class="flex flex-col gap-[var(--space-3)]">
-                    {missing
-                        .into_iter()
-                        .chain(options)
-                        .map(|option| view! { <VoiceRow option voice /> })
-                        .collect_view()}
-                </div>
-            }
-            .into_any()
-        }
-        Ok(NarratorVoicesOutcome::NoApiKey) => view! {
-            <div class="flex flex-col gap-[var(--space-2)]">
+    let voices = Resource::new(move || language.clone(), list_voice_choices);
+    let list = move |outcome: Result<Vec<VoiceGroupView>, ServerFnError>| {
+        let Ok(groups) = outcome else {
+            return view! {
                 <Alert
-                    tone=AlertTone::Info
-                    icon=IconName::KeyRound
-                    title="Simpan API key ElevenLabs"
-                    description="Daftar suara diambil dari akun ElevenLabs Anda."
+                    tone=AlertTone::Danger
+                    title="Daftar suara tidak bisa dimuat"
+                    description="Terjadi kesalahan di server. Coba muat ulang halaman."
                 />
-                <A
-                    href=SETTINGS_PATH
-                    attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
-                >
-                    "Buka Pengaturan · API Keys"
-                </A>
+            }
+            .into_any();
+        };
+        // A saved voice its provider no longer offers stays visible.
+        let saved = voice.get_untracked().filter(|saved| {
+            !groups
+                .iter()
+                .any(|group| group.voices().iter().any(|option| option.id == saved.id))
+        });
+        view! {
+            <div role="radiogroup" aria-label="Suara Narator" class="flex flex-col gap-[var(--space-4)]">
+                {groups
+                    .into_iter()
+                    .map(|group| {
+                        let missing = saved
+                            .clone()
+                            .filter(|saved| {
+                                voice_provider_title(&saved.id) == group.provider.title()
+                            })
+                            .map(|saved| VoiceOption {
+                                id: saved.id,
+                                name: saved.name,
+                                description: format!(
+                                    "Tidak ada lagi di daftar {}",
+                                    group.provider.title(),
+                                ),
+                                preview_url: None,
+                            });
+                        view! { <VoiceGroupList group missing language_label voice /> }
+                    })
+                    .collect_view()}
             </div>
         }
-        .into_any(),
-        Ok(NarratorVoicesOutcome::Failed { retryable }) => {
-            let description = if retryable {
-                "ElevenLabs sedang tidak bisa dihubungi. Coba muat ulang sebentar lagi."
-            } else {
-                "ElevenLabs menolak permintaan. Periksa API key ElevenLabs di Pengaturan."
-            };
-            view! {
-                <Alert tone=AlertTone::Danger title="Daftar suara tidak bisa dimuat" description />
-            }
-            .into_any()
-        }
-        Err(_) => view! {
-            <Alert
-                tone=AlertTone::Danger
-                title="Daftar suara tidak bisa dimuat"
-                description="Terjadi kesalahan di server. Coba muat ulang halaman."
-            />
-        }
-        .into_any(),
-    }
+        .into_any()
     };
     view! {
         <section
@@ -376,17 +348,103 @@ fn NarratorCard(language: String, voice: RwSignal<Option<NarratorVoiceForm>>) ->
                     "Suara Narator"
                 </h2>
                 <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                    {description}
+                    "Pilih penyedia dan suaranya. Penyedia ikut tersimpan bersama suara."
                 </p>
             </div>
             <Suspense fallback=|| {
                 view! {
                     <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                        "Memuat suara dari ElevenLabs…"
+                        "Memuat daftar suara…"
                     </p>
                 }
             }>{move || Suspend::new(async move { list(voices.await) })}</Suspense>
         </section>
+    }
+}
+
+/// S6-04 `KKXaG` / `hhSVo` · one provider's group: its heading and price
+/// badge, then its voices, or why it has none.
+#[component]
+fn VoiceGroupList(
+    group: VoiceGroupView,
+    /// The saved voice, when the provider no longer lists it.
+    missing: Option<VoiceOption>,
+    language_label: &'static str,
+    voice: RwSignal<Option<NarratorVoiceForm>>,
+) -> impl IntoView {
+    let provider = group.provider;
+    let (pencil_id, tone) = match provider {
+        VoiceProviderKind::ElevenLabs => ("KKXaG", BadgeTone::Neutral),
+        VoiceProviderKind::Azure => ("hhSVo", BadgeTone::Success),
+        VoiceProviderKind::Operator => ("Jnc8t", BadgeTone::Accent),
+    };
+    let body = match group.state {
+        VoiceGroupState::Listed(options) if options.is_empty() && missing.is_none() => {
+            let hint = match provider {
+                VoiceProviderKind::ElevenLabs => {
+                    " Tambahkan suara dari Voice Library ke akun ElevenLabs Anda."
+                }
+                VoiceProviderKind::Azure | VoiceProviderKind::Operator => "",
+            };
+            view! {
+                <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                    {format!(
+                        "Belum ada suara {} untuk {language_label}.{hint}",
+                        provider.title(),
+                    )}
+                </p>
+            }
+            .into_any()
+        }
+        VoiceGroupState::Listed(options) => missing
+            .into_iter()
+            .chain(options)
+            .map(|option| view! { <VoiceRow option voice /> })
+            .collect_view()
+            .into_any(),
+        VoiceGroupState::NoApiKey => view! {
+            <div class="flex flex-wrap items-center justify-between gap-[var(--space-2)] p-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--bg-raised)] border border-dashed border-[color:var(--border)]">
+                <span class="flex items-center gap-[var(--space-2)] text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                    <Icon name=IconName::KeyRound size=14 />
+                    {format!("Belum tersedia · simpan key {} dulu", provider.title())}
+                </span>
+                <A
+                    href=SETTINGS_PATH
+                    attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+                >
+                    "Buka Pengaturan · API Keys"
+                </A>
+            </div>
+        }
+        .into_any(),
+        VoiceGroupState::Failed { retryable } => {
+            let description = if retryable {
+                format!(
+                    "{} sedang tidak bisa dihubungi. Coba muat ulang sebentar lagi.",
+                    provider.title()
+                )
+            } else {
+                format!(
+                    "{} menolak permintaan. Periksa key-nya di Pengaturan.",
+                    provider.title()
+                )
+            };
+            view! {
+                <Alert tone=AlertTone::Danger title="Daftar suara tidak bisa dimuat" description />
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <div data-pencil-id=pencil_id class="flex flex-col gap-[var(--space-2)]">
+            <div class="flex items-center gap-[var(--space-2)]">
+                <span class="text-[length:var(--text-xs)] font-semibold uppercase tracking-[0.06em] text-[color:var(--text-secondary)]">
+                    {provider.title()}
+                </span>
+                <Badge tone label=provider.price() />
+            </div>
+            {body}
+        </div>
     }
 }
 
@@ -401,6 +459,7 @@ fn VoiceRow(option: VoiceOption, voice: RwSignal<Option<NarratorVoiceForm>>) -> 
         preview_url,
     } = option;
     let this = id.clone();
+    let operator = id == OPERATOR_VOICE;
     let selected = Memo::new(move |_| voice.with(|v| v.as_ref().is_some_and(|v| v.id == this)));
     let choose = {
         let (id, name) = (id.clone(), name.clone());
@@ -445,7 +504,25 @@ fn VoiceRow(option: VoiceOption, voice: RwSignal<Option<NarratorVoiceForm>>) -> 
                     {description}
                 </span>
             </span>
-            <AudioPlayer src=preview_url label=preview_label class="w-[180px]" />
+            {if operator {
+                // Recorded by the Operator: nothing to preview (S6-04 `X72kOy`).
+                view! {
+                    <span class="shrink-0 text-[color:var(--text-muted)]" aria-hidden="true">
+                        <Icon name=IconName::Mic size=16 />
+                    </span>
+                }
+                    .into_any()
+            } else {
+                view! {
+                    <AudioPlayer
+                        on_demand=preview_url.as_deref().is_some_and(made_on_demand)
+                        src=preview_url
+                        label=preview_label
+                        class="w-[180px]"
+                    />
+                }
+                    .into_any()
+            }}
         </label>
     }
 }

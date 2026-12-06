@@ -36,11 +36,13 @@ fn priced() -> Priced {
         providers: Providers {
             writer: Arc::new(writer),
             speech: Arc::new(speech),
+            azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
             images: Arc::new(images),
             video: Arc::new(providers::stand_in::StandInVideo::new()),
             quality: Arc::new(providers::stand_in::StandInQuality::new()),
             music: Arc::new(music),
             sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+            aligner: Arc::new(providers::stand_in::StandInAligner::new()),
             trends: Vec::new(),
         },
     }
@@ -111,7 +113,7 @@ async fn reaching_the_monthly_spending_limit_halts_production_until_the_limit_is
     studio.approve_story(id).await.unwrap();
     studio.work_until_idle().await.unwrap();
     let paused = studio.production(id).await.unwrap().unwrap();
-    assert_eq!(paused.step, Step::Voices);
+    assert_eq!(paused.step, Step::Recording);
     assert!(paused.paused, "paused by the Monthly Spending Limit");
     assert_eq!(paused.spent, Cost::from_cents(4));
     assert!(priced.speech.spoken().is_empty(), "no Line was voiced");
@@ -285,6 +287,7 @@ async fn the_spending_report_breaks_this_months_spending_down_by_niche_provider_
             (studio::Provider::Anthropic, Cost::from_cents(12)),
             (studio::Provider::Fal, Cost::ZERO),
             (studio::Provider::ElevenLabs, Cost::ZERO),
+            (studio::Provider::AzureSpeech, Cost::ZERO),
             (studio::Provider::YouTube, Cost::ZERO),
         ]
     );

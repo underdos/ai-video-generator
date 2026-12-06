@@ -159,7 +159,7 @@ async fn starting_from_the_modal_reaches_studio() {
     assert_eq!(
         production.narrator_voice,
         Some(studio::NarratorVoice {
-            id: "pNInz6obpgDQGcFmaJgB".into(),
+            id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
             name: "Sari".into(),
         })
     );
@@ -222,10 +222,11 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
     let html = reply.body;
     assert!(html.contains(r#"data-pencil-id="O1sOtF""#), "{html}");
     assert!(html.contains("Rumah kosong di Menteng"));
-    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 8);
+    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 9);
     for title in [
         "Idea",
         "Story",
+        "Rekaman",
         "Suara",
         "Storyboard",
         "Visual Scene",

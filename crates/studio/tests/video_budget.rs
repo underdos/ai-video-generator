@@ -47,11 +47,13 @@ async fn setup_with_music(clip: Cost, music_cost: Cost) -> Setup {
     let harness = studio_with(Providers {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
         images: Arc::new(images),
         video: Arc::new(video.clone()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(music),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+        aligner: Arc::new(providers::stand_in::StandInAligner::new()),
         trends: Vec::new(),
     })
     .await;

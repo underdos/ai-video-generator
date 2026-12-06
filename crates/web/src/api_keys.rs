@@ -19,9 +19,15 @@ pub enum KeyProvider {
     Anthropic,
     Fal,
     ElevenLabs,
+    /// Azure Speech: a key and the region it works in.
+    #[serde(rename = "azure")]
+    AzureSpeech,
     YouTube,
     /// The Telegram bot token, on its own settings tab.
     Telegram,
+    /// The Claude subscription token, on the Claude settings tab.
+    #[serde(rename = "claude_subscription")]
+    ClaudeSubscription,
 }
 
 impl KeyProvider {
@@ -31,8 +37,10 @@ impl KeyProvider {
             KeyProvider::Anthropic => "anthropic",
             KeyProvider::Fal => "fal",
             KeyProvider::ElevenLabs => "elevenlabs",
+            KeyProvider::AzureSpeech => "azure",
             KeyProvider::YouTube => "youtube",
             KeyProvider::Telegram => "telegram",
+            KeyProvider::ClaudeSubscription => "claude_subscription",
         }
     }
 
@@ -42,8 +50,10 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic (Claude)",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::ElevenLabs => "ElevenLabs",
+            KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube Data API",
             KeyProvider::Telegram => "Telegram Bot",
+            KeyProvider::ClaudeSubscription => "Claude (langganan)",
         }
     }
 
@@ -53,25 +63,43 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::ElevenLabs => "ElevenLabs",
+            KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube",
             KeyProvider::Telegram => "Telegram",
+            KeyProvider::ClaudeSubscription => "Claude",
         }
     }
 
     /// What the studio uses the provider for.
     pub fn usage(self) -> &'static str {
         match self {
-            KeyProvider::Anthropic => "Riset, Story, Publish Kit, Quality Check",
+            KeyProvider::Anthropic => "Dipakai bila backend Claude = API key (lihat tab Claude)",
             KeyProvider::Fal => "Gambar & video generatif",
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
+            KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
             KeyProvider::Telegram => "Notifikasi & aksi gate",
+            KeyProvider::ClaudeSubscription => "Riset, Story, Publish Kit, Quality Check",
         }
     }
 
     /// Productions cannot run without this key; the wizard waits for it.
     pub fn required(self) -> bool {
-        !matches!(self, KeyProvider::YouTube | KeyProvider::Telegram)
+        // Claude runs on the subscription by default (ADR-0007), so the
+        // Anthropic key is optional too.
+        !matches!(
+            self,
+            KeyProvider::Anthropic
+                | KeyProvider::YouTube
+                | KeyProvider::Telegram
+                | KeyProvider::ClaudeSubscription
+                | KeyProvider::AzureSpeech
+        )
+    }
+
+    /// The key works only in a region, entered with it (Azure Speech).
+    pub fn needs_region(self) -> bool {
+        self == KeyProvider::AzureSpeech
     }
 
     pub fn icon(self) -> IconName {
@@ -79,8 +107,10 @@ impl KeyProvider {
             KeyProvider::Anthropic => IconName::Brain,
             KeyProvider::Fal => IconName::Image,
             KeyProvider::ElevenLabs => IconName::AudioLines,
+            KeyProvider::AzureSpeech => IconName::Mic,
             KeyProvider::YouTube => IconName::Youtube,
             KeyProvider::Telegram => IconName::Send,
+            KeyProvider::ClaudeSubscription => IconName::Brain,
         }
     }
 
@@ -90,8 +120,10 @@ impl KeyProvider {
             KeyProvider::Anthropic => "API key Anthropic",
             KeyProvider::Fal => "API key fal.ai",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
+            KeyProvider::AzureSpeech => "Key Azure Speech",
             KeyProvider::YouTube => "API key YouTube",
             KeyProvider::Telegram => "Token bot Telegram",
+            KeyProvider::ClaudeSubscription => "Token langganan Claude",
         }
     }
 
@@ -101,8 +133,10 @@ impl KeyProvider {
             KeyProvider::Anthropic => "api-key-anthropic",
             KeyProvider::Fal => "api-key-fal",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
+            KeyProvider::AzureSpeech => "api-key-azure",
             KeyProvider::YouTube => "api-key-youtube",
             KeyProvider::Telegram => "api-key-telegram",
+            KeyProvider::ClaudeSubscription => "api-key-claude-subscription",
         }
     }
 }
@@ -114,8 +148,10 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::Anthropic => KeyProvider::Anthropic,
             studio::Provider::Fal => KeyProvider::Fal,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
+            studio::Provider::AzureSpeech => KeyProvider::AzureSpeech,
             studio::Provider::YouTube => KeyProvider::YouTube,
             studio::Provider::Telegram => KeyProvider::Telegram,
+            studio::Provider::ClaudeSubscription => KeyProvider::ClaudeSubscription,
         }
     }
 }
@@ -127,8 +163,10 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::Anthropic => studio::Provider::Anthropic,
             KeyProvider::Fal => studio::Provider::Fal,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
+            KeyProvider::AzureSpeech => studio::Provider::AzureSpeech,
             KeyProvider::YouTube => studio::Provider::YouTube,
             KeyProvider::Telegram => studio::Provider::Telegram,
+            KeyProvider::ClaudeSubscription => studio::Provider::ClaudeSubscription,
         }
     }
 }
@@ -148,6 +186,9 @@ pub struct SavedKey {
     pub quota_used_percent: Option<u8>,
     /// Quota use is high enough to warn about.
     pub quota_warning: bool,
+    /// The region the key works in (Azure Speech), shown in the title.
+    #[serde(default)]
+    pub region: Option<String>,
 }
 
 #[cfg(feature = "ssr")]
@@ -159,10 +200,12 @@ impl From<studio::ApiKeyStatus> for ApiKeyView {
             studio::ApiKeyState::Saved {
                 masked,
                 quota_used_percent,
+                region,
             } => Some(SavedKey {
                 masked,
                 quota_used_percent,
                 quota_warning,
+                region,
             }),
         };
         Self {
@@ -177,6 +220,9 @@ pub enum SaveApiKeyOutcome {
     /// The provider accepted the key; it is saved encrypted.
     Saved(ApiKeyView),
     Empty,
+    /// The provider needs a region with the key and none (or not a region
+    /// name) was given.
+    Region,
     /// The provider refused the key, with its reason (e.g. `401 Unauthorized`).
     Rejected {
         reason: String,
@@ -194,17 +240,24 @@ pub async fn list_api_keys() -> Result<Vec<ApiKeyView>, ServerFnError> {
     Ok(statuses.into_iter().map(ApiKeyView::from).collect())
 }
 
-/// Tests and saves one key: `POST /api/api-keys/save`.
+/// Tests and saves one key (with its region, for Azure Speech):
+/// `POST /api/api-keys/save`.
 #[server(endpoint = "api-keys/save")]
 pub async fn save_api_key(
     provider: KeyProvider,
     key: String,
+    #[server(default)] region: Option<String>,
 ) -> Result<SaveApiKeyOutcome, ServerFnError> {
     use studio::SaveApiKeyError;
 
-    match studio()?.save_api_key(provider.into(), &key).await {
+    let region = region.filter(|region| !region.trim().is_empty());
+    match studio()?
+        .save_api_key_in_region(provider.into(), &key, region.as_deref())
+        .await
+    {
         Ok(status) => Ok(SaveApiKeyOutcome::Saved(status.into())),
         Err(SaveApiKeyError::Empty) => Ok(SaveApiKeyOutcome::Empty),
+        Err(SaveApiKeyError::Region) => Ok(SaveApiKeyOutcome::Region),
         Err(SaveApiKeyError::Rejected { reason }) => Ok(SaveApiKeyOutcome::Rejected { reason }),
         Err(SaveApiKeyError::ProviderUnavailable { reason }) => {
             Ok(SaveApiKeyOutcome::Unavailable { reason })

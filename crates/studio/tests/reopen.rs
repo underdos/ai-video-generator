@@ -17,8 +17,8 @@ use providers::stand_in::{
 };
 use providers::{Capability, Cost, Providers};
 use studio::{
-    CaptionStyle, Clock, LineChange, ProductionId, ProductionStatus, ReopenChanges, ReopenError,
-    SceneChange, StartProduction, Studio, generated_music_cost,
+    CaptionStyle, Clock, LineChange, NarratorVoice, ProductionId, ProductionStatus, ReopenChanges,
+    ReopenError, SceneChange, StartProduction, Studio, generated_music_cost,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -70,11 +70,13 @@ impl Priced {
         Providers {
             writer: Arc::new(self.writer.clone()),
             speech: Arc::new(self.speech.clone()),
+            azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
             images: Arc::new(self.images.clone()),
             video: Arc::new(self.video.clone()),
             quality: Arc::new(self.quality.clone()),
             music: Arc::new(self.music.clone()),
             sound_effects: Arc::new(self.sound_effects.clone()),
+            aligner: Arc::new(providers::stand_in::StandInAligner::new()),
             trends: Vec::new(),
         }
     }
@@ -117,6 +119,10 @@ fn files_on_disk(assets: &Path, id: ProductionId) -> Vec<String> {
 
 async fn finished(studio: &Studio, dry_run: bool) -> ProductionId {
     let niche = short_niche(studio).await;
+    finished_in(studio, niche, dry_run).await
+}
+
+async fn finished_in(studio: &Studio, niche: studio::NicheId, dry_run: bool) -> ProductionId {
     let id = studio
         .start_production(manual(niche, dry_run))
         .await
@@ -262,6 +268,11 @@ async fn editing_a_line_voices_only_that_line_and_re_assembles() {
     assert_eq!(options.captions, Some(CaptionStyle::BoldPop));
     let line = options.lines[1].clone();
     let other = options.lines[0].clone();
+    assert_eq!(
+        line.voice_price_per_1000_characters,
+        providers::speech::ElevenLabsSpeech::PRICE_PER_1000_CHARACTERS,
+        "the Narrator's default voice is ElevenLabs"
+    );
 
     // Captions are free and reuse every Working File.
     let free = studio
@@ -439,4 +450,37 @@ async fn regenerating_a_scene_and_changing_the_music_pays_only_for_those() {
             assert_eq!(new.still, old.still, "other stills are reused");
         }
     }
+}
+
+#[tokio::test]
+async fn editing_a_line_spoken_by_an_azure_voice_is_estimated_free() {
+    let priced = Priced::new();
+    let harness = studio_with(priced.providers()).await;
+    let studio = &harness.studio;
+    let niche = short_niche(studio).await;
+    let mut style = studio.niche(niche).await.unwrap().unwrap().style;
+    style.narrator_voice = Some(NarratorVoice {
+        id: "azure:id-ID-GadisNeural".into(),
+        name: "Gadis".into(),
+    });
+    studio.edit_niche_style(niche, style).await.unwrap();
+    let id = finished_in(studio, niche, false).await;
+
+    let options = studio.reopen_options(id).await.unwrap().unwrap();
+    let line = options.lines[0].clone();
+    assert_eq!(line.voice_price_per_1000_characters, Cost::ZERO);
+    let estimate = studio
+        .estimate_reopen(
+            id,
+            &ReopenChanges {
+                lines: vec![LineChange {
+                    line: line.id,
+                    text: "Malam itu, jembatan Ancol sepi sekali.".into(),
+                }],
+                ..ReopenChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(estimate.cost, Cost::ZERO, "Azure voices cost nothing");
 }

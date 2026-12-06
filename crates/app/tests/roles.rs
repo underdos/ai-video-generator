@@ -3,7 +3,7 @@
 
 mod common;
 
-use app::{Cli, Role};
+use app::{Action, Cli, Role};
 use clap::Parser;
 use common::{get, start};
 use db::testing::TestDb;
@@ -11,15 +11,15 @@ use db::testing::TestDb;
 #[test]
 fn no_subcommand_runs_both_roles() {
     let cli = Cli::try_parse_from(["ai-video-generator"]).unwrap();
-    assert_eq!(cli.role(), Role::All);
+    assert_eq!(cli.action(), Action::Run(Role::All));
 }
 
 #[test]
 fn subcommands_select_a_single_role() {
     let serve = Cli::try_parse_from(["ai-video-generator", "serve"]).unwrap();
     let work = Cli::try_parse_from(["ai-video-generator", "work"]).unwrap();
-    assert_eq!(serve.role(), Role::Serve);
-    assert_eq!(work.role(), Role::Work);
+    assert_eq!(serve.action(), Action::Run(Role::Serve));
+    assert_eq!(work.action(), Action::Run(Role::Work));
 }
 
 #[test]

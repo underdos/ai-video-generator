@@ -155,3 +155,19 @@ pub(crate) fn word_timings(words: &serde_json::Value) -> Vec<WordTiming> {
         })
         .collect()
 }
+
+/// `words` as stored: `[{"word", "start_ms", "end_ms"}]`.
+pub(crate) fn words_json(words: &[WordTiming]) -> serde_json::Value {
+    serde_json::Value::Array(
+        words
+            .iter()
+            .map(|word| {
+                serde_json::json!({
+                    "word": word.word,
+                    "start_ms": word.start_ms,
+                    "end_ms": word.end_ms,
+                })
+            })
+            .collect(),
+    )
+}

@@ -46,8 +46,6 @@ pub struct ReopenView {
     pub music: MusicOptionView,
     pub scenes: Vec<SceneOptionView>,
     pub lines: Vec<LineOptionView>,
-    /// What voicing 1,000 characters costs, in micro-dollars.
-    pub voice_price_per_1000_micros: i64,
     /// The Captions style in force (slug); `None` when the Niche has no
     /// Captions.
     pub captions: Option<String>,
@@ -86,6 +84,9 @@ pub struct LineOptionView {
     pub text: String,
     /// `4.1s`
     pub duration: String,
+    /// What voicing 1,000 characters of it costs, in micro-dollars (0 for
+    /// Azure voices and Recorded Lines).
+    pub voice_price_per_1000_micros: i64,
 }
 
 /// The changes the Operator ticked.
@@ -261,9 +262,9 @@ mod convert {
                     ),
                     text: line.text.clone(),
                     duration: format!("{:.1}s", line.duration.as_secs_f64()),
+                    voice_price_per_1000_micros: line.voice_price_per_1000_characters.micros(),
                 })
                 .collect(),
-            voice_price_per_1000_micros: options.voice_price_per_1000_characters.micros(),
             captions: options.captions.map(|style| style.slug().to_owned()),
             caption_styles: CaptionStyle::ALL
                 .iter()

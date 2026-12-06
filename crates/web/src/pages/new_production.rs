@@ -5,11 +5,11 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 
 use super::Productions;
 use crate::components::{
-    Alert, AlertTone, Button, Chip, IconName, Input, Modal, ModalBody, ModalFooter, Segment,
-    SegmentedControl, Select, Textarea, ToggleRow,
+    Alert, AlertTone, Button, Chip, IconName, Input, Modal, ModalBody, ModalFooter, OptionGroup,
+    Segment, SegmentedControl, Select, Textarea, ToggleRow,
 };
 use crate::idea_gate::idea_gate_path;
-use crate::niche_style::{NarratorVoicesOutcome, list_narrator_voices};
+use crate::niche_style::{list_voice_choices, voice_option_groups};
 use crate::niches::{
     DURATION_STEP_SECONDS, HORIZONTAL, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, NEW_NICHE_PATH,
     VERTICAL, duration_label,
@@ -155,18 +155,13 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
         id
     });
 
-    // The voices to choose from, listed once the overrides are opened.
+    // The voices to choose from, grouped by provider, listed once the
+    // overrides are opened.
     let voices = Resource::new(
         move || editing.get().then(|| language.get()),
         |language| async move {
             match language {
-                Some(language) => match list_narrator_voices(language).await {
-                    Ok(NarratorVoicesOutcome::Listed(voices)) => voices
-                        .into_iter()
-                        .map(|voice| (voice.id, voice.name))
-                        .collect(),
-                    _ => Vec::new(),
-                },
+                Some(language) => list_voice_choices(language).await.unwrap_or_default(),
                 None => Vec::new(),
             }
         },
@@ -176,18 +171,24 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
             Some(name) => format!("Default Niche · {name}"),
             None => "Default Niche".to_owned(),
         };
-        let mut options = vec![(String::new(), default)];
-        options.extend(voices.get().unwrap_or_default());
-        options
+        vec![(String::new(), default)]
+    });
+    let voice_groups = Signal::derive(move || {
+        voices.with(|groups| {
+            voice_option_groups(groups.as_deref().unwrap_or_default(), |voice| {
+                voice.name.clone()
+            })
+        })
     });
     let voice_name = move || {
         let id = voice_id.get();
         if id.is_empty() {
             return niche_voice.get();
         }
-        voice_options
+        voice_groups
             .get()
             .into_iter()
+            .flat_map(|group| group.options)
             .find(|(option, _)| *option == id)
             .map(|(_, name)| name)
     };
@@ -339,6 +340,7 @@ fn StartForm(choices: Vec<NicheChoice>) -> impl IntoView {
                             budget
                             voice_id
                             voice_options
+                            voice_groups
                             duration_error=error(
                                 ProductionFieldError::Duration,
                                 "Durasi harus 15 detik sampai 3 menit.",
@@ -377,6 +379,7 @@ fn FormatEditor(
     budget: RwSignal<String>,
     voice_id: RwSignal<String>,
     voice_options: Signal<Vec<(String, String)>>,
+    voice_groups: Signal<Vec<OptionGroup>>,
     duration_error: Signal<Option<String>>,
     budget_error: Signal<Option<String>>,
 ) -> impl IntoView {
@@ -439,6 +442,7 @@ fn FormatEditor(
                 name="override_narrator_voice"
                 value=voice_id
                 options=voice_options
+                groups=voice_groups
             />
         </div>
     }

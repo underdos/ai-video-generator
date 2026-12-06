@@ -5,14 +5,17 @@
 //! timeline, ADR-0004). When the voiced total misses the Format's duration
 //! by more than ±10%, the writer trims or extends the Story and only the
 //! Lines it changed are voiced again (the duration-fit loop, US 55).
+//! Recorded Lines already have their take from the Recording Gate and are
+//! never voiced here; with any of them the Story is not fitted (ADR-0004):
+//! the Operator saw the total at the gate and decided.
 
 use providers::speech::SpeechRequest;
-use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft};
+use providers::voices::VoiceId;
+use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft, delivery_note};
 use providers::{Capability, ProviderError};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome, clock_time};
-use crate::Provider;
 use crate::{AssetKind, cast};
 
 /// Silence after each Line before the next one starts.
@@ -24,13 +27,22 @@ const MAX_FITS: i32 = 2;
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     let target_ms = i64::from(ctx.production.format.duration_seconds) * 1000;
+    let mut conn = ctx.pool().acquire().await?;
+    let recorded = !crate::recording_gate::recorded_line_ids(
+        &mut conn,
+        ctx.production.id,
+        &ctx.production.niche,
+    )
+    .await?
+    .is_empty();
+    drop(conn);
     loop {
         let lines = voice_lines(ctx).await?;
         let total_ms = fit_scenes(ctx).await?;
         let within = within_tolerance(total_ms, target_ms);
         // A reopened Production keeps the Operator's edited Lines as they
         // are; its Scenes follow their new length instead.
-        if within || ctx.production.reopens > 0 || fits_so_far(ctx).await? >= MAX_FITS {
+        if within || recorded || ctx.production.reopens > 0 || fits_so_far(ctx).await? >= MAX_FITS {
             let tolerance = if within {
                 "dalam toleransi"
             } else {
@@ -86,32 +98,35 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
         let voice = cast::voice_for(&cast, speaker.as_deref()).ok_or_else(|| {
             crate::Error::Internal(format!("no voice for the speaker {speaker:?}"))
         })?;
+        // No voice: the default provider's default voice.
+        let voice = match voice.as_str() {
+            "" => VoiceId::elevenlabs(""),
+            id => VoiceId::parse(id).ok_or_else(|| {
+                crate::Error::Internal(format!("unknown voice {id:?} for the speaker {speaker:?}"))
+            })?,
+        };
+        let Some(key_provider) = voice.provider().key_provider() else {
+            // A Recorded Line gets its voice at the Recording Gate.
+            return Err(ProviderError::fatal(format!(
+                "Line {number} direkam dengan suara Operator, tapi belum punya take"
+            ))
+            .into());
+        };
         let request = SpeechRequest {
             text: line.try_get("text")?,
-            voice,
+            voice: voice.name().to_owned(),
             language: language.to_owned(),
         };
-        let billed = ctx
-            .paid(Provider::ElevenLabs)
-            .await?
-            .speech
-            .speak(&request)
-            .await?;
+        let paid = ctx.paid(key_provider).await?;
+        let speech = paid
+            .speech_for(voice.provider())
+            .unwrap_or(&paid.speech)
+            .clone();
+        let billed = speech.speak(&request).await?;
+        drop(paid);
         let voiced = &billed.value;
         let key = format!("line-{id}/voice.{}", voiced.audio.extension);
-        let words = serde_json::Value::Array(
-            voiced
-                .words
-                .iter()
-                .map(|word| {
-                    serde_json::json!({
-                        "word": word.word,
-                        "start_ms": word.start_ms,
-                        "end_ms": word.end_ms,
-                    })
-                })
-                .collect(),
-        );
+        let words = crate::voicing::words_json(&voiced.words);
         voiced_count += 1;
         let mut tx = ctx.begin().await?;
         ctx.store_asset(&mut tx, &key, AssetKind::Working, &voiced.audio.bytes)
@@ -234,13 +249,14 @@ struct SavedLine {
     id: i64,
     character: Option<String>,
     text: String,
+    delivery: Option<String>,
     voice_asset: Option<String>,
 }
 
 async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT s.id AS scene_id, s.beat, s.title, s.visual_description, l.id AS line_id, \
-         l.character, l.text, l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
+         l.character, l.text, l.delivery, l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
          WHERE s.production_id = $1 ORDER BY s.position, l.position",
     )
     .bind(ctx.production.id.get())
@@ -265,6 +281,7 @@ async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Err
                 id: line_id,
                 character: row.try_get("character")?,
                 text: row.try_get("text")?,
+                delivery: row.try_get("delivery")?,
                 voice_asset: row.try_get("voice_asset")?,
             });
         }
@@ -301,6 +318,7 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
                     .map(|line| LineDraft {
                         character: line.character.clone(),
                         text: line.text.clone(),
+                        delivery: line.delivery.clone(),
                     })
                     .collect(),
             })
@@ -322,7 +340,7 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
             .unwrap_or(u32::MAX),
     };
     let billed = ctx
-        .paid(Provider::Anthropic)
+        .paid(crate::Provider::Anthropic)
         .await?
         .writer
         .fit_story(&brief)
@@ -430,15 +448,24 @@ async fn apply(
         for (line_position, line) in (0i32..).zip(&lines) {
             let text = line.text.trim();
             match scene.lines.get(line_position as usize) {
+                // An unchanged Line keeps its voice and its delivery note.
                 Some(old) if old.text == text && old.character == line.character => {}
                 Some(old) => {
+                    // The writer's note for the changed Line, else the old one.
+                    let delivery = line
+                        .delivery
+                        .as_deref()
+                        .and_then(delivery_note)
+                        .or_else(|| old.delivery.clone());
                     sqlx::query(
-                        "UPDATE lines SET text = $2, character = $3, voice_asset = NULL, \
-                         duration_ms = NULL, start_ms = NULL, words = NULL WHERE id = $1",
+                        "UPDATE lines SET text = $2, character = $3, delivery = $4, \
+                         voice_asset = NULL, duration_ms = NULL, start_ms = NULL, words = NULL \
+                         WHERE id = $1",
                     )
                     .bind(old.id)
                     .bind(text)
                     .bind(&line.character)
+                    .bind(delivery)
                     .execute(&mut *tx)
                     .await?;
                     changed += 1;
@@ -473,12 +500,16 @@ async fn insert_line(
     position: i32,
     line: &LineDraft,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO lines (scene_id, position, character, text) VALUES ($1, $2, $3, $4)")
-        .bind(scene)
-        .bind(position)
-        .bind(&line.character)
-        .bind(line.text.trim())
-        .execute(tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO lines (scene_id, position, character, text, delivery) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(scene)
+    .bind(position)
+    .bind(&line.character)
+    .bind(line.text.trim())
+    .bind(line.delivery.as_deref().and_then(delivery_note))
+    .execute(tx)
+    .await?;
     Ok(())
 }

@@ -65,10 +65,12 @@ pub async fn load_telegram() -> Result<TelegramView, ServerFnError> {
         studio::ApiKeyState::Saved {
             masked,
             quota_used_percent,
+            ..
         } => Some(SavedKey {
             masked,
             quota_used_percent,
             quota_warning: false,
+            region: None,
         }),
     };
     let toggles = settings.notifications;

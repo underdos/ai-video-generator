@@ -2,7 +2,7 @@
 //!
 //! One trait per capability, in a module of its own ([`writer`], [`speech`],
 //! [`image`], [`video`], [`music`], [`sound_effects`], [`research`],
-//! [`quality`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
+//! [`quality`], [`alignment`]; the notifier is [`telegram`]). Each trait has a real HTTP adapter
 //! and a scriptable stand-in ([`stand_in`]) used for Dry Runs and tests
 //! (ADR-0001).
 //!
@@ -11,6 +11,7 @@
 //! prices it. The pipeline records that cost in the spending ledger, so
 //! prices live in the adapters, not in the pipeline.
 
+pub mod alignment;
 pub mod claude;
 pub mod image;
 pub mod keys;
@@ -55,10 +56,12 @@ pub enum Capability {
     SoundEffects,
     /// Quality Checks of generated Scene visuals.
     Quality,
+    /// Word timings for Recorded Lines' takes.
+    Alignment,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 8] = [
+    pub const ALL: [Capability; 9] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
@@ -67,6 +70,7 @@ impl Capability {
         Capability::Research,
         Capability::SoundEffects,
         Capability::Quality,
+        Capability::Alignment,
     ];
 
     /// Stable identifier, used in the database.
@@ -80,6 +84,7 @@ impl Capability {
             Capability::Research => "research",
             Capability::SoundEffects => "sound_effects",
             Capability::Quality => "quality",
+            Capability::Alignment => "alignment",
         }
     }
 
@@ -96,6 +101,10 @@ impl Capability {
 pub struct ProviderError {
     pub retryable: bool,
     pub message: String,
+    /// Set when the Operator's Claude subscription hit its usage limit:
+    /// when the limit resets. The call is worth repeating then, and not
+    /// before (ADR-0007).
+    pub usage_limit_until: Option<time::OffsetDateTime>,
 }
 
 impl ProviderError {
@@ -103,6 +112,7 @@ impl ProviderError {
         Self {
             retryable: true,
             message: message.into(),
+            usage_limit_until: None,
         }
     }
 
@@ -110,6 +120,19 @@ impl ProviderError {
         Self {
             retryable: false,
             message: message.into(),
+            usage_limit_until: None,
+        }
+    }
+
+    /// The subscription's usage limit is reached until `resets_at`. It is
+    /// retryable, so code that only tells transient from fatal errors
+    /// passes it on; the pipeline pauses until `resets_at` instead of
+    /// retrying sooner.
+    pub fn usage_limit(message: impl Into<String>, resets_at: time::OffsetDateTime) -> Self {
+        Self {
+            retryable: true,
+            message: message.into(),
+            usage_limit_until: Some(resets_at),
         }
     }
 
@@ -139,6 +162,32 @@ pub struct Billed<T> {
     pub value: T,
     pub provider: Provider,
     pub cost: Cost,
+    /// What the call would have cost at API prices, when it was paid for
+    /// another way (the Claude subscription reports `total_cost_usd`).
+    /// Information only: it is not spending.
+    pub estimate: Option<Cost>,
+}
+
+impl<T> Billed<T> {
+    /// `value`, made by `provider` for `cost`, with no separate estimate.
+    pub fn new(value: T, provider: Provider, cost: Cost) -> Self {
+        Self {
+            value,
+            provider,
+            cost,
+            estimate: None,
+        }
+    }
+
+    /// The same bill for another value.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Billed<U> {
+        Billed {
+            value: f(self.value),
+            provider: self.provider,
+            cost: self.cost,
+            estimate: self.estimate,
+        }
+    }
 }
 
 /// Where real adapters get the Operator's API keys (stored encrypted by
@@ -146,6 +195,19 @@ pub struct Billed<T> {
 pub trait KeyStore: Send + Sync + 'static {
     /// The decrypted key for `provider`, or `None` when none is saved.
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
+
+    /// The region saved with `provider`'s key, for a provider that
+    /// [needs one](Provider::needs_region); `None` otherwise.
+    fn region(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+        let _ = provider;
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// Which way Claude is reached, as the Operator chose in Settings →
+    /// Claude. Stores that keep no choice use the API key.
+    fn claude_backend(&self) -> BoxFuture<'_, Result<claude::ClaudeBackend, ProviderError>> {
+        Box::pin(async { Ok(claude::ClaudeBackend::ApiKey) })
+    }
 }
 
 /// One provider per capability: the set a Production runs with. Studio
@@ -153,12 +215,17 @@ pub trait KeyStore: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Providers {
     pub writer: Arc<dyn writer::Writer>,
+    /// ElevenLabs speech, the default voice provider.
     pub speech: Arc<dyn speech::Speech>,
+    /// Azure Speech voices (`azure:<voice name>`).
+    pub azure_speech: Arc<dyn speech::Speech>,
     pub images: Arc<dyn image::ImageGenerator>,
     pub video: Arc<dyn video::VideoGenerator>,
     pub quality: Arc<dyn quality::QualityChecker>,
     pub music: Arc<dyn music::MusicSource>,
     pub sound_effects: Arc<dyn sound_effects::SoundEffects>,
+    /// Word timings for Recorded Lines' takes.
+    pub aligner: Arc<dyn alignment::Aligner>,
     /// Where trend research looks, in order.
     pub trends: Vec<Arc<dyn research::TrendSource>>,
 }
@@ -169,11 +236,13 @@ impl Providers {
         Self {
             writer: Arc::new(stand_in::StandInWriter::new()),
             speech: Arc::new(stand_in::StandInSpeech::new()),
+            azure_speech: Arc::new(stand_in::StandInSpeech::azure()),
             images: Arc::new(stand_in::StandInImages::new()),
             video: Arc::new(stand_in::StandInVideo::new()),
             quality: Arc::new(stand_in::StandInQuality::new()),
             music: Arc::new(stand_in::StandInMusic::new()),
             sound_effects: Arc::new(stand_in::StandInSoundEffects::new()),
+            aligner: Arc::new(stand_in::StandInAligner::new()),
             trends: vec![
                 Arc::new(stand_in::StandInTrends::web_search()),
                 Arc::new(stand_in::StandInTrends::youtube()),
@@ -189,12 +258,26 @@ impl Providers {
         Self {
             writer: unavailable.clone(),
             speech: unavailable.clone(),
+            azure_speech: unavailable.clone(),
             images: unavailable.clone(),
             video: unavailable.clone(),
             quality: unavailable.clone(),
             music: unavailable.clone(),
-            sound_effects: unavailable,
+            sound_effects: unavailable.clone(),
+            aligner: unavailable,
             trends: Vec::new(),
+        }
+    }
+}
+
+impl Providers {
+    /// The speech adapter that speaks voices of `provider`; `None` for the
+    /// Operator's own voice, which is recorded, not synthesised.
+    pub fn speech_for(&self, provider: voices::VoiceProvider) -> Option<&Arc<dyn speech::Speech>> {
+        match provider {
+            voices::VoiceProvider::ElevenLabs => Some(&self.speech),
+            voices::VoiceProvider::Azure => Some(&self.azure_speech),
+            voices::VoiceProvider::Operator => None,
         }
     }
 }

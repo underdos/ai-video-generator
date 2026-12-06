@@ -28,11 +28,13 @@ fn priced() -> Providers {
     Providers {
         writer: Arc::new(writer),
         speech: Arc::new(speech),
+        azure_speech: Arc::new(providers::stand_in::StandInSpeech::azure()),
         images: Arc::new(images),
         video: Arc::new(providers::stand_in::StandInVideo::new()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(music),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+        aligner: Arc::new(providers::stand_in::StandInAligner::new()),
         trends: Vec::new(),
     }
 }

@@ -132,9 +132,19 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     // The music library with its track count and moods.
     assert!(html.contains(&library.0.display().to_string()));
     assert!(html.contains("3 track · mood: sedih 1, tegang 2"), "{html}");
-    // Narrator voices need an ElevenLabs key.
-    assert!(html.contains("ElevenLabs · Bahasa Indonesia"));
-    assert!(html.contains("Simpan API key ElevenLabs"), "{html}");
+    // Narrator voices are grouped by provider; one without a key links to
+    // Settings.
+    assert!(html.contains(r#"data-pencil-id="KKXaG""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="hhSVo""#), "{html}");
+    assert!(html.contains("Gratis F0"), "{html}");
+    assert!(
+        html.contains("Belum tersedia · simpan key ElevenLabs dulu"),
+        "{html}"
+    );
+    assert!(
+        html.contains("Belum tersedia · simpan key Azure Speech dulu"),
+        "{html}"
+    );
     app.shutdown().await;
 }
 

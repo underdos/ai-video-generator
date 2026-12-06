@@ -821,3 +821,144 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   come from `NicheStyleEditorData.quality_check_attempt_choices` (`studio::QUALITY_CHECK_ATTEMPTS`).
 - GLOSSARY terms in code: `CharacterKind`, `LineView.character`, `LineRow character`/`character_icon`,
   `ReopenLine.character`; Sound Effect assets are `scene-N/sound-effect-ID.ext`.
+
+## Change password, Keluar, Settings tabs (from #45)
+
+- Pengaturan pages render `pages::settings_tabs::SettingsTabs active=SettingsTab::X`. A new tab (e.g. Claude, S6-01 `h059B`)
+  is one enum variant and one `tab(..)` line there, not a per-page `<Tabs>` row.
+- A server function that needs the caller's session token uses `operator_access::session_cookie::current()`.
+- `studio.change_password(session, current, new, confirmation)` shares the sign-in lockout counter (`check_password` in
+  `studio::operator_access`); `/api/sign_out` (Sidebar `sObkj`) clears the cookie and redirects to `/login`.
+
+## One-off CLI commands (from spec #41 ticket #42)
+
+- `app::Cli::action()` → `Action::Run(Role)` or a one-off command (`Action::ResetPassword { yes }`); `Cli::role()` is
+  gone. A new one-off command = `Command` variant + `Action` variant + a `pub mod` in `crates/app/src/` with
+  `run(.., input: impl BufRead, output: impl Write)`; `main.rs` sends its logs to stderr and reads only the env it needs
+  (`reset-password` needs only `DATABASE_URL`, not `MASTER_KEY`). Test it through the binary
+  (`env!("CARGO_BIN_EXE_ai-video-generator")`, see `app/tests/reset_password.rs`).
+- `Studio::reset_password()` → `PasswordReset { password_cleared, sessions_ended }`.
+
+## Claude backends and the subscription CLI (from spec #41 ticket #46, ADR-0007)
+
+- Every Claude capability is wired as `providers::claude::ClaudeBackends` (writer, quality, and the web-search trend
+  source). Each call asks `KeyStore::claude_backend()` (default `ApiKey` in the trait; Studio's `StoredKeys` reads the
+  `claude_settings` row) and goes to the HTTP adapters or to `ClaudeCli`. A new Claude job = a method on both adapters
+  plus one `switch!` arm in `claude/backends.rs`. Never fall back from one backend to the other.
+- `ClaudeCli` reuses the HTTP adapter's prompts, schemas and parsers (`claude::story_prompt`, `quality::{prompt, schema,
+  parse}`, ...); keep them shared, so the two backends answer the same way. CLI flags, the child env and the result
+  parsing live in `claude/cli.rs`; Seam 2 tests use the `FakeClaude` script in `providers/tests/claude_cli.rs` and
+  recorded results in `tests/recorded/claude_cli/` (only `not_logged_in.json` and `auth_failed.json` are real captures).
+- The subscription token is a key under `Provider::ClaudeSubscription` (slug `claude_subscription`), not in
+  `Provider::ALL` (so not in the API Keys list). Saved only through `Studio::save_claude_token` (checked by the
+  `TokenChecker` from `Studio::with_claude_token_checker`; tests use `stand_in::StandInTokenChecker`).
+- `ProviderError::usage_limit(message, resets_at)` sets `usage_limit_until`; the pipeline pauses for it instead of
+  retrying (`pipeline::pause_for_claude_limit`: step Pending with its detail, `productions.claude_limit_until`,
+  `Queue::defer(job, until)`, one `NotificationEvent::ClaudeLimit`). Any provider can return it.
+- `Billed::new(value, provider, cost)` and `Billed.estimate` (`Charge.estimate` → `spending.estimate_micros`): an
+  estimate is information only; it never counts toward the Video Budget or Monthly Spending Limit.
+  `Ledger::estimates_between` sums it.
+- `Queue::defer(conn, job, run_at, now)` releases a claimed job without counting the attempt, claimable from `run_at`.
+- WIB clock times for the Operator: `studio::wib_clock(at)` → `15:01`. Web `claude_pause_label(at)` builds the
+  "Dijeda · kuota Claude, lanjut pukul HH:MM" badge (list row and detail).
+- App config `CLAUDE_BIN` (`Config.claude_bin`, image `/usr/local/bin/claude`); `Config::for_tests` points it at a path
+  that doesn't exist, so app tests never reach a real CLI. The CLI version and SHA-256 are ARGs in the `Dockerfile`.
+
+## Delivery notes on Lines (from spec #41 ticket #48)
+
+- Migration `0033_line_delivery.sql`: `lines.delivery` (nullable). `LineDraft.delivery: Option<String>` (test literals need
+  it); always store it through `providers::writer::delivery_note` (whitespace collapsed, empty → `None`, cut at a word
+  with `…` past `DELIVERY_NOTE_MAX_CHARS` = 120).
+- Claude story schema: each Line has required `delivery`; `story_json` sends notes in revisions, fits and checks. Both
+  backends share it. A fit keeps the note of an unchanged Line; a changed Line takes the writer's new note, else its old one.
+- `LineReview.delivery`, `LineEdit.delivery: String` (empty removes it). Editing a note never touches the Line's voice.
+  Speech never sees the note (`SpeechRequest` has no field for it).
+- Stand-ins: `STAND_IN_DELIVERY` on every written Line, `STAND_IN_FITTED_DELIVERY` on Lines a fit changes.
+- Web: `LineView.delivery`, `LineEditForm{id, text, delivery}` (was a tuple); `LineRow delivery=RwSignal` renders slot
+  `X5mQGO` (hidden when empty and read-only). Icon `MessageSquareQuote`. Studio tests: `Harness.pool` for setup only.
+
+## Voice providers, Azure Speech (from spec #41 ticket #47)
+
+- Stored voice ids carry their provider: `providers::voices::VoiceId` (`elevenlabs:<id>`, `azure:<voice name>`,
+  `operator`); `VoiceId::parse` reads a bare id as ElevenLabs. Every save path stores `VoiceId::to_string()` (studio
+  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0034 qualified the old rows. A
+  `SpeechRequest.voice` carries the raw provider id (`VoiceId::name()`), never the qualified one.
+- `Providers.azure_speech` (`AzureSpeech`, stand-in `StandInSpeech::azure()`, billed to `Provider::AzureSpeech` at $0);
+  pick a voice's adapter with `providers.speech_for(VoiceProvider)` and its key with `VoiceProvider::key_provider()`.
+  New `Providers { .. }` literals in tests need `azure_speech`.
+- Keys with a region: `Provider::needs_region()`, `keys::Credentials { key, region }`, `KeyValidator::check_credentials`,
+  `KeyStore::region`; `provider_keys.region` holds it in clear (only the key is encrypted). Studio saves with
+  `save_api_key_in_region` and reads `credentials(provider)`; web `ApiKeyRow` shows the region input when
+  `KeyProvider::needs_region()`.
+- `VoiceCatalog::voices(&Credentials, language)`. Pickers use `studio.voice_choices(language)` →
+  `Vec<VoiceGroup { provider, state: Listed | NoApiKey | Failed }>` (web `niche_style::list_voice_choices` →
+  `VoiceGroupView`, `voice_option_groups` for a `<Select groups=..>` with `OptionGroup`s). Azure has no samples:
+  `studio.voice_preview(id)` makes one with the real adapter, caches it at `<data>/voice-previews/azure/<name>.mp3`,
+  served at `VOICE_PREVIEW_ROUTE`; play such URLs with `AudioPlayer on_demand=true` (preload none).
+- Azure refusals: 429 retryable, 403 fatal, both name the free quota (`speech::azure` `FREE_QUOTA`); the adapter also
+  keeps F0's 20 requests per 60 s window, on top of `ProviderConcurrency.azure` (`PROVIDER_CONCURRENCY_AZURE`, default 1).
+- Migration tests: `TestDb::migrated_before("<migration description>")` gives a database just before that migration;
+  run the rest with `db::migrate`. The WebSocket mock for Azure is in `providers/tests/azure_speech.rs`.
+
+## Recording Gate, "Suara saya" (from spec #41 ticket #49)
+
+- `Step::Recording` (slug `recording`, label "Rekaman") sits between Story and Voices; `Gate::Recording` is its gate,
+  always `GateMode::Manual`, never shown in Review Gate settings (`review` false). Migration 0035 added the
+  `production_steps` row to every Production (done when its Story step was) and `lines.takes`. `Step::ALL` has 9 entries
+  now: test arrays of step states need one more.
+- A Line is Recorded when its resolved voice (`cast::voice_for`) is `VoiceId::operator()`:
+  `recording_gate::recorded_line_ids(conn, production, niche)`. The step advances without asking when there are none.
+  `operator` is never auto-assigned to a new Character; two Recurring Characters still can't both use it.
+- Studio API: `recording_gate(id) -> Option<RecordingGate>`, `record_take(id, line, &bytes) -> Take` (≤
+  `MAX_TAKE_BYTES`, audio sniffed by magic bytes, stored as `line-{id}/voice.{ext}`, Working File; #50 cleans and aligns it, see below), `finish_recording(id)` (refuses with `TakesMissing{missing}`).
+  After the gate, Voices voices only the TTS Lines and skips the fit loop when any Line is Recorded.
+- `ReopenLine.recorded`: a changed Recorded Line reopens at `Step::Recording` at no cost; Budget Pause "back to Story
+  Gate" resets from Recording.
+- `compositor.duration()` decodes the file when ffprobe has no duration (browser WebM from `MediaRecorder`).
+- Studio tests: `common::take(ms)` is a WAV tone; `Harness::work_through_gates` records every missing take with it and
+  passes the Recording Gate.
+- Web: `recording_gate` module (paths, `TAKE_ROUTE` `/media/rekaman/{production}/{line}` multipart field `file`,
+  answer JSON `TakeOutcome`), pages `RecordingGate` (`/produksi/:id/rekaman`) and `Teleprompter`
+  (`/produksi/:id/rekaman/:line`, Line = its global number). `recorder` module: `MicError` (any target) and, under
+  `hydrate`, `Recording::start/stop/cancel` and `upload`. `VoiceProviderKind::Operator` / `operator_voice_group()` adds
+  "Suara saya" to every picker. New web-sys features (MediaRecorder, FormData, fetch, ...) and `js-sys`,
+  `wasm-bindgen-futures` deps are hydrate-only.
+
+## Take cleanup and word alignment (from spec #41 ticket #50)
+
+- `record_take` checks the gate, cleans the take with `Compositor::clean_take(input, output) -> Duration` (mono,
+  `silenceremove` both ends keeping 0.1 s, two-pass linear `loudnorm` to `compositor::TAKE_LOUDNESS_LUFS` = -16, MP3
+  44.1 kHz = `TAKE_EXTENSION`), aligns it, then re-locks the gate and stores it. Takes are now always
+  `line-{id}/voice.mp3`. A silent take is `RecordingGateError::NoSound` (web `TakeOutcome::NoSound`).
+- Gotcha: `silenceremove` and `loudnorm` in ONE filter graph hang ffmpeg 6.1 on takes of 3 s and more; `clean_take`
+  trims into a temporary WAV first, and has a 120 s timeout (`CompositorError::TimedOut`).
+- `providers::alignment::Aligner::align(&AlignmentRequest{audio, text, language, duration_ms}) -> Billed<Aligned{words,
+  confident}>`; `Providers.aligner` (new `Providers { .. }` test literals need it). Real: `ElevenLabsAligner`
+  (`POST /v1/forced-alignment`, multipart; $0.20 per audio hour per started second; unsure when the word count differs
+  or `loss` > `MAX_LOSS` = 1.0; keeps the script's own words). Stand-in `StandInAligner` (proportional, confident;
+  `.answer_with(fn)`, `.requests()`). reqwest's `multipart` feature is on.
+- Fallback: alignment error, unsure answer, or Monthly Spending Limit reached → `alignment::proportional` and
+  `lines.timing_estimated` (migration 0036) → `Take.timing_estimated` / web `TakeView.timing_estimated`, a
+  "Timing perkiraan" warning Badge on S6-05 (`Dq7iZ`, in the take column `cTeio`) and S6-06 (`w3tn2`, in `BkyxI`).
+  Dry Runs use the stand-in.
+- Charges: `Capability::Alignment` (slug `alignment`, web label "Penyelarasan take", counted under "Suara" in the
+  Storyboard budget bar), step `recording`, note `Line N · penyelarasan take`; paid even when the take is then refused.
+
+## Spec #41 review fixes
+
+- Paid calls outside a step use `Studio::paid(provider, dry_run)` (what `ctx.paid` calls). YouTube, and Claude
+  (`Provider::Anthropic`) on the subscription backend, are never held by the Monthly Spending Limit (US 10). At claim
+  time `Studio::unheld_jobs` lets advance jobs of steps with `Step::free_on_claude_subscription()` (Idea, Story,
+  Publish Kit) through the held queue (`Queue::claim(.., may_spend, Some(&Unheld { kind, payloads }))`, payload `@>`
+  match). A step that adds another paid call must drop out of that list, or a held job is reclaimed in a loop.
+- Voice prices: `VoiceProvider::price_per_1000_characters()` (ElevenLabs' price; Azure and Operator $0). Reopen
+  prices each Line by its own voice: `ReopenLine.voice_price_per_1000_characters` / `ReopenLine::cost(text)`, web
+  `LineOptionView.voice_price_per_1000_micros`. `recording_gate::line_voice_providers` and `cast::line_voice` resolve
+  who speaks a Line.
+- Shared helpers: `voicing::{word_timings, words_json}` (stored word timings), `pipeline::record_asset(tx,
+  production, key, kind, bytes, at)`, `recording_gate::recording_progress` (Recorded Lines and how many lack a take),
+  web `recorder::take_file_name(mime)` (one table with the recorder's MIME types).
+- Claude prompts both backends share live once in `claude.rs` (`CHECK_SYSTEM`, `PUBLISH_KIT_SYSTEM`, `IDEAS_SYSTEM`,
+  `publish_kit_prompt`, `fit_beats`) and `claude/web_search.rs` (`research_system(how)`, `research_prompt(brief,
+  report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
+- Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.

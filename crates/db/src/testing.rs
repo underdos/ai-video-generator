@@ -47,6 +47,32 @@ impl TestDb {
         crate::migrate(&pool).await.expect("migrate");
         (db, pool)
     }
+
+    /// Creates a database with every migration applied that comes before
+    /// the one described as `description` (its file name without the
+    /// number, spaces for underscores, e.g. `provider qualified voices`),
+    /// for testing what that migration does to existing rows. Apply the
+    /// rest with [`crate::migrate`].
+    pub async fn migrated_before(description: &str) -> (Self, crate::PgPool) {
+        let version = crate::MIGRATOR
+            .iter()
+            .find(|migration| migration.description == description)
+            .unwrap_or_else(|| panic!("no migration is described as {description:?}"))
+            .version;
+        let earlier = sqlx::migrate::Migrator {
+            migrations: crate::MIGRATOR
+                .iter()
+                .filter(|migration| migration.version < version)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        let db = Self::create().await;
+        let pool = crate::connect(&db.url).await.expect("connect");
+        earlier.run(&pool).await.expect("migrate");
+        (db, pool)
+    }
 }
 
 impl Drop for TestDb {

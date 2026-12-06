@@ -10,6 +10,7 @@ mod assets;
 mod budget_pause;
 mod cast;
 mod character_references;
+mod claude_settings;
 mod clock;
 mod dashboard;
 mod final_video;
@@ -25,6 +26,7 @@ mod pipeline;
 mod productions;
 mod provider_slots;
 mod quality_check;
+mod recording_gate;
 mod recurring_characters;
 mod reopen;
 mod retry;
@@ -46,8 +48,9 @@ use db::PgPool;
 pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
 pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
-pub use cast::{CHARACTER_VOICES, CastMember, CastRole};
+pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
+pub use claude_settings::{ClaudeSettings, ClaudeTokenStatus, SaveClaudeTokenError, wib_clock};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};
@@ -62,7 +65,7 @@ pub use idea_gate::{
 };
 pub use ledger::{Charge, Entry as SpendingEntry};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
-pub use narrator_voices::NarratorVoicesError;
+pub use narrator_voices::{NarratorVoicesError, VoiceGroup, VoiceGroupState};
 pub use niche_music::{
     Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
     generated_music_cost,
@@ -78,8 +81,8 @@ pub use niches::{
     SaveNicheError, StoryBeat, UnsupportedAspectRatio, Usd, default_story_template,
 };
 pub use operator_access::{
-    CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
-    SessionToken, SetupState, SignInError,
+    ChangePasswordError, CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH,
+    PasswordChanged, PasswordReset, SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
@@ -88,19 +91,21 @@ pub use productions::{
 };
 pub use provider_slots::ProviderConcurrency;
 pub use providers::ProviderError;
+pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
 pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{
     Chat as TelegramChat, Message as TelegramMessage, Update as TelegramUpdate,
     UpdateEvent as TelegramEvent,
 };
-pub use providers::voices::Voice;
+pub use providers::voices::{Voice, VoiceId, VoiceProvider};
 pub use providers::{Capability, Cost, Providers};
 pub use quality_check::{
     QualityCheckReport, QualityDecision, QualityDecisionError, QualityPause, QualityStatus,
     SceneQuality,
 };
 pub use queue::RetryPolicy;
+pub use recording_gate::{MAX_TAKE_BYTES, RecordingGate, RecordingGateError, RecordingLine, Take};
 pub use recurring_characters::{
     CharacterError, CharacterId, CharacterProblem, CharacterReference, CharacterSettings,
     CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,
@@ -144,7 +149,7 @@ pub use voicing::{VoicedLine, VoicedScene, Voicing, WordTiming};
 pub use worker::JOB_LEASE;
 
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderEndpoints};
-use providers::voices::{HttpVoiceCatalog, VoiceCatalog};
+use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog, VoiceCatalog};
 
 /// A failure Studio cannot do anything about (the database is unreachable,
 /// a query failed). Callers report it; they do not branch on it.
@@ -173,8 +178,10 @@ pub struct Studio {
     /// Where Productions keep their files.
     assets: AssetStore,
     compositor: Compositor,
-    /// Lists the ElevenLabs voices a Narrator can use.
+    /// Lists the ElevenLabs voices a Narrator or Character can use.
     voice_catalog: Arc<dyn VoiceCatalog>,
+    /// Lists the Azure Speech voices.
+    azure_voice_catalog: Arc<dyn VoiceCatalog>,
     /// How long Working Files are kept after the Final Video is made.
     working_files_retention: time::Duration,
     /// How often, and how far apart, a step that failed in a way worth
@@ -184,6 +191,8 @@ pub struct Studio {
     telegram: Arc<dyn providers::telegram::TelegramApi>,
     /// How many paid calls to each provider may run at once.
     provider_slots: provider_slots::ProviderSlots,
+    /// Tests a Claude subscription token before it is saved.
+    claude_token_checker: Arc<dyn TokenChecker>,
 }
 
 impl Studio {
@@ -205,11 +214,22 @@ impl Studio {
             voice_catalog: Arc::new(HttpVoiceCatalog::new(
                 &ProviderEndpoints::production().elevenlabs,
             )),
+            azure_voice_catalog: Arc::new(AzureVoiceCatalog::new(
+                &ProviderEndpoints::production().azure_speech,
+            )),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             retry_policy: RetryPolicy::default(),
             telegram: Arc::new(providers::telegram::UnavailableTelegram),
             provider_slots: provider_slots::ProviderSlots::new(ProviderConcurrency::default()),
+            claude_token_checker: Arc::new(providers::stand_in::NoTokenChecker),
         }
+    }
+
+    /// Sets how a Claude subscription token is tested before it is saved
+    /// (the real one runs the Claude Code CLI).
+    pub fn with_claude_token_checker(mut self, checker: Arc<dyn TokenChecker>) -> Self {
+        self.claude_token_checker = checker;
+        self
     }
 
     /// Sets how many paid calls to each provider may run at once (shared by
@@ -262,10 +282,16 @@ impl Studio {
         self
     }
 
-    /// Replaces where Narrator voices are listed from, e.g. with a stand-in
-    /// in tests.
+    /// Replaces where ElevenLabs voices are listed from, e.g. with a
+    /// stand-in in tests.
     pub fn with_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
         self.voice_catalog = Arc::new(catalog);
+        self
+    }
+
+    /// Replaces where Azure Speech voices are listed from.
+    pub fn with_azure_voice_catalog(mut self, catalog: impl VoiceCatalog) -> Self {
+        self.azure_voice_catalog = Arc::new(catalog);
         self
     }
 

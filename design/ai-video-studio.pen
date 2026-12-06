@@ -52151,7 +52151,7 @@
                                           "type": "text",
                                           "id": "ruxxI",
                                           "fill": "$text-muted",
-                                          "content": "Naskah sudah final. Line \"Suara saya\" direkam Anda; Line lain disuarakan TTS setelah Lanjut.",
+                                          "content": "Story sudah final. Line \"Suara saya\" direkam Anda; Line lain disuarakan TTS setelah Lanjut.",
                                           "fontFamily": "$font-sans",
                                           "fontSize": 13,
                                           "fontWeight": "normal"
@@ -52222,7 +52222,7 @@
                                       "id": "mw2c8",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "mic"
@@ -52301,7 +52301,7 @@
                                       "id": "qNCn9",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "mic"
@@ -52338,16 +52338,40 @@
                                       }
                                     },
                                     {
-                                      "id": "xqiJl",
-                                      "type": "ref",
-                                      "ref": "hE9BM",
+                                      "type": "frame",
+                                      "id": "cTeio",
                                       "name": "Take",
-                                      "width": 170,
-                                      "descendants": {
-                                        "Fqk2m": {
-                                          "content": "0:04"
+                                      "layout": "vertical",
+                                      "gap": 4,
+                                      "alignItems": "end",
+                                      "children": [
+                                        {
+                                          "id": "xqiJl",
+                                          "type": "ref",
+                                          "ref": "hE9BM",
+                                          "name": "Take",
+                                          "width": 170,
+                                          "descendants": {
+                                            "Fqk2m": {
+                                              "content": "0:04"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Dq7iZ",
+                                          "type": "ref",
+                                          "ref": "dNAFQ",
+                                          "name": "Timing perkiraan",
+                                          "variant": {
+                                            "tone": "warning"
+                                          },
+                                          "descendants": {
+                                            "C1FubX": {
+                                              "content": "Timing perkiraan"
+                                            }
+                                          }
                                         }
-                                      }
+                                      ]
                                     }
                                   ]
                                 },
@@ -52380,7 +52404,7 @@
                                       "id": "g9R23",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "mic"
@@ -52470,7 +52494,7 @@
                                       "id": "D232wW",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "user"
@@ -52555,7 +52579,7 @@
                                       "id": "SeZCP",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "mic"
@@ -52645,7 +52669,7 @@
                                       "id": "hp3yM",
                                       "type": "ref",
                                       "ref": "NDD41",
-                                      "name": "Speaker",
+                                      "name": "Character",
                                       "descendants": {
                                         "aPafh": {
                                           "icon": "mic"
@@ -53543,7 +53567,7 @@
                                   "id": "KhBBg",
                                   "type": "ref",
                                   "ref": "NDD41",
-                                  "name": "Speaker",
+                                  "name": "Character",
                                   "descendants": {
                                     "aPafh": {
                                       "icon": "mic"
@@ -53790,18 +53814,42 @@
                                       "fontWeight": "500"
                                     },
                                     {
-                                      "id": "PFMEQ",
-                                      "type": "ref",
-                                      "ref": "dNAFQ",
-                                      "name": "Badge",
-                                      "variant": {
-                                        "tone": "neutral"
-                                      },
-                                      "descendants": {
-                                        "yqdxN": {
-                                          "content": "Take 1 · 4.6 dtk"
+                                      "type": "frame",
+                                      "id": "BkyxI",
+                                      "name": "Take Badges",
+                                      "layout": "vertical",
+                                      "gap": 4,
+                                      "alignItems": "end",
+                                      "children": [
+                                        {
+                                          "id": "PFMEQ",
+                                          "type": "ref",
+                                          "ref": "dNAFQ",
+                                          "name": "Badge",
+                                          "variant": {
+                                            "tone": "neutral"
+                                          },
+                                          "descendants": {
+                                            "yqdxN": {
+                                              "content": "Take 1 · 4.6 dtk"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "w3tn2",
+                                          "type": "ref",
+                                          "ref": "dNAFQ",
+                                          "name": "Timing perkiraan",
+                                          "variant": {
+                                            "tone": "warning"
+                                          },
+                                          "descendants": {
+                                            "C1FubX": {
+                                              "content": "Timing perkiraan"
+                                            }
+                                          }
                                         }
-                                      }
+                                      ]
                                     }
                                   ]
                                 },

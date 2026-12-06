@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use common::{short_niche, studio_with, work_through_gates};
 use compositor::Compositor;
-use providers::stand_in::{StandInSpeech, StandInWriter};
+use providers::stand_in::{
+    STAND_IN_DELIVERY, STAND_IN_FITTED_DELIVERY, StandInSpeech, StandInWriter,
+};
 use providers::{ProviderError, Providers};
 use studio::{
     Capability, NarratorVoice, NicheId, ProductionId, ProductionStatus, StartProduction, Step,
@@ -95,7 +97,7 @@ async fn a_production_can_override_the_niches_narrator_voice() {
     let niche = short_niche(studio).await;
     with_narrator(studio, niche).await;
     let other = NarratorVoice {
-        id: "pNInz6obpgDQGcFmaJgB".into(),
+        id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
         name: "Sari".into(),
     };
 
@@ -118,14 +120,16 @@ async fn a_production_can_override_the_niches_narrator_voice() {
     let spoken = scripted.speech.spoken();
     assert!(!spoken.is_empty());
     assert!(
-        spoken.iter().all(|request| request.voice == other.id),
+        spoken
+            .iter()
+            .all(|request| request.voice == "pNInz6obpgDQGcFmaJgB"),
         "{spoken:?}"
     );
     // The Niche keeps its own Narrator for its other Productions.
     let style = studio.niche(niche).await.unwrap().unwrap().style;
     assert_eq!(
         style.narrator_voice.map(|voice| voice.id),
-        Some(NARRATOR.into())
+        Some(format!("elevenlabs:{NARRATOR}"))
     );
     let next = produce(studio, niche).await;
     assert_eq!(
@@ -238,6 +242,16 @@ async fn a_story_voiced_too_long_is_trimmed_and_only_its_changed_lines_are_voice
         revoiced, changed,
         "exactly the changed Lines are voiced again"
     );
+    // The changed Lines got fresh delivery notes; the others kept theirs.
+    let review = studio.story_review(id).await.unwrap().unwrap();
+    for line in review.scenes.iter().flat_map(|scene| &scene.lines) {
+        let note = if changed.contains(&line.text) {
+            STAND_IN_FITTED_DELIVERY
+        } else {
+            STAND_IN_DELIVERY
+        };
+        assert_eq!(line.delivery.as_deref(), Some(note), "{line:?}");
+    }
 
     let entries = studio.production_spending(id).await.unwrap();
     let count = |capability| {
@@ -304,7 +318,7 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.step, Step::Voices);
-    let voices = &production.steps[2];
+    let voices = &production.steps[3];
     assert_eq!(voices.step, Step::Voices);
     assert_eq!(voices.state, StepState::Running);
     let partly = voicing(studio, id).await;
@@ -326,5 +340,5 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
     assert_within_tolerance(total, 15_000);
     let seconds = (total + 500) / 1000;
     let detail = format!("{lines} Line · 0:{seconds:02}");
-    assert_eq!(production.steps[2].detail.as_deref(), Some(detail.as_str()));
+    assert_eq!(production.steps[3].detail.as_deref(), Some(detail.as_str()));
 }

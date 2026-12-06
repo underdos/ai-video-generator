@@ -37,11 +37,13 @@ async fn setup() -> Setup {
     let harness = studio_with(Providers {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
+        azure_speech: Arc::new(StandInSpeech::azure()),
         images: Arc::new(images),
         video: Arc::new(video.clone()),
         quality: Arc::new(providers::stand_in::StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
         sound_effects: Arc::new(providers::stand_in::StandInSoundEffects::new()),
+        aligner: Arc::new(providers::stand_in::StandInAligner::new()),
         trends: Vec::new(),
     })
     .await;
@@ -234,7 +236,7 @@ async fn going_back_to_the_story_gate_lets_the_operator_shorten_the_story() {
     assert_eq!(
         states,
         [
-            Done, Waiting, Pending, Pending, Pending, Pending, Pending, Pending
+            Done, Waiting, Pending, Pending, Pending, Pending, Pending, Pending, Pending
         ]
     );
     let review = studio.story_review(id).await.unwrap().unwrap();

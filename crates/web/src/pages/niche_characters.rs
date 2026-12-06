@@ -12,7 +12,8 @@ use crate::components::{
     Input, Select, Textarea, TopBar,
 };
 use crate::niche_style::{
-    NarratorVoiceForm, NarratorVoicesOutcome, SETTINGS_PATH, VoiceOption, list_narrator_voices,
+    NarratorVoiceForm, SETTINGS_PATH, VoiceGroupView, VoiceOption, list_voice_choices,
+    made_on_demand, voice_option_groups, voice_provider_title,
 };
 use crate::recurring_characters::{
     CharacterActionOutcome, CharacterFieldError, CharacterForm, CharacterView, CharactersData,
@@ -561,8 +562,9 @@ fn ReferencePlaceholder(text: &'static str) -> impl IntoView {
     }
 }
 
-/// S3-01 `emJ3k` · Suara (ElevenLabs): the Niche language's voices and a
-/// preview of the chosen one.
+/// S3-01 `emJ3k` · Suara: the Niche language's voices grouped by provider
+/// (S6-04), and a preview of the chosen one. A provider without a key is a
+/// disabled group, with a link to Settings.
 #[component]
 fn VoicePicker(
     language: String,
@@ -570,106 +572,108 @@ fn VoicePicker(
     voices: RwSignal<Vec<VoiceOption>>,
     errors: RwSignal<Vec<CharacterFieldError>>,
 ) -> impl IntoView {
-    let listed = Resource::new(move || language.clone(), list_narrator_voices);
+    let listed = Resource::new(move || language.clone(), list_voice_choices);
     let error = field_error(errors, |e| {
         matches!(
             e,
             CharacterFieldError::VoiceMissing | CharacterFieldError::VoiceTaken(_)
         )
     });
-    let picker = move |outcome: Result<NarratorVoicesOutcome, ServerFnError>| {
-        match outcome {
-        Ok(NarratorVoicesOutcome::Listed(options)) => {
-            voices.set(options.clone());
-            let options = Signal::derive(move || {
-                let mut list = vec![(String::new(), "Pilih suara…".to_owned())];
-                // A saved voice ElevenLabs no longer offers stays visible.
-                if let Some(saved) = fields.saved_voice.get()
-                    && !options.iter().any(|option| option.id == saved.id)
-                {
-                    list.push((saved.id, format!("{} — tidak ada lagi di ElevenLabs", saved.name)));
-                }
-                list.extend(options.iter().map(|option| {
-                    let label = if option.description.is_empty() {
-                        option.name.clone()
-                    } else {
-                        format!("{} — {}", option.name, option.description)
-                    };
-                    (option.id.clone(), label)
-                }));
-                list
-            });
-            let preview = move || {
-                let id = fields.voice_id.get();
-                let (src, name) = voices.with(|all| {
-                    all.iter()
-                        .find(|voice| voice.id == id)
-                        .map(|voice| (voice.preview_url.clone(), voice.name.clone()))
-                        .unwrap_or_default()
-                });
-                view! {
-                    <AudioPlayer
-                        src
-                        label=format!("Putar contoh suara {name}")
-                        class="w-full sm:w-[240px]"
-                    />
-                }
-            };
-            view! {
-                <div data-pencil-id="POMMV" class="flex w-full flex-wrap items-end gap-[var(--space-3)]">
-                    <div class="min-w-[240px] flex-1">
-                        <Select label="Suara (ElevenLabs)" name="character_voice" value=fields.voice_id options />
-                    </div>
-                    {preview}
-                </div>
-                <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
-                    {move || error.get()}
-                </p>
-            }
-            .into_any()
-        }
-        Ok(NarratorVoicesOutcome::NoApiKey) => view! {
-            <div class="flex flex-col gap-[var(--space-2)]">
+    let picker = move |outcome: Result<Vec<VoiceGroupView>, ServerFnError>| {
+        let Ok(groups) = outcome else {
+            return view! {
                 <Alert
-                    tone=AlertTone::Info
-                    icon=IconName::KeyRound
-                    title="Simpan API key ElevenLabs"
-                    description="Suara Character dipilih dari akun ElevenLabs Anda."
+                    tone=AlertTone::Danger
+                    title="Daftar suara tidak bisa dimuat"
+                    description="Terjadi kesalahan di server. Coba muat ulang halaman."
                 />
-                <A
-                    href=SETTINGS_PATH
-                    attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
-                >
-                    "Buka Pengaturan · API Keys"
-                </A>
-            </div>
-        }
-        .into_any(),
-        Ok(NarratorVoicesOutcome::Failed { retryable }) => {
-            let description = if retryable {
-                "ElevenLabs sedang tidak bisa dihubungi. Coba muat ulang sebentar lagi."
+            }
+            .into_any();
+        };
+        voices.set(
+            groups
+                .iter()
+                .flat_map(|group| group.voices().iter().cloned())
+                .collect(),
+        );
+        let unavailable = groups.iter().any(|group| group.unavailable().is_some());
+        let options = Signal::derive(move || {
+            let mut list = vec![(String::new(), "Pilih suara…".to_owned())];
+            // A saved voice its provider no longer offers stays visible.
+            if let Some(saved) = fields.saved_voice.get()
+                && !voices.with(|all| all.iter().any(|option| option.id == saved.id))
+            {
+                list.push((
+                    saved.id.clone(),
+                    format!(
+                        "{} — tidak ada lagi di {}",
+                        saved.name,
+                        voice_provider_title(&saved.id)
+                    ),
+                ));
+            }
+            list
+        });
+        let groups = voice_option_groups(&groups, |option| {
+            if option.description.is_empty() {
+                option.name.clone()
             } else {
-                "ElevenLabs menolak permintaan. Periksa API key ElevenLabs di Pengaturan."
-            };
-            view! { <Alert tone=AlertTone::Danger title="Daftar suara tidak bisa dimuat" description /> }
-                .into_any()
+                format!("{} — {}", option.name, option.description)
+            }
+        });
+        let preview = move || {
+            let id = fields.voice_id.get();
+            let (src, name) = voices.with(|all| {
+                all.iter()
+                    .find(|voice| voice.id == id)
+                    .map(|voice| (voice.preview_url.clone(), voice.name.clone()))
+                    .unwrap_or_default()
+            });
+            view! {
+                <AudioPlayer
+                    on_demand=src.as_deref().is_some_and(made_on_demand)
+                    src
+                    label=format!("Putar contoh suara {name}")
+                    class="w-full sm:w-[240px]"
+                />
+            }
+        };
+        view! {
+            <div data-pencil-id="POMMV" class="flex w-full flex-wrap items-end gap-[var(--space-3)]">
+                <div class="min-w-[240px] flex-1">
+                    <Select
+                        label="Suara"
+                        name="character_voice"
+                        value=fields.voice_id
+                        options
+                        groups=Signal::stored(groups)
+                    />
+                </div>
+                {preview}
+            </div>
+            <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
+                {move || error.get()}
+            </p>
+            {unavailable
+                .then(|| {
+                    view! {
+                        <A
+                            href=SETTINGS_PATH
+                            attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+                        >
+                            "Buka Pengaturan · API Keys untuk penyedia suara lain"
+                        </A>
+                    }
+                })}
         }
-        Err(_) => view! {
-            <Alert
-                tone=AlertTone::Danger
-                title="Daftar suara tidak bisa dimuat"
-                description="Terjadi kesalahan di server. Coba muat ulang halaman."
-            />
-        }
-        .into_any(),
-    }
+        .into_any()
     };
     view! {
         <div data-pencil-id="emJ3k" class="flex w-full flex-col gap-[10px]">
             <Suspense fallback=|| {
                 view! {
                     <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                        "Memuat suara dari ElevenLabs…"
+                        "Memuat daftar suara…"
                     </p>
                 }
             }>{move || Suspend::new(async move { picker(listed.await) })}</Suspense>

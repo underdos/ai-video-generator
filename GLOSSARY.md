@@ -60,6 +60,10 @@ _Avoid_: Shot, clip, segment
 One piece of speech in a **Scene**, spoken by either the **Narrator** or a **Character**.
 _Avoid_: Dialogue, caption, sentence
 
+**Recorded Line**:
+A **Line** spoken in the **Operator**'s own voice ("Suara saya") instead of a TTS voice. The **Operator** records or uploads a take for it at the **Recording Gate**; the last take wins.
+_Avoid_: Voice-over line, manual line
+
 **Narrator**:
 The unseen voice-over voice of a **Story**.
 _Avoid_: Voice-over, host
@@ -147,6 +151,10 @@ _Avoid_: Metadata, SEO pack
 **Review Gate**:
 A pause where the **Operator** approves, edits, or rejects an **Idea**, a **Story**, or a **Storyboard** before production continues.
 _Avoid_: Checkpoint, approval step
+
+**Recording Gate**:
+A pause right after the **Story** is approved, only for a **Production** with any **Recorded Lines**, where the **Operator** records a take for each of them before the other **Lines** are voiced. **Autopilot** never passes it.
+_Avoid_: Voice booth, recording step
 
 **Autopilot**:
 A **Review Gate** setting where the gate approves itself without waiting for the **Operator**. It is set per gate, per **Niche**.

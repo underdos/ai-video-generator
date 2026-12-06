@@ -12,13 +12,14 @@ use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::productions::{
     BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
-    ProductionView, RetryProduction, SceneThumbView, StepView, load_production, status_label,
-    step_title, storyboard_path,
+    ProductionView, RetryProduction, SceneThumbView, StepView, claude_pause_label, load_production,
+    status_label, step_title, storyboard_path,
 };
 use crate::quality_check::{
     DecideQualityCheck, QualityAnswer, QualityCheckView, QualityChoice, QualityTone,
     SceneQualityView,
 };
+use crate::recording_gate::recording_gate_path;
 use crate::story_gate::story_gate_path;
 
 /// `/produksi/:id` · S1-14 Produksi · Detail Berjalan (`O1sOtF`): the
@@ -732,6 +733,18 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 </A>
             }
         });
+    // The Recording Gate is answered on its own screens (S6-05, S6-06).
+    let recording_link = (production.status == "waiting" && production.current_step == "recording")
+        .then(|| {
+            view! {
+                <A
+                    href=recording_gate_path(production.id)
+                    attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+                >
+                    "Buka Recording Gate"
+                </A>
+            }
+        });
     // A finished Production is delivered on its own screen (S1-17).
     let final_video_link = (production.status == "done").then(|| {
         view! {
@@ -881,6 +894,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 {idea_gate}
                 {story_gate}
                 {storyboard_link}
+                {recording_link}
                 {final_video_link}
             </section>
         }
@@ -942,6 +956,11 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                         >
                             {if production.paused {
                                 view! { <Badge tone=BadgeTone::Danger label="Dijeda · batas" /> }
+                                    .into_any()
+                            } else if let Some(at) = production.claude_paused_until.clone() {
+                                view! {
+                                    <Badge tone=BadgeTone::Warning label=claude_pause_label(&at) />
+                                }
                                     .into_any()
                             } else if production.budget_pause.is_some() {
                                 view! { <Badge tone=BadgeTone::Warning label="Dijeda · biaya" /> }

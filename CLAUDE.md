@@ -14,8 +14,8 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Working rules
 
-- **Spec #1 implementation in progress.** Handoff, status and next steps: `docs/agents/spec-1/PROGRESS.md`. Environment and server setup: `docs/agents/spec-1/ENV.md`. Codebase conventions: `docs/agents/spec-1/CONVENTIONS.md`.
-- **One agent at a time.** Never run implementer or merger subagents in parallel. Builds are disk-bound and parallel runs swamped the first server.
+- **Spec #41 implementation in progress** (spec #1 is done). Handoff, status and next steps: `docs/agents/spec-2/PROGRESS.md`. Environment and server setup: `docs/agents/spec-1/ENV.md`. Codebase conventions: `docs/agents/spec-1/CONVENTIONS.md`.
+- **At most two agents at once** (user, 2026-12-06). Implementer and merger subagents may run two in parallel. Give each one `CARGO_BUILD_JOBS=2` and a `target/` size cap, because the disk filled up when two builds ran at once.
 - **Delete worktrees right after merging.** Once a ticket branch is merged into the integration branch, run `git worktree remove --force --force` on its worktree and delete its branch. Before deleting anything, check it's merged or has no uncommitted work.
 - **UI comes from pen.dev node IDs.** UI tickets reference node IDs in `design/ai-video-studio.pen` (screen codes like `S1-11` are a fallback), never images. Read nodes live through the pen.dev MCP, and edit design nodes in place so IDs stay stable.
 - **Skills** used by this project are vendored in `.claude/skills/` (see its README).

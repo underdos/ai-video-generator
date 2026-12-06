@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::alignment::{Aligned, Aligner, AlignmentRequest, proportional};
 use crate::image::{ImageGenerator, ImageRequest};
 use crate::music::{MusicRequest, MusicSource};
 use crate::research::{
@@ -50,6 +51,8 @@ struct ScriptState {
     failures: VecDeque<Option<ProviderError>>,
     cost: Cost,
     calls: u32,
+    /// Bills successful calls as this provider, with this estimate.
+    billed_as: Option<(Provider, Option<Cost>)>,
 }
 
 impl Script {
@@ -80,6 +83,13 @@ impl Script {
         self.lock().cost = cost;
     }
 
+    /// Every successful call from now on is billed as `provider` with
+    /// `estimate`, e.g. the Claude subscription: `$0`, and what the call
+    /// would have cost at API prices.
+    pub fn bill_as(&self, provider: Provider, estimate: Option<Cost>) {
+        self.lock().billed_as = Some((provider, estimate));
+    }
+
     /// What a successful call reports now.
     pub fn cost(&self) -> Cost {
         self.lock().cost
@@ -106,10 +116,12 @@ impl Script {
         value: impl FnOnce() -> T,
     ) -> Result<Billed<T>, ProviderError> {
         let cost = self.call()?;
+        let (provider, estimate) = self.lock().billed_as.unwrap_or((provider, None));
         Ok(Billed {
             value: value(),
             provider,
             cost,
+            estimate,
         })
     }
 
@@ -528,6 +540,7 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
                         LineDraft {
                             character: None,
                             text,
+                            delivery: Some(STAND_IN_DELIVERY.to_owned()),
                         }
                     })
                     .collect(),
@@ -545,6 +558,13 @@ fn placeholder_story(brief: &StoryBrief) -> StoryDraft {
         scenes,
     }
 }
+
+/// The delivery note the stand-in writer gives every Line it writes.
+pub const STAND_IN_DELIVERY: &str = "Pelan dan tenang, jeda sebelum kata terakhir.";
+
+/// The delivery note the stand-in writer gives a Line it changes to fit
+/// the duration.
+pub const STAND_IN_FITTED_DELIVERY: &str = "Lebih cepat, tanpa jeda.";
 
 /// What the stand-in writer's Sound Effects sound like, in turn.
 pub const STAND_IN_SOUND_EFFECTS: [&str; 3] = [
@@ -621,7 +641,10 @@ fn fitted_story(brief: &FitBrief) -> StoryDraft {
             let words: Vec<&str> = line.text.split_whitespace().collect();
             let keep = words.len().saturating_sub(surplus).max(1);
             surplus -= words.len() - keep;
-            line.text = words[..keep].join(" ");
+            if keep < words.len() {
+                line.text = words[..keep].join(" ");
+                line.delivery = Some(STAND_IN_FITTED_DELIVERY.to_owned());
+            }
         }
     } else if brief.word_target > current
         && let Some(last) = lines.last_mut()
@@ -630,16 +653,18 @@ fn fitted_story(brief: &FitBrief) -> StoryDraft {
         let more = vocabulary(&brief.language).iter().cycle().take(extra);
         let words: Vec<&str> = last.text.split_whitespace().chain(more.copied()).collect();
         last.text = words.join(" ");
+        last.delivery = Some(STAND_IN_FITTED_DELIVERY.to_owned());
     }
     story
 }
 
-/// Stands in for ElevenLabs speech: a quiet tone per word at a steady pace
+/// Stands in for ElevenLabs (or, [`StandInSpeech::azure`], Azure) speech: a quiet tone per word at a steady pace
 /// (by default [`StandInSpeech::MS_PER_WORD`]), with matching word timings.
 /// Clones share their script, pace, and record of what was spoken.
 #[derive(Debug, Clone)]
 pub struct StandInSpeech {
     script: Script,
+    provider: Provider,
     ms_per_word: Arc<AtomicU32>,
     spoken: Arc<Mutex<Vec<SpeechRequest>>>,
 }
@@ -648,6 +673,7 @@ impl Default for StandInSpeech {
     fn default() -> Self {
         Self {
             script: Script::default(),
+            provider: Provider::ElevenLabs,
             ms_per_word: Arc::new(AtomicU32::new(Self::MS_PER_WORD)),
             spoken: Arc::default(),
         }
@@ -660,6 +686,14 @@ impl StandInSpeech {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stands in for Azure Speech: the same voices, billed to Azure.
+    pub fn azure() -> Self {
+        Self {
+            provider: Provider::AzureSpeech,
+            ..Self::default()
+        }
     }
 
     pub fn script(&self) -> &Script {
@@ -689,7 +723,7 @@ impl Speech for StandInSpeech {
         request: &'a SpeechRequest,
     ) -> BoxFuture<'a, Result<Billed<Voiced>, ProviderError>> {
         let pace = self.ms_per_word.load(Ordering::Relaxed);
-        let result = self.script.bill(Provider::ElevenLabs, || {
+        let result = self.script.bill(self.provider, || {
             self.spoken
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -922,14 +956,14 @@ impl StandInVideo {
             .await
             .map_err(|error| ProviderError::fatal(format!("stand-in video: {error}")))?;
         let _ = tokio::fs::remove_file(&file).await;
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes,
                 extension: "mp4",
             },
-            provider: Provider::Fal,
+            Provider::Fal,
             cost,
-        })
+        ))
     }
 }
 
@@ -1061,6 +1095,82 @@ impl SoundEffects for StandInSoundEffects {
     }
 }
 
+/// How [`StandInAligner`] answers a request.
+type Answer = Arc<dyn Fn(&AlignmentRequest) -> Aligned + Send + Sync>;
+
+/// Stands in for ElevenLabs Forced Alignment: by default the words are
+/// spread over the take by their length ([`proportional`]) and trusted. A
+/// test can set its own answer with [`StandInAligner::answer_with`]. It
+/// keeps every request it was sent.
+#[derive(Clone, Default)]
+pub struct StandInAligner {
+    script: Script,
+    requests: Arc<Mutex<Vec<AlignmentRequest>>>,
+    answer: Arc<Mutex<Option<Answer>>>,
+}
+
+impl StandInAligner {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn script(&self) -> &Script {
+        &self.script
+    }
+
+    /// Answers every later request with `answer`.
+    pub fn answer_with(
+        &self,
+        answer: impl Fn(&AlignmentRequest) -> Aligned + Send + Sync + 'static,
+    ) {
+        *self
+            .answer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(answer));
+    }
+
+    /// Every request so far, oldest first, failed ones included.
+    pub fn requests(&self) -> Vec<AlignmentRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+impl std::fmt::Debug for StandInAligner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StandInAligner")
+            .field("script", &self.script)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Aligner for StandInAligner {
+    fn align<'a>(
+        &'a self,
+        request: &'a AlignmentRequest,
+    ) -> BoxFuture<'a, Result<Billed<Aligned>, ProviderError>> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+        let answer = self
+            .answer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let result = self.script.bill(Provider::ElevenLabs, || match answer {
+            Some(answer) => answer(request),
+            None => Aligned {
+                words: proportional(&request.text, request.duration_ms),
+                confident: true,
+            },
+        });
+        Box::pin(std::future::ready(result))
+    }
+}
+
 /// A capability whose real adapter is not plugged in: every call fails
 /// fatally, so a Production says so instead of silently using stand-ins.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1110,6 +1220,15 @@ impl Writer for Unavailable {
         _brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
         unavailable("writer")
+    }
+}
+
+impl Aligner for Unavailable {
+    fn align<'a>(
+        &'a self,
+        _request: &'a AlignmentRequest,
+    ) -> BoxFuture<'a, Result<Billed<Aligned>, ProviderError>> {
+        unavailable("aligner")
     }
 }
 
@@ -1171,5 +1290,64 @@ impl SoundEffects for Unavailable {
         _request: &'a SoundEffectRequest,
     ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
         unavailable("sound effects")
+    }
+}
+
+/// Stands in for the Claude Code CLI's token check: answers as scripted
+/// ([`crate::claude::TokenCheck::Valid`] until told otherwise) and records
+/// the tokens it was asked about. Clones share state.
+#[derive(Clone)]
+pub struct StandInTokenChecker(Arc<Mutex<(crate::claude::TokenCheck, Vec<String>)>>);
+
+impl Default for StandInTokenChecker {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new((
+            crate::claude::TokenCheck::Valid,
+            Vec::new(),
+        ))))
+    }
+}
+
+impl StandInTokenChecker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every check from now on answers `answer`.
+    pub fn answer(&self, answer: crate::claude::TokenCheck) {
+        self.lock().0 = answer;
+    }
+
+    /// The tokens checked so far, in order.
+    pub fn checked(&self) -> Vec<String> {
+        self.lock().1.clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, (crate::claude::TokenCheck, Vec<String>)> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl crate::claude::TokenChecker for StandInTokenChecker {
+    fn check_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, crate::claude::TokenCheck> {
+        let mut state = self.lock();
+        state.1.push(token.to_owned());
+        let answer = state.0.clone();
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+/// No Claude Code CLI to check a token with (Studio's default until the app
+/// plugs in the real one).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoTokenChecker;
+
+impl crate::claude::TokenChecker for NoTokenChecker {
+    fn check_token<'a>(&'a self, _token: &'a str) -> BoxFuture<'a, crate::claude::TokenCheck> {
+        Box::pin(std::future::ready(crate::claude::TokenCheck::Unavailable {
+            reason: "the Claude Code CLI is not configured".into(),
+        }))
     }
 }

@@ -23,15 +23,34 @@ enum Command {
     Serve,
     /// Run the Production worker.
     Work,
+    /// Forgotten password: delete the Operator password and every session,
+    /// so the setup wizard at /setup asks for a new one. Needs only
+    /// DATABASE_URL.
+    ResetPassword {
+        /// Don't ask for confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// What the binary was asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Run a role until stopped.
+    Run(Role),
+    /// Run the `reset-password` command once and exit.
+    ResetPassword { yes: bool },
 }
 
 impl Cli {
-    /// The role to run: `serve`, `work`, or both when no subcommand is given.
-    pub fn role(&self) -> Role {
+    /// The action asked for: a role (`serve`, `work`, or both when no
+    /// subcommand is given) or a one-off command.
+    pub fn action(&self) -> Action {
         match self.command {
-            None => Role::All,
-            Some(Command::Serve) => Role::Serve,
-            Some(Command::Work) => Role::Work,
+            None => Action::Run(Role::All),
+            Some(Command::Serve) => Action::Run(Role::Serve),
+            Some(Command::Work) => Action::Run(Role::Work),
+            Some(Command::ResetPassword { yes }) => Action::ResetPassword { yes },
         }
     }
 }
@@ -77,9 +96,12 @@ pub struct Config {
     /// and Publish Kit are kept forever.
     pub working_files_retention: time::Duration,
     /// How many paid calls to each provider run at once per process:
-    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`
-    /// (1-32 each; defaults in [`ProviderConcurrency::default`]).
+    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`,
+    /// `_AZURE` (1-32 each; defaults in [`ProviderConcurrency::default`]).
     pub provider_concurrency: ProviderConcurrency,
+    /// The Claude Code CLI for the subscription backend (ADR-0007):
+    /// `CLAUDE_BIN`, default `claude` on `PATH`.
+    pub claude_bin: PathBuf,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -109,6 +131,10 @@ impl Config {
                 .as_deref(),
         )?;
         let provider_concurrency = provider_concurrency(|name| std::env::var(name).ok())?;
+        let claude_bin = std::env::var_os("CLAUDE_BIN")
+            .filter(|bin| !bin.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("claude"));
         Ok(Self {
             database_url,
             master_key,
@@ -117,6 +143,7 @@ impl Config {
             retry_policy,
             working_files_retention,
             provider_concurrency,
+            claude_bin,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -124,8 +151,8 @@ impl Config {
 
     /// Configuration for tests: an ephemeral port on localhost, a fresh
     /// master key, and provider APIs at an address nothing listens on (point
-    /// `provider_endpoints` at a mock server to reach one), and a fresh data
-    /// directory under the system temp dir.
+    /// `provider_endpoints` at a mock server to reach one), no Claude Code
+    /// CLI, and a fresh data directory under the system temp dir.
     pub fn for_tests(database_url: &str) -> Self {
         let http_addr = SocketAddr::from(([127, 0, 0, 1], 0));
         let leptos = LeptosOptions::builder()
@@ -142,6 +169,8 @@ impl Config {
             retry_policy: RetryPolicy::default(),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             provider_concurrency: ProviderConcurrency::default(),
+            // Nothing is installed there: tests never reach a real CLI.
+            claude_bin: PathBuf::from("/nonexistent/claude"),
             http_addr,
             leptos,
         }
@@ -201,6 +230,7 @@ pub fn provider_concurrency(
         ("PROVIDER_CONCURRENCY_FAL", &mut limits.fal),
         ("PROVIDER_CONCURRENCY_ELEVENLABS", &mut limits.elevenlabs),
         ("PROVIDER_CONCURRENCY_YOUTUBE", &mut limits.youtube),
+        ("PROVIDER_CONCURRENCY_AZURE", &mut limits.azure),
     ] {
         if let Some(value) = var(name) {
             *limit = value

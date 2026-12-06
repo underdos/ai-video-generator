@@ -12,8 +12,9 @@ use crate::components::{
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::story_gate::{
-    AnswerStoryGate, CastView, CharacterKind, CheckTone, CheckView, GateStateView, SceneEditForm,
-    StoryAnswer, StoryAnswerOutcome, StoryGateView, clock, load_story_gate, seconds, word_count,
+    AnswerStoryGate, CastView, CharacterKind, CheckTone, CheckView, GateStateView, LineEditForm,
+    SceneEditForm, StoryAnswer, StoryAnswerOutcome, StoryGateView, clock, load_story_gate, seconds,
+    word_count,
 };
 
 /// How often the page looks again while the writer is busy.
@@ -96,6 +97,7 @@ struct EditableLine {
     character: String,
     kind: CharacterKind,
     text: RwSignal<String>,
+    delivery: RwSignal<String>,
 }
 
 #[component]
@@ -131,6 +133,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                         character: line.character.clone(),
                         kind: line.kind,
                         text: RwSignal::new(line.text.clone()),
+                        delivery: RwSignal::new(line.delivery.clone()),
                     })
                     .collect(),
             })
@@ -188,7 +191,11 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                     lines: scene
                         .lines
                         .iter()
-                        .map(|line| (line.id, line.text.get_untracked()))
+                        .map(|line| LineEditForm {
+                            id: line.id,
+                            text: line.text.get_untracked(),
+                            delivery: line.delivery.get_untracked(),
+                        })
                         .collect(),
                 })
                 .collect()
@@ -289,6 +296,7 @@ fn Gate(story: StoryGateView, version: RwSignal<u32>) -> impl IntoView {
                         label
                         editable
                         on_change
+                        delivery=line.delivery
                     />
                 }
             })
@@ -630,7 +638,7 @@ fn Decision(
     }
 }
 
-/// The chip icon of a Line's speaker.
+/// The chip icon of a Line's Character (or the Narrator).
 fn character_icon(kind: CharacterKind) -> IconName {
     match kind {
         CharacterKind::Narrator => IconName::Mic,

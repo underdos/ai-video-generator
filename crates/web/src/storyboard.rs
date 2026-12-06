@@ -364,7 +364,7 @@ mod convert {
             (
                 BudgetPart::Voices,
                 "Suara".to_owned(),
-                spent_on(&[Capability::Speech]),
+                spent_on(&[Capability::Speech, Capability::Alignment]),
             ),
             (
                 BudgetPart::MotionClips,

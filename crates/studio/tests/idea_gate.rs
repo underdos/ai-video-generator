@@ -492,6 +492,37 @@ async fn research_fails_when_no_trend_source_answers() {
 }
 
 #[tokio::test]
+async fn retrying_research_that_no_source_answered_asks_every_source_again() {
+    // Keys were missing, so every source failed; the Operator saves them
+    // and retries. The recorded failures must not be replayed.
+    let scripted = Scripted::new();
+    for source in [&scripted.web, &scripted.youtube] {
+        source
+            .script()
+            .fail_next(1, ProviderError::fatal("no API key is saved"));
+    }
+    let (harness, _niche, id) = researched(&scripted).await;
+    let studio = &harness.studio;
+    assert_eq!(
+        studio.production(id).await.unwrap().unwrap().status,
+        ProductionStatus::Failed
+    );
+
+    studio.retry_production(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    let gate = studio.idea_gate(id).await.unwrap().unwrap();
+    assert_eq!(gate.state, IdeaGateState::Waiting);
+    assert_eq!(gate.ideas.len(), 5);
+    assert!(
+        gate.stages.iter().all(|stage| stage.error.is_none()),
+        "no stale failure is shown"
+    );
+    assert_eq!(scripted.web.briefs().len(), 2);
+    assert_eq!(scripted.youtube.briefs().len(), 2);
+}
+
+#[tokio::test]
 async fn the_idea_gate_answers_only_a_production_waiting_there() {
     let scripted = Scripted::new();
     let (harness, _niche, id) = researched(&scripted).await;

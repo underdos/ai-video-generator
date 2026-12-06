@@ -41,6 +41,9 @@ pub struct ProductionSummary {
     pub paused: bool,
     /// Whether it waits for the Operator's budget decision (US 67).
     pub budget_paused: bool,
+    /// When it goes on by itself, while its step waits for the Claude
+    /// subscription's usage limit to reset (ADR-0007).
+    pub claude_paused_until: Option<OffsetDateTime>,
     /// Asset key of the first Scene's still, once made.
     pub thumbnail: Option<String>,
     pub error: Option<String>,
@@ -98,6 +101,7 @@ impl Studio {
              p.created_at, p.updated_at, s.state AS step_state, s.detail AS step_detail, \
              p.status = 'waiting' AND p.budget_pause_estimate_micros IS NOT NULL \
              AS budget_paused, \
+             CASE WHEN p.status = 'running' THEN p.claude_limit_until END AS claude_paused_until, \
              (SELECT count(*) FROM production_steps d \
               WHERE d.production_id = p.id AND d.state = 'done') AS steps_done, \
              (SELECT COALESCE(sum(cost_micros), 0)::BIGINT FROM spending \
@@ -144,6 +148,7 @@ impl Studio {
                     step_state,
                     paused: paused_by_limit(halted, dry_run, status, step_state),
                     budget_paused: row.try_get("budget_paused")?,
+                    claude_paused_until: row.try_get("claude_paused_until")?,
                     step_detail: row.try_get("step_detail")?,
                     steps_done: u32::try_from(steps_done).unwrap_or(0),
                     spent: Cost::from_micros(row.try_get("spent_micros")?),

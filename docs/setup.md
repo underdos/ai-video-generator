@@ -20,8 +20,8 @@ akses penuh, termasuk ke API key yang dipakai untuk membayar provider.
 
 ## 1. Yang dibutuhkan
 
-**Server.** VPS Linux apa saja, tanpa GPU: semua AI berjalan di layanan provider, server hanya mengatur pekerjaan dan
-merangkai video dengan ffmpeg.
+**Server.** VPS Linux apa saja, tanpa GPU: semua AI berjalan di layanan provider, server hanya mengatur pekerjaan,
+merapikan rekaman suara Operator, dan merangkai video dengan ffmpeg.
 
 | | Minimum | Disarankan |
 |---|---|---|
@@ -39,13 +39,20 @@ disk kosong, dan memakan waktu 20–60 menit.
 
 **Port.** 80 dan 443 (TCP), dan 443/UDP untuk HTTP/3, terbuka dari internet.
 
+HTTPS juga dibutuhkan untuk merekam suara sendiri: browser hanya mengizinkan mikrofon di halaman HTTPS (atau
+`localhost`). Lewat `http://<ip-server>`, Operator hanya bisa meng-upload file rekaman.
+
+**Claude.** Langganan Claude Pro atau Max dan sebuah laptop dengan browser, untuk membuat token langganan sekali
+(lihat [langkah 3](#3-langkah-pertama-di-browser)). Atau, sebagai gantinya, API key Anthropic (ditagih per token).
+
 **API key provider** (dimasukkan nanti lewat UI, bukan di server):
 
 | Provider | Dipakai untuk | Wajib? |
 |---|---|---|
-| Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check | ya |
+| Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check, hanya bila backend Claude = API key | opsional |
 | fal.ai | gambar dan video (Motion Clip, Animated Still, Character Reference) | ya |
-| ElevenLabs | suara Narrator dan Character, musik, Sound Effect | ya |
+| ElevenLabs | suara Narrator dan Character, musik, Sound Effect, dan penyelarasan kata untuk suara yang direkam Operator sendiri (Forced Alignment, sekitar $0.20 per jam audio) | ya |
+| Azure Speech (key + region) | suara Narrator dan Character gratis (tier F0, 500 ribu karakter/bulan), sebagai pilihan selain ElevenLabs | opsional |
 | YouTube Data API | sinyal tren untuk riset Idea | opsional |
 | Telegram (token bot) | notifikasi dan aksi Review Gate dari Telegram | opsional |
 
@@ -166,11 +173,27 @@ user `deploy`, dan akses GHCR.
 
 1. Buka `https://<domain-anda>`. Studio membuka halaman setup.
 2. Buat password Operator: minimal 12 karakter, ketik dua kali. Anda langsung masuk.
-3. Masukkan API key provider (Anthropic, fal.ai, ElevenLabs; YouTube opsional). Setiap key dicek ke provider-nya
-   sebelum disimpan, lalu disimpan terenkripsi dengan `MASTER_KEY`.
-4. Opsional: hubungkan Telegram di **Pengaturan → Telegram**.
+3. Masukkan API key provider (fal.ai dan ElevenLabs wajib; Anthropic, Azure Speech, dan YouTube opsional). Azure Speech
+   juga butuh region resource-nya, misalnya `southeastasia`. Setiap key dicek ke provider-nya sebelum disimpan, lalu
+   disimpan terenkripsi dengan `MASTER_KEY`.
+4. Hubungkan Claude di **Pengaturan → Claude**. Backend bawaan adalah **Langganan (Claude CLI)**:
+   1. Di laptop Anda (bukan di server), pasang Claude Code (<https://code.claude.com/docs>) lalu jalankan
+      `claude setup-token`.
+   2. Login dengan akun Claude Pro/Max di browser yang terbuka. Terminal menampilkan token yang berlaku 1 tahun.
+   3. Tempel token itu di **Pengaturan → Claude** dan klik **Tes & Simpan**. Studio mengetesnya dengan satu panggilan
+      kecil ke Claude, lalu menyimpannya terenkripsi dengan `MASTER_KEY`. Sesudahnya hanya 4 karakter terakhir yang
+      tampil.
 
-Setelah itu buat Niche pertama. Semua langkahnya ada di [Panduan Pengguna](user-manual.md).
+   Server tidak perlu login apa pun: CLI `claude` sudah ada di image Docker dan menerima token dari studio di setiap
+   panggilan. Panggilan lewat langganan dihitung $0 terhadap Video Budget dan Monthly Spending Limit; perkiraan harga
+   API-nya hanya ditampilkan sebagai info. Kalau kuota langganan habis, Production dijeda dan lanjut sendiri setelah
+   reset, tanpa pindah ke API key. Lebih suka ditagih per token? Pilih **API key** di tab yang sama dan isi baris
+   Anthropic di **Pengaturan → API Keys** (lihat [ADR-0007](adr/0007-claude-through-the-subscription-cli.md)).
+5. Opsional: hubungkan Telegram di **Pengaturan → Telegram**.
+
+Setelah itu buat Niche pertama. Semua langkahnya ada di [Panduan Pengguna](user-manual.md), termasuk
+[Claude lewat langganan](user-manual.md#10-claude-lewat-langganan) dan pengaturan termurah di
+[Mode hemat](user-manual.md#11-mode-hemat).
 
 Lima kali salah password berturut-turut mengunci login selama 15 menit, termasuk untuk password yang benar.
 
@@ -183,10 +206,12 @@ Tambahkan ke `app.env`, lalu `docker compose up -d` (Compose membuat ulang conta
 | `RETRY_MAX_ATTEMPTS` | `5` | Berapa kali sebuah langkah dicoba, total, saat provider gagal sementara (timeout, rate limit, gangguan). Setelah itu Production gagal dan bisa diulang dari langkah itu. |
 | `RETRY_BACKOFF_SECONDS` | `10` | Jeda sebelum percobaan ulang pertama; berlipat dua tiap kali, maksimal 10 menit. |
 | `WORKING_FILES_RETENTION_DAYS` | `14` | Berapa hari Working Files disimpan setelah Final Video jadi (1–365). Final Video dan Publish Kit disimpan selamanya. |
-| `PROVIDER_CONCURRENCY_ANTHROPIC` | `4` | Maksimal panggilan berbayar bersamaan ke Claude (1–32). |
+| `PROVIDER_CONCURRENCY_ANTHROPIC` | `4` | Maksimal panggilan bersamaan ke Claude, lewat langganan maupun API key (1–32). |
+| `CLAUDE_BIN` | `claude` (image: `/usr/local/bin/claude`) | CLI Claude Code untuk backend langganan. Hanya diubah saat menjalankan tanpa Docker. |
 | `PROVIDER_CONCURRENCY_FAL` | `4` | Sama, untuk fal.ai. |
 | `PROVIDER_CONCURRENCY_ELEVENLABS` | `2` | Sama, untuk ElevenLabs. Turunkan kalau paket ElevenLabs Anda membatasi request bersamaan. |
 | `PROVIDER_CONCURRENCY_YOUTUBE` | `2` | Sama, untuk YouTube Data API. |
+| `PROVIDER_CONCURRENCY_AZURE` | `1` | Sama, untuk Azure Speech. Tier gratis (F0) juga dibatasi 20 permintaan per menit; aplikasi menjaga batas itu sendiri. |
 | `RUST_LOG` | `info` | Detail log, misalnya `debug` atau `info,studio=debug`. |
 
 `DATABASE_URL` dan `MASTER_KEY` (64 karakter hex) wajib. Jangan ganti `MASTER_KEY` setelah API key dimasukkan: key lama
@@ -213,7 +238,8 @@ docker compose up -d
 
 Taruh file mp3, wav, m4a, aac, ogg, opus, atau flac di sub-folder mood, pastikan bisa dibaca semua user
 (`chmod -R a+rX music`), lalu isi **Folder musik di server** di Niche dengan path di dalam container, misalnya
-`/music/horror`. File baru langsung terbaca tanpa restart.
+`/music/horror`. File baru langsung terbaca tanpa restart. Sumber musik yang aman dipakai (Pixabay Music, CC0) dan
+catatan Content ID YouTube ada di [Mode hemat](user-manual.md#113-background-music-dari-library-lokal).
 
 ### Memisahkan UI dan worker
 
@@ -286,24 +312,28 @@ Kalau volume `appdata` dibuat oleh `docker run` sebelum container `app` pernah j
 
 ## 7. Lupa password Operator
 
-Tidak ada reset lewat email (tidak ada akun lain). Reset dari server: hapus password lama dan semua sesi, lalu buat
-password baru di halaman setup.
+Password yang masih diingat diganti dari studio sendiri, di **Pengaturan → Password**
+(lihat [Panduan Pengguna](user-manual.md#91-mengganti-password-pengaturanpassword)). Bagian ini untuk password yang
+terlupa.
+
+Tidak ada reset lewat email (tidak ada akun lain). Reset dari server dengan perintah `reset-password` di container
+`app`: perintah ini menghapus password lama dan semua sesi yang sedang masuk, lalu setup wizard terbuka lagi.
 
 ```sh
 cd /opt/ai-video-generator
-docker compose exec db psql -U postgres -d ai_video_generator \
-  -c 'DELETE FROM operator_sessions; DELETE FROM operator;'
+docker compose exec app ai-video-generator reset-password
 ```
 
-Segera buka `https://<domain-anda>` dan buat password baru: sampai itu dilakukan, siapa pun yang membuka studio bisa
-membuatnya. API key, Niche, dan video tidak terpengaruh.
+Perintah ini bertanya dulu; ketik `ya` lalu Enter untuk lanjut (jawaban lain membatalkan). Untuk skrip, tambahkan
+`--yes` agar tidak bertanya. Setelah selesai, perintah menulis berapa sesi yang diakhiri dan bahwa `/setup` terbuka
+lagi. Kalau database tidak bisa dihubungi, perintah berhenti dengan pesan galat dan kode keluar bukan nol, dan password
+tidak diubah: pastikan container `db` jalan (`docker compose ps`) lalu ulangi.
 
-Kalau login terkunci karena terlalu banyak percobaan salah, tunggu 15 menit, atau buka kuncinya:
+Segera buka `https://<domain-anda>/setup` dan buat password baru: sampai itu dilakukan, siapa pun yang membuka studio
+bisa membuatnya. API key, Niche, dan video tidak terpengaruh.
 
-```sh
-docker compose exec db psql -U postgres -d ai_video_generator \
-  -c 'UPDATE operator SET failed_sign_ins = 0, locked_until = NULL;'
-```
+Kalau login terkunci karena terlalu banyak percobaan salah, cukup tunggu 15 menit. `reset-password` juga membuka
+kunci itu, karena kunci disimpan bersama password.
 
 ## 8. Log dan pemecahan masalah
 
@@ -325,7 +355,13 @@ docker compose exec app curl -fsS http://127.0.0.1:3000/health
 | Log Caddy: `Timeout during connect (likely firewall problem)` | Let's Encrypt tidak bisa menjangkau port 80/443. Kalau `ufw` sudah mengizinkan, yang memblokir hampir pasti firewall di panel provider VPS (misalnya Cloud Firewall di Akamai/Linode, security group di AWS). Buka TCP 80, TCP 443, dan UDP 443 di sana. Caddy mencoba lagi sendiri; tidak perlu restart. |
 | `/health` menjawab 503 | Database tidak sehat: `docker compose logs db`. |
 | API key ditolak saat disimpan | Key salah, atau (ElevenLabs) key dibatasi hanya untuk speech; studio butuh key yang juga bisa musik dan Sound Effect. |
+| Production berstatus **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan Claude habis. Production lanjut sendiri pada jam itu (WIB); tidak perlu apa-apa. Status token ada di **Pengaturan → Claude**. |
+| Token Claude ditolak saat disimpan, atau Production gagal dengan "Claude rejected the subscription token" | Token salah, sudah dicabut, atau kedaluwarsa (berlaku 1 tahun). Jalankan lagi `claude setup-token` di laptop dan tempel token baru di **Pengaturan → Claude**. |
+| Production gagal dengan "Azure Speech refused the Line (403)" | Kuota gratis Azure (F0) bulan ini habis. Tunggu bulan berikutnya lalu **Coba lagi**, atau pakai suara ElevenLabs. Pesan "refused the key (401)" berarti key atau region salah. |
+| Production gagal dengan "the Claude Code CLI is not installed" | Hanya tanpa Docker: atur `CLAUDE_BIN` ke path `claude`, atau pilih **API key** di **Pengaturan → Claude**. |
 | Production berstatus **Dijeda · batas** | Monthly Spending Limit tercapai. Naikkan di halaman **Pengeluaran**, atau tunggu bulan berikutnya. |
+| Tombol rekam di teleprompter menampilkan "Browser ini tidak bisa merekam di halaman ini" | Studio dibuka tanpa HTTPS (misalnya `http://<ip-server>`). Buka lewat `https://<domain-anda>`, atau lewat tunnel SSH ke `localhost` (di bawah). Upload file tetap bisa tanpa HTTPS. |
+| Take selalu bertanda **Timing perkiraan** | Penyelarasan kata ElevenLabs gagal: cari `a take could not be aligned` di `docker compose logs app`. Biasanya key ElevenLabs bermasalah atau Monthly Spending Limit tercapai. Suara tetap dipakai; hanya waktu Captions yang diperkirakan (lihat [Panduan Pengguna](user-manual.md#127-arti-timing-perkiraan)). |
 | Disk penuh | Turunkan `WORKING_FILES_RETENTION_DAYS`, atau hapus image lama dengan `docker image prune -a`. |
 
 **Membuka studio tanpa HTTPS publik.** Selama domain atau port belum siap, studio bisa dibuka lewat tunnel SSH. Tambahkan
@@ -337,7 +373,7 @@ ke service `app` di `docker-compose.override.yml`:
 ```
 
 lalu `docker compose up -d`, dan dari komputer Anda jalankan `ssh -L 3000:127.0.0.1:3000 root@<ip-server>` dan buka
-<http://localhost:3000>.
+<http://localhost:3000>. Karena alamatnya `localhost`, browser tetap mengizinkan mikrofon untuk merekam suara sendiri.
 
 ## 9. Menjalankan tanpa Docker (development)
 

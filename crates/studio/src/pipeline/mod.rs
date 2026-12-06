@@ -21,6 +21,7 @@ mod music;
 mod places;
 mod publish_kit;
 mod quality;
+mod recording;
 mod references;
 mod story;
 mod storyboard;
@@ -29,6 +30,7 @@ mod voices;
 
 use std::path::PathBuf;
 
+use providers::claude::ClaudeBackend;
 use providers::{Billed, Capability, Cost, Provider, ProviderError, Providers};
 use queue::{Job, NewJob, Queue};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -96,6 +98,10 @@ pub enum Step {
     Idea,
     /// Story writing, ending at the Story Gate.
     Story,
+    /// The Recording Gate: the Operator records the Recorded Lines (those
+    /// spoken in the Operator's own voice). Passed at once when there are
+    /// none.
+    Recording,
     /// Voicing every Line and fitting Scene durations to the audio.
     Voices,
     /// Character References and one still per Scene, ending at the
@@ -112,9 +118,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 8] = [
+    pub const ALL: [Step; 9] = [
         Step::Idea,
         Step::Story,
+        Step::Recording,
         Step::Voices,
         Step::Storyboard,
         Step::Visuals,
@@ -123,11 +130,21 @@ impl Step {
         Step::PublishKit,
     ];
 
+    /// Whether every paid call the step makes is free while Claude runs
+    /// on the Operator's subscription (US 10): it calls only Claude, and
+    /// YouTube, which costs no money. Such a step is never held by the
+    /// Monthly Spending Limit then; a step that adds another paid call must
+    /// drop out of this list.
+    pub fn free_on_claude_subscription(self) -> bool {
+        matches!(self, Step::Idea | Step::Story | Step::PublishKit)
+    }
+
     /// Stable identifier, used in the database and job payloads.
     pub fn slug(self) -> &'static str {
         match self {
             Step::Idea => "idea",
             Step::Story => "story",
+            Step::Recording => "recording",
             Step::Voices => "voices",
             Step::Storyboard => "storyboard",
             Step::Visuals => "visuals",
@@ -148,6 +165,7 @@ impl Step {
         match self {
             Step::Idea => "Idea",
             Step::Story => "Story",
+            Step::Recording => "Rekaman",
             Step::Voices => "Suara",
             Step::Storyboard => "Storyboard",
             Step::Visuals => "Visual Scene",
@@ -273,30 +291,68 @@ impl std::ops::Deref for Paid<'_> {
     }
 }
 
-impl StepContext<'_> {
-    /// The providers for one paid call to `provider`. For a real
-    /// Production it first waits for a free slot under the provider's
-    /// concurrency limit, then checks the Monthly Spending Limit: once the
-    /// month's spending has reached it, the step stops here with
-    /// [`StepError::SpendingLimit`] and waits in the queue, so the limit
-    /// holds between the calls of a step as well as between jobs (US 68).
-    /// Dry Runs spend nothing and are never held.
-    pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
-        if self.production.dry_run {
+impl Studio {
+    /// The providers for one paid call to `provider` for a Production
+    /// (`dry_run` or not). For a real Production it first waits for a free
+    /// slot under the provider's concurrency limit, then checks the Monthly
+    /// Spending Limit: once the month's spending has reached it, the call
+    /// is refused with [`StepError::SpendingLimit`], so the limit holds
+    /// between the calls of a step as well as between jobs (US 68). Calls
+    /// that cost no money are never held: YouTube, and Claude on the
+    /// Operator's subscription (US 10). Dry Runs are never held either.
+    pub(crate) async fn paid(
+        &self,
+        provider: Provider,
+        dry_run: bool,
+    ) -> Result<Paid<'_>, StepError> {
+        if dry_run {
             return Ok(Paid {
-                providers: self.providers(),
+                providers: &self.dry_run_providers,
                 _slot: None,
             });
         }
-        let slot = self.studio.provider_slots.take(provider).await;
-        let mut conn = self.studio.pool.acquire().await?;
-        if ledger::limit_reached(&mut conn, self.now()).await? {
-            return Err(StepError::SpendingLimit);
+        let slot = self.provider_slots.take(provider).await;
+        let free = match provider {
+            Provider::YouTube => true,
+            Provider::Anthropic => self.claude_backend().await? == ClaudeBackend::Subscription,
+            _ => false,
+        };
+        if !free {
+            let mut conn = self.pool.acquire().await?;
+            if ledger::limit_reached(&mut conn, self.clock.now()).await? {
+                return Err(StepError::SpendingLimit);
+            }
         }
         Ok(Paid {
-            providers: self.providers(),
+            providers: &self.providers,
             _slot: slot,
         })
+    }
+
+    /// The spending jobs that run while the Monthly Spending Limit holds
+    /// the rest: the steps whose calls are all free while Claude runs on
+    /// the Operator's subscription ([`Step::free_on_claude_subscription`]).
+    pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
+        if self.claude_backend().await? != ClaudeBackend::Subscription {
+            return Ok(None);
+        }
+        Ok(Some(queue::Unheld {
+            kind: ADVANCE.to_owned(),
+            payloads: Step::ALL
+                .into_iter()
+                .filter(|step| step.free_on_claude_subscription())
+                .map(|step| serde_json::json!({ "step": step.slug() }))
+                .collect(),
+        }))
+    }
+}
+
+impl StepContext<'_> {
+    /// The providers for one paid call to `provider`; see
+    /// [`Studio::paid`]. When the Monthly Spending Limit refuses it, the
+    /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
+    pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
+        self.studio.paid(provider, self.production.dry_run).await
     }
 
     /// The providers this Production uses. Paid calls go through
@@ -363,19 +419,7 @@ impl StepContext<'_> {
         kind: AssetKind,
     ) -> Result<(), StepError> {
         let bytes = tokio::fs::metadata(self.asset_path(key)).await?.len();
-        sqlx::query(
-            "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
-             DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
-             created_at = EXCLUDED.created_at",
-        )
-        .bind(self.production.id.get())
-        .bind(key)
-        .bind(kind.code())
-        .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
-        .bind(self.now())
-        .execute(tx)
-        .await?;
+        record_asset(tx, self.production.id, key, kind, bytes, self.now()).await?;
         Ok(())
     }
 
@@ -388,25 +432,14 @@ impl StepContext<'_> {
         billed: &Billed<T>,
         note: impl Into<String>,
     ) -> Result<(), sqlx::Error> {
-        self.charge_cost(tx, capability, billed.provider, billed.cost, note)
-            .await
-    }
-
-    async fn charge_cost(
-        &self,
-        tx: &mut PgConnection,
-        capability: Capability,
-        provider: Provider,
-        cost: Cost,
-        note: impl Into<String>,
-    ) -> Result<(), sqlx::Error> {
         let charge = ledger::Charge {
             production_id: Some(self.production.id.get()),
             niche_id: Some(self.production.niche.id.get()),
-            provider,
+            provider: billed.provider,
             capability,
             step: self.step.slug().to_owned(),
-            cost,
+            cost: billed.cost,
+            estimate: billed.estimate,
             note: note.into(),
         };
         ledger::record(tx, &charge, self.now()).await
@@ -442,6 +475,32 @@ pub(crate) async fn log_event(
     .bind(message)
     .bind(at)
     .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Records the asset `key` of `production` (`bytes` long) within `tx`,
+/// replacing an earlier record of the same key.
+pub(crate) async fn record_asset(
+    tx: &mut PgConnection,
+    production: ProductionId,
+    key: &str,
+    kind: AssetKind,
+    bytes: u64,
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
+         DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
+         created_at = EXCLUDED.created_at",
+    )
+    .bind(production.get())
+    .bind(key)
+    .bind(kind.code())
+    .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+    .bind(at)
+    .execute(tx)
     .await?;
     Ok(())
 }
@@ -487,6 +546,7 @@ async fn run_step(step: Step, ctx: &StepContext<'_>) -> Result<StepOutcome, Step
     match step {
         Step::Idea => idea::run(ctx).await,
         Step::Story => story::run(ctx).await,
+        Step::Recording => recording::run(ctx).await,
         Step::Voices => voices::run(ctx).await,
         Step::Storyboard => storyboard::run(ctx).await,
         Step::Visuals => visuals::run(ctx).await,
@@ -520,6 +580,7 @@ impl Studio {
         let now = self.clock.now();
         let mut conn = self.pool.acquire().await?;
         set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
+        resume_after_claude_limit(&mut conn, production, step).await?;
         drop(conn);
 
         let dry_run = record.dry_run;
@@ -535,8 +596,68 @@ impl Studio {
                     .await
             }
             Err(StepError::SpendingLimit) => self.hold_step(job, production, step).await,
+            Err(StepError::Provider(ProviderError {
+                usage_limit_until: Some(until),
+                ..
+            })) => {
+                self.pause_for_claude_limit(job, production, step, until)
+                    .await
+            }
             Err(error) => self.step_failed(job, production, step, error).await,
         }
+    }
+
+    /// Stops `step` where the Claude subscription hit its usage limit
+    /// (ADR-0007): the step is pending again, the Production shows when it
+    /// goes on, and its job waits in the queue until `until` without using
+    /// an attempt. The Operator hears of it once per reset time on
+    /// Telegram. Never falls back to the API key.
+    async fn pause_for_claude_limit(
+        &self,
+        job: &Job,
+        production: ProductionId,
+        step: Step,
+        until: OffsetDateTime,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let at = crate::wib_clock(until);
+        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
+        let mut tx = self.pool.begin().await?;
+        let detail = format!("Dijeda · kuota Claude, lanjut pukul {at}");
+        set_step_state(
+            &mut tx,
+            production,
+            step,
+            StepState::Pending,
+            Some(&detail),
+            now,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE productions SET claude_limit_until = $2, updated_at = $3 WHERE id = $1",
+        )
+        .bind(production.get())
+        .bind(until)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        let note = format!(
+            "{} dijeda: kuota langganan Claude habis, lanjut otomatis pukul {at} WIB",
+            step.label()
+        );
+        log_event(&mut tx, production, step, &note, now).await?;
+        crate::claude_settings::record_limit(&mut tx, until, now).await?;
+        notify(
+            &mut tx,
+            production,
+            NotificationEvent::ClaudeLimit(until),
+            now,
+        )
+        .await?;
+        if Queue::defer(&mut tx, job, until, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     /// Stops `step` where the Monthly Spending Limit was reached: the step
@@ -878,6 +999,33 @@ impl Studio {
                 .and_then(CaptionStyle::from_slug),
         }))
     }
+}
+
+/// Clears the usage-limit pause of `production`, whose `step` runs again,
+/// and the pause's note on the step.
+async fn resume_after_claude_limit(
+    conn: &mut PgConnection,
+    production: ProductionId,
+    step: Step,
+) -> Result<(), sqlx::Error> {
+    let resumed = sqlx::query(
+        "UPDATE productions SET claude_limit_until = NULL \
+         WHERE id = $1 AND claude_limit_until IS NOT NULL",
+    )
+    .bind(production.get())
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if resumed > 0 {
+        sqlx::query(
+            "UPDATE production_steps SET detail = NULL WHERE production_id = $1 AND step = $2",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .execute(conn)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn set_step_state(

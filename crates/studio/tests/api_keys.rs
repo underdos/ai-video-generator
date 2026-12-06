@@ -69,6 +69,7 @@ async fn a_valid_key_is_saved_and_shown_masked_to_its_last_four_characters() {
     let expected = ApiKeyState::Saved {
         masked: "••••••••7Qx2".into(),
         quota_used_percent: None,
+        region: None,
     };
     assert_eq!(saved.state, expected);
     let statuses = s.studio.api_keys().await.unwrap();
@@ -165,6 +166,7 @@ async fn replacing_a_key_overwrites_it_and_a_rejected_replacement_keeps_the_old_
         ApiKeyState::Saved {
             masked: "••••••••ZZ99".into(),
             quota_used_percent: None,
+            region: None,
         }
     );
     let key = s
@@ -273,6 +275,7 @@ async fn a_key_near_its_quota_shows_a_quota_warning() {
         ApiKeyState::Saved {
             masked: "••••••••a1b2".into(),
             quota_used_percent: Some(82),
+            region: None,
         }
     );
 }
@@ -288,4 +291,90 @@ fn master_key_is_32_bytes_of_hex() {
         format!("{:?}", MasterKey::from_hex(hex).unwrap()),
         "MasterKey(..)"
     );
+}
+
+const AZURE_KEY: &str = "4f1c0d2e3b5a69788c1d2e3f4a5b6c7d9fA3";
+
+#[tokio::test]
+async fn an_azure_speech_key_is_saved_with_its_region_and_shown_masked() {
+    let s = setup().await;
+
+    let saved = s
+        .studio
+        .save_api_key_in_region(Provider::AzureSpeech, AZURE_KEY, Some(" SouthEastAsia "))
+        .await
+        .unwrap();
+
+    let expected = ApiKeyState::Saved {
+        masked: "••••••••9fA3".into(),
+        quota_used_percent: None,
+        region: Some("southeastasia".into()),
+    };
+    assert_eq!(saved.state, expected);
+    let statuses = s.studio.api_keys().await.unwrap();
+    assert_eq!(state_of(&statuses, Provider::AzureSpeech), expected);
+    assert_eq!(
+        s.studio
+            .api_key(Provider::AzureSpeech)
+            .await
+            .unwrap()
+            .map(|key| key.expose().to_owned()),
+        Some(AZURE_KEY.to_owned())
+    );
+    // The key is encrypted; the region is plain config next to it.
+    let (ciphertext, region): (Vec<u8>, Option<String>) =
+        sqlx::query_as("SELECT ciphertext, region FROM provider_keys WHERE provider = 'azure'")
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert!(
+        !ciphertext
+            .windows(AZURE_KEY.len())
+            .any(|window| window == AZURE_KEY.as_bytes())
+    );
+    assert_eq!(region.as_deref(), Some("southeastasia"));
+}
+
+#[tokio::test]
+async fn an_azure_speech_key_without_a_valid_region_is_not_checked_or_saved() {
+    let s = setup().await;
+
+    for region in [
+        None,
+        Some(""),
+        Some("south east asia"),
+        Some("evil.example.com"),
+    ] {
+        let result = s
+            .studio
+            .save_api_key_in_region(Provider::AzureSpeech, AZURE_KEY, region)
+            .await;
+        assert!(
+            matches!(result, Err(SaveApiKeyError::Region)),
+            "{region:?}: {result:?}"
+        );
+    }
+
+    assert!(s.validator.checks().is_empty());
+    let statuses = s.studio.api_keys().await.unwrap();
+    assert_eq!(
+        state_of(&statuses, Provider::AzureSpeech),
+        ApiKeyState::Empty
+    );
+}
+
+#[tokio::test]
+async fn a_region_is_ignored_for_providers_whose_keys_work_everywhere() {
+    let s = setup().await;
+
+    let saved = s
+        .studio
+        .save_api_key_in_region(Provider::Anthropic, ANTHROPIC_KEY, Some("southeastasia"))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        saved.state,
+        ApiKeyState::Saved { region: None, .. }
+    ));
 }

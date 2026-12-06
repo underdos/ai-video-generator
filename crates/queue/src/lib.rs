@@ -10,7 +10,9 @@
 //! A job may be marked as one that spends money ([`NewJob::spending`]).
 //! The worker claims such jobs only while spending is allowed, a decision
 //! it makes in the claim's own transaction (the Monthly Spending Limit,
-//! ADR-0003); held jobs simply wait in the queue.
+//! ADR-0003); held jobs simply wait in the queue. The worker may name
+//! spending jobs that run anyway ([`Unheld`]), because what they spend
+//! is free right now.
 //!
 //! The queue is generic: it knows job kinds and JSON payloads, not what they
 //! mean. Studio decides what a kind does. Time comes from the caller, so
@@ -21,6 +23,15 @@ use std::time::Duration;
 use db::PgPool;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
+
+/// Spending jobs that may be claimed while spending is held: jobs of
+/// `kind` whose payload contains one of `payloads` (JSON containment,
+/// `@>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unheld {
+    pub kind: String,
+    pub payloads: Vec<serde_json::Value>,
+}
 
 /// The `LISTEN/NOTIFY` channel told about every new job.
 pub const CHANNEL: &str = "jobs";
@@ -153,13 +164,18 @@ impl Queue {
     /// Claims the oldest job due at `now` (queued, or running with a lapsed
     /// lease) and leases it until `now + lease`, within the caller's
     /// transaction. Unless `may_spend`, jobs that spend money are passed
-    /// over.
+    /// over, except those `unheld` names.
     pub async fn claim(
         conn: &mut PgConnection,
         now: OffsetDateTime,
         lease: Duration,
         may_spend: bool,
+        unheld: Option<&Unheld>,
     ) -> Result<Option<Job>, sqlx::Error> {
+        let (unheld_kind, unheld_payloads) = match unheld {
+            Some(unheld) => (unheld.kind.as_str(), unheld.payloads.clone()),
+            None => ("", Vec::new()),
+        };
         let row = sqlx::query(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, \
              locked_until = $2, updated_at = $1 \
@@ -167,7 +183,8 @@ impl Queue {
                  SELECT id FROM jobs \
                  WHERE ((state = 'queued' AND run_at <= $1) \
                         OR (state = 'running' AND locked_until < $1)) \
-                   AND (NOT spends OR $3) \
+                   AND (NOT spends OR $3 \
+                        OR (kind = $4 AND payload @> ANY($5::jsonb[]))) \
                  ORDER BY run_at, id \
                  FOR UPDATE SKIP LOCKED \
                  LIMIT 1) \
@@ -176,6 +193,8 @@ impl Queue {
         .bind(now)
         .bind(now + to_time(lease))
         .bind(may_spend)
+        .bind(unheld_kind)
+        .bind(unheld_payloads)
         .fetch_optional(conn)
         .await?;
         row.map(|row| {
@@ -261,13 +280,27 @@ impl Queue {
         job: &Job,
         now: OffsetDateTime,
     ) -> Result<bool, sqlx::Error> {
+        Self::defer(conn, job, now, now).await
+    }
+
+    /// Hands `job` back to the queue like [`Queue::release`] (its attempt
+    /// does not count), claimable from `run_at`, within the caller's
+    /// transaction: e.g. a call that hit a usage limit until a reset time.
+    /// False when the job is no longer this worker's.
+    pub async fn defer(
+        conn: &mut PgConnection,
+        job: &Job,
+        run_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<bool, sqlx::Error> {
         let updated = sqlx::query(
             "UPDATE jobs SET state = 'queued', locked_until = NULL, run_at = $3, \
-             attempts = attempts - 1, updated_at = $3 \
+             attempts = attempts - 1, updated_at = $4 \
              WHERE id = $1 AND attempts = $2 AND state = 'running'",
         )
         .bind(job.id.0)
         .bind(job.attempt)
+        .bind(run_at)
         .bind(now)
         .execute(&mut *conn)
         .await?

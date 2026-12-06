@@ -53,7 +53,7 @@ async fn the_style_of_a_niche_is_stored_per_niche() {
         visual_style: VisualStyle::AnimeNoir,
         image_model: "fal-ai/flux/schnell".into(),
         narrator_voice: Some(NarratorVoice {
-            id: "pNInz6obpgDQGcFmaJgB".into(),
+            id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
             name: "Budi".into(),
         }),
         captions: false,

@@ -455,6 +455,7 @@ impl Studio {
             capability: Capability::Image,
             step: LEDGER_STEP.to_owned(),
             cost: billed.cost,
+            estimate: billed.estimate,
             note: format!("Character Reference · {name}"),
         };
         // Paid for even when the Character was deleted meanwhile.
@@ -582,13 +583,12 @@ async fn validate(
         name: settings.name.trim().to_owned(),
         look: settings.look.trim().to_owned(),
         role: settings.role.trim().to_owned(),
-        voice: settings
-            .voice
-            .map(|voice| CharacterVoice {
-                id: voice.id.trim().to_owned(),
+        voice: settings.voice.and_then(|voice| {
+            Some(CharacterVoice {
+                id: crate::narrator_voices::qualified(&voice.id)?,
                 name: voice.name.trim().to_owned(),
             })
-            .filter(|voice| !voice.id.is_empty()),
+        }),
     };
     let others = sqlx::query(
         "SELECT name, voice_id FROM recurring_characters \

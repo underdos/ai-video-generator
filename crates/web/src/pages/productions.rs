@@ -6,8 +6,8 @@ use crate::components::{
 };
 use crate::live::on_production_change;
 use crate::productions::{
-    DashboardView, NEW_PRODUCTION_PATH, ProductionRowView, StatusFilter, gate_name, load_dashboard,
-    production_path, status_label,
+    DashboardView, NEW_PRODUCTION_PATH, ProductionRowView, StatusFilter, claude_pause_label,
+    gate_name, load_dashboard, production_path, status_label,
 };
 use crate::spending::SPENDING_PATH;
 
@@ -235,6 +235,12 @@ fn row(row: ProductionRowView) -> impl IntoView {
             format!("{}%", row.percent),
             BadgeTone::Danger,
             "Dijeda · batas".to_owned(),
+        ),
+        _ if row.claude_paused_until.is_some() => (
+            ProgressFill::Live,
+            format!("{}%", row.percent),
+            BadgeTone::Warning,
+            claude_pause_label(row.claude_paused_until.as_deref().unwrap_or_default()),
         ),
         "running" => (
             ProgressFill::Live,
