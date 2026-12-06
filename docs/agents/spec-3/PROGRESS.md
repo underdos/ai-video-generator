@@ -25,11 +25,9 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c, pending #60 check).
+Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c), #60 (6aab32f).
 
-Merged: #61 manual (45ce56c), kept open until checked against #60's labels and the Google key row text.
-
-In progress: #60. Then code review.
+All tickets merged. In progress: code review of the integration branch, then one fix-up implementer.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
@@ -54,4 +52,7 @@ In progress: #60. Then code review.
 - **#58, concurrency:** paid image/video calls take the slots of the Niche model's provider (before: always fal's). Google has its own limit `PROVIDER_CONCURRENCY_GOOGLE` (default 2).
 - **#58, details:** `Api-Revision: 2026-05-20` is sent; the picker hides a provider's group when it has no models of that kind; Google stays on `gemini-3.1-flash-image` (Google now recommends Nano Banana 2.1, which has no 0.5K).
 - **#58, for the live check (#62):** record a real Interactions response (tests follow the SDKs' read path); confirm the key check (`models.list` with the `x-goog-api-key` header) is free and how a restricted key answers.
+- **#60, delivery:** 360p clips are asked for inline (Google's default); 720p clips ask for `delivery: "uri"` with `store: true` (docs advise `uri` above 4 MB). Either answer form is read. A `uri` file is polled every 5 s for up to 5 min, always on the configured Gemini host with the key in a header.
+- **#60, limits:** each video call may take up to 10 min (no generation time documented); a model id without `@360p`/`@720p` is refused; the Indonesian picker notes for Omni were written by the implementer.
+- **#60, for the live check (#62):** real `uri`/file responses, clip sizes at 360p/720p, whether `store: true` is needed, generation time, and whether Omni accepts the `Api-Revision` header.
 - **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.
