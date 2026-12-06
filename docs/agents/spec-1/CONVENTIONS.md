@@ -864,11 +864,24 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - App config `CLAUDE_BIN` (`Config.claude_bin`, image `/usr/local/bin/claude`); `Config::for_tests` points it at a path
   that doesn't exist, so app tests never reach a real CLI. The CLI version and SHA-256 are ARGs in the `Dockerfile`.
 
+## Delivery notes on Lines (from spec #41 ticket #48)
+
+- Migration `0033_line_delivery.sql`: `lines.delivery` (nullable). `LineDraft.delivery: Option<String>` (test literals need
+  it); always store it through `providers::writer::delivery_note` (whitespace collapsed, empty → `None`, cut at a word
+  with `…` past `DELIVERY_NOTE_MAX_CHARS` = 120).
+- Claude story schema: each Line has required `delivery`; `story_json` sends notes in revisions, fits and checks. Both
+  backends share it. A fit keeps the note of an unchanged Line; a changed Line takes the writer's new note, else its old one.
+- `LineReview.delivery`, `LineEdit.delivery: String` (empty removes it). Editing a note never touches the Line's voice.
+  Speech never sees the note (`SpeechRequest` has no field for it).
+- Stand-ins: `STAND_IN_DELIVERY` on every written Line, `STAND_IN_FITTED_DELIVERY` on Lines a fit changes.
+- Web: `LineView.delivery`, `LineEditForm{id, text, delivery}` (was a tuple); `LineRow delivery=RwSignal` renders slot
+  `X5mQGO` (hidden when empty and read-only). Icon `MessageSquareQuote`. Studio tests: `Harness.pool` for setup only.
+
 ## Voice providers, Azure Speech (from spec #41 ticket #47)
 
 - Stored voice ids carry their provider: `providers::voices::VoiceId` (`elevenlabs:<id>`, `azure:<voice name>`,
   `operator`); `VoiceId::parse` reads a bare id as ElevenLabs. Every save path stores `VoiceId::to_string()` (studio
-  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0033 qualified the old rows. A
+  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0034 qualified the old rows. A
   `SpeechRequest.voice` carries the raw provider id (`VoiceId::name()`), never the qualified one.
 - `Providers.azure_speech` (`AzureSpeech`, stand-in `StandInSpeech::azure()`, billed to `Provider::AzureSpeech` at $0);
   pick a voice's adapter with `providers.speech_for(VoiceProvider)` and its key with `VoiceProvider::key_provider()`.

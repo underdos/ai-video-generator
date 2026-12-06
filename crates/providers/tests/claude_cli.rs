@@ -200,6 +200,22 @@ async fn a_story_comes_from_structured_output_charged_nothing_with_the_cli_estim
         billed.value.scenes[1].lines[0].character.as_deref(),
         Some("Pak Darmo")
     );
+    // Every Line comes with its delivery note, as on the API backend.
+    let notes: Vec<Option<&str>> = billed
+        .value
+        .scenes
+        .iter()
+        .flat_map(|scene| &scene.lines)
+        .map(|line| line.delivery.as_deref())
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            Some("Tenang, jeda sebelum \"runtuh\"."),
+            Some("Berat dan pelan, seperti memperingatkan."),
+            Some("Lirih, turunkan nada di akhir."),
+        ]
+    );
     assert_eq!(billed.provider, Provider::ClaudeSubscription);
     assert_eq!(billed.cost, Cost::ZERO);
     assert_eq!(billed.estimate, Some(Cost::from_micros(421_300)));
@@ -213,6 +229,10 @@ async fn a_story_comes_from_structured_output_charged_nothing_with_the_cli_estim
     assert_eq!(
         schema.pointer("/properties/scenes/items/properties/beat/enum"),
         Some(&serde_json::json!(["Hook", "Payoff"]))
+    );
+    assert_eq!(
+        schema.pointer("/properties/scenes/items/properties/lines/items/required"),
+        Some(&serde_json::json!(["speaker", "text", "delivery"]))
     );
     // No tools, no settings files, no MCP servers, no slash commands.
     assert_eq!(fake.arg("--tools").as_deref(), Some(""));

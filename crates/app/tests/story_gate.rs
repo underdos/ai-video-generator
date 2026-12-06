@@ -8,7 +8,7 @@ use std::sync::Arc;
 use common::{request, request_json, signed_in_cookie, start_serve};
 use db::testing::TestDb;
 use providers::Providers;
-use providers::stand_in::StandInWriter;
+use providers::stand_in::{STAND_IN_DELIVERY, StandInWriter};
 use serde_json::json;
 use studio::{
     AssetStore, CharacterSettings, CharacterVoice, NicheSettings, ProductionId, ProductionStatus,
@@ -59,6 +59,9 @@ async fn the_story_gate_shows_the_scenes_checks_and_decision() {
         review.scenes.len()
     );
     assert!(html.contains(r#"data-pencil-id="CCkM8""#));
+    // Each Line's delivery note, in its slot.
+    assert!(html.contains(r#"data-pencil-id="X5mQGO""#));
+    assert!(html.contains(STAND_IN_DELIVERY), "{html}");
     assert!(html.contains(&review.scenes[0].visual_description));
     assert!(
         html.contains("Setujui &amp; lanjut ke Suara")
@@ -181,6 +184,53 @@ async fn approving_from_the_page_reaches_studio() {
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Running);
     assert_eq!(production.step, Step::Voices);
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn editing_a_delivery_note_from_the_page_reaches_studio() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let (studio, id) = at_story_gate(&test_db.url).await;
+    let review = studio.story_review(id).await.unwrap().unwrap();
+    let scenes: Vec<_> = review
+        .scenes
+        .iter()
+        .map(|scene| {
+            json!({
+                "id": scene.id.get(),
+                "visual_description": scene.visual_description,
+                "lines": scene.lines.iter().enumerate().map(|(index, line)| json!({
+                    "id": line.id.get(),
+                    "text": line.text,
+                    "delivery": if index == 0 { "Tegang, napas tertahan." } else { "" },
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+
+    let reply = request_json(
+        &app,
+        "/api/story-gate/answer",
+        &session,
+        &json!({ "id": id.get(), "answer": { "Edit": { "scenes": scenes } } }),
+    )
+    .await;
+
+    assert_eq!(reply.body, r#""Done""#, "{}", reply.body);
+    let after = studio.story_review(id).await.unwrap().unwrap();
+    assert_eq!(
+        after.scenes[0].lines[0].delivery.as_deref(),
+        Some("Tegang, napas tertahan.")
+    );
+    assert_eq!(
+        after.scenes[0]
+            .lines
+            .get(1)
+            .and_then(|l| l.delivery.clone()),
+        None
+    );
     app.shutdown().await;
 }
 

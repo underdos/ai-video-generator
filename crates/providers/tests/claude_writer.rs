@@ -70,6 +70,7 @@ fn recorded_dialogue() -> StoryDraft {
     let line = |speaker: Option<&str>, text: &str| LineDraft {
         character: speaker.map(str::to_owned),
         text: text.into(),
+        delivery: None,
     };
     let scene = |beat: &str, title: &str, visual: &str, lines: Vec<LineDraft>| SceneDraft {
         beat: Some(beat.into()),
@@ -123,7 +124,9 @@ async fn a_story_casts_the_niches_recurring_characters_and_attributes_each_line_
         // answer names its speaker.
         .and(body_string_contains("Mbah Sarmi"))
         .and(body_string_contains("kebaya cokelat pudar"))
-        .and(body_string_contains(r#""required":["speaker","text"]"#))
+        .and(body_string_contains(
+            r#""required":["speaker","text","delivery"]"#,
+        ))
         .respond_with(recorded(
             200,
             include_str!("recorded/anthropic/story_dialogue_ok.json"),
@@ -172,6 +175,106 @@ async fn a_duration_fit_sends_each_lines_speaker() {
     assert_eq!(billed.value, recorded_dialogue());
 }
 
+/// The delivery notes of the Lines in `recorded/anthropic/story_delivery_ok.json`.
+fn recorded_delivery_notes() -> Vec<Option<String>> {
+    vec![
+        Some("Pelan dan datar, jeda sebentar sebelum “tiga belas”.".into()),
+        Some("Berbisik, tekan kata “jangan”.".into()),
+        // Notes run at most 120 characters: a longer one is cut at a word.
+        Some(
+            "Mulai dengan suara tenang seperti sedang bercerita di pos ronda, lalu perlahan \
+             merendah, makin lambat dan makin berat…"
+                .into(),
+        ),
+        // An empty note is no note.
+        None,
+    ]
+}
+
+fn delivery_notes(story: &StoryDraft) -> Vec<Option<String>> {
+    story
+        .scenes
+        .iter()
+        .flat_map(|scene| &scene.lines)
+        .map(|line| line.delivery.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn every_line_of_a_story_comes_with_a_short_delivery_note_in_the_niche_language() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains(
+            r#""required":["speaker","text","delivery"]"#,
+        ))
+        .and(body_string_contains("delivery note"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_delivery_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let story = writer(&server).write_story(&brief()).await.unwrap().value;
+
+    assert_eq!(delivery_notes(&story), recorded_delivery_notes());
+    assert_eq!(
+        story.scenes[0].lines[1].text,
+        "Lift itu jangan dinaiki lewat tengah malam."
+    );
+}
+
+#[tokio::test]
+async fn a_revision_and_a_duration_fit_send_each_lines_delivery_note() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .and(body_string_contains(
+            r#"\"delivery\":\"Berbisik, tekan kata"#,
+        ))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_delivery_ok.json"),
+        ))
+        .expect(2)
+        .mount(&server)
+        .await;
+    // The first Story, which has no notes to send yet.
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/story_delivery_ok.json"),
+        ))
+        .with_priority(10)
+        .expect(1)
+        .mount(&server)
+        .await;
+    let writer = writer(&server);
+    let story = writer.write_story(&brief()).await.unwrap().value;
+    let revision = StoryBrief {
+        revision: Some(StoryRevision {
+            previous: story.clone(),
+            feedback: "Lebih seram".into(),
+        }),
+        ..brief()
+    };
+    writer.write_story(&revision).await.unwrap();
+    let fit = FitBrief {
+        story,
+        language: "id".into(),
+        duration_seconds: 15,
+        voiced_ms: 19_000,
+        word_target: 30,
+    };
+
+    let fitted = writer.fit_story(&fit).await.unwrap().value;
+
+    assert_eq!(delivery_notes(&fitted), recorded_delivery_notes());
+}
+
 /// The Story in `recorded/anthropic/story_ok.json`.
 fn recorded_story() -> StoryDraft {
     let scene = |beat: &str, title: &str, visual: &str, lines: &[&str]| SceneDraft {
@@ -183,6 +286,7 @@ fn recorded_story() -> StoryDraft {
             .map(|text| LineDraft {
                 character: None,
                 text: (*text).into(),
+                delivery: None,
             })
             .collect(),
         sound_effects: Vec::new(),

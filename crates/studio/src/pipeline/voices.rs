@@ -8,7 +8,7 @@
 
 use providers::speech::SpeechRequest;
 use providers::voices::VoiceId;
-use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft};
+use providers::writer::{FitBrief, LineDraft, SceneDraft, StoryDraft, delivery_note};
 use providers::{Capability, ProviderError};
 use sqlx::{PgConnection, Row};
 
@@ -248,13 +248,14 @@ struct SavedLine {
     id: i64,
     character: Option<String>,
     text: String,
+    delivery: Option<String>,
     voice_asset: Option<String>,
 }
 
 async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT s.id AS scene_id, s.beat, s.title, s.visual_description, l.id AS line_id, \
-         l.character, l.text, l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
+         l.character, l.text, l.delivery, l.voice_asset FROM scenes s LEFT JOIN lines l ON l.scene_id = s.id \
          WHERE s.production_id = $1 ORDER BY s.position, l.position",
     )
     .bind(ctx.production.id.get())
@@ -279,6 +280,7 @@ async fn saved_story(ctx: &StepContext<'_>) -> Result<Vec<SavedScene>, sqlx::Err
                 id: line_id,
                 character: row.try_get("character")?,
                 text: row.try_get("text")?,
+                delivery: row.try_get("delivery")?,
                 voice_asset: row.try_get("voice_asset")?,
             });
         }
@@ -315,6 +317,7 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
                     .map(|line| LineDraft {
                         character: line.character.clone(),
                         text: line.text.clone(),
+                        delivery: line.delivery.clone(),
                     })
                     .collect(),
             })
@@ -444,15 +447,24 @@ async fn apply(
         for (line_position, line) in (0i32..).zip(&lines) {
             let text = line.text.trim();
             match scene.lines.get(line_position as usize) {
+                // An unchanged Line keeps its voice and its delivery note.
                 Some(old) if old.text == text && old.character == line.character => {}
                 Some(old) => {
+                    // The writer's note for the changed Line, else the old one.
+                    let delivery = line
+                        .delivery
+                        .as_deref()
+                        .and_then(delivery_note)
+                        .or_else(|| old.delivery.clone());
                     sqlx::query(
-                        "UPDATE lines SET text = $2, character = $3, voice_asset = NULL, \
-                         duration_ms = NULL, start_ms = NULL, words = NULL WHERE id = $1",
+                        "UPDATE lines SET text = $2, character = $3, delivery = $4, \
+                         voice_asset = NULL, duration_ms = NULL, start_ms = NULL, words = NULL \
+                         WHERE id = $1",
                     )
                     .bind(old.id)
                     .bind(text)
                     .bind(&line.character)
+                    .bind(delivery)
                     .execute(&mut *tx)
                     .await?;
                     changed += 1;
@@ -487,12 +499,16 @@ async fn insert_line(
     position: i32,
     line: &LineDraft,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO lines (scene_id, position, character, text) VALUES ($1, $2, $3, $4)")
-        .bind(scene)
-        .bind(position)
-        .bind(&line.character)
-        .bind(line.text.trim())
-        .execute(tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO lines (scene_id, position, character, text, delivery) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(scene)
+    .bind(position)
+    .bind(&line.character)
+    .bind(line.text.trim())
+    .bind(line.delivery.as_deref().and_then(delivery_note))
+    .execute(tx)
+    .await?;
     Ok(())
 }

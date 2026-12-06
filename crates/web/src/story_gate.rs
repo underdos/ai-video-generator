@@ -91,6 +91,8 @@ pub struct LineView {
     pub character: String,
     pub kind: CharacterKind,
     pub text: String,
+    /// How to say the Line; empty when it has no note.
+    pub delivery: String,
 }
 
 /// Who speaks a Line.
@@ -132,8 +134,16 @@ pub enum StoryAnswer {
 pub struct SceneEditForm {
     pub id: i64,
     pub visual_description: String,
-    /// `(Line id, text)`, in order.
-    pub lines: Vec<(i64, String)>,
+    /// In order.
+    pub lines: Vec<LineEditForm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineEditForm {
+    pub id: i64,
+    pub text: String,
+    /// The delivery note; empty removes it. Never re-voices the Line.
+    pub delivery: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,9 +193,10 @@ pub async fn answer_story_gate(
                         lines: scene
                             .lines
                             .into_iter()
-                            .map(|(id, text)| LineEdit {
-                                id: id.into(),
-                                text,
+                            .map(|line| LineEdit {
+                                id: line.id.into(),
+                                text: line.text,
+                                delivery: line.delivery,
                             })
                             .collect(),
                     })
@@ -404,6 +415,7 @@ mod convert {
                             kind: character_kind(&review.cast, line.character.as_deref()),
                             character: line.character.unwrap_or_else(|| "Narator".to_owned()),
                             text: line.text,
+                            delivery: line.delivery.unwrap_or_default(),
                         })
                         .collect(),
                 })
