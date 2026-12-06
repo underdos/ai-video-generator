@@ -455,6 +455,7 @@ impl Studio {
             capability: Capability::Image,
             step: LEDGER_STEP.to_owned(),
             cost: billed.cost,
+            estimate: billed.estimate,
             note: format!("Character Reference · {name}"),
         };
         // Paid for even when the Character was deleted meanwhile.

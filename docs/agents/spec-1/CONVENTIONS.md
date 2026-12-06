@@ -839,11 +839,36 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`env!("CARGO_BIN_EXE_ai-video-generator")`, see `app/tests/reset_password.rs`).
 - `Studio::reset_password()` → `PasswordReset { password_cleared, sessions_ended }`.
 
+## Claude backends and the subscription CLI (from spec #41 ticket #46, ADR-0007)
+
+- Every Claude capability is wired as `providers::claude::ClaudeBackends` (writer, quality, and the web-search trend
+  source). Each call asks `KeyStore::claude_backend()` (default `ApiKey` in the trait; Studio's `StoredKeys` reads the
+  `claude_settings` row) and goes to the HTTP adapters or to `ClaudeCli`. A new Claude job = a method on both adapters
+  plus one `switch!` arm in `claude/backends.rs`. Never fall back from one backend to the other.
+- `ClaudeCli` reuses the HTTP adapter's prompts, schemas and parsers (`claude::story_prompt`, `quality::{prompt, schema,
+  parse}`, ...); keep them shared, so the two backends answer the same way. CLI flags, the child env and the result
+  parsing live in `claude/cli.rs`; Seam 2 tests use the `FakeClaude` script in `providers/tests/claude_cli.rs` and
+  recorded results in `tests/recorded/claude_cli/` (only `not_logged_in.json` and `auth_failed.json` are real captures).
+- The subscription token is a key under `Provider::ClaudeSubscription` (slug `claude_subscription`), not in
+  `Provider::ALL` (so not in the API Keys list). Saved only through `Studio::save_claude_token` (checked by the
+  `TokenChecker` from `Studio::with_claude_token_checker`; tests use `stand_in::StandInTokenChecker`).
+- `ProviderError::usage_limit(message, resets_at)` sets `usage_limit_until`; the pipeline pauses for it instead of
+  retrying (`pipeline::pause_for_claude_limit`: step Pending with its detail, `productions.claude_limit_until`,
+  `Queue::defer(job, until)`, one `NotificationEvent::ClaudeLimit`). Any provider can return it.
+- `Billed::new(value, provider, cost)` and `Billed.estimate` (`Charge.estimate` → `spending.estimate_micros`): an
+  estimate is information only; it never counts toward the Video Budget or Monthly Spending Limit.
+  `Ledger::estimates_between` sums it.
+- `Queue::defer(conn, job, run_at, now)` releases a claimed job without counting the attempt, claimable from `run_at`.
+- WIB clock times for the Operator: `studio::wib_clock(at)` → `15:01`. Web `claude_pause_label(at)` builds the
+  "Dijeda · kuota Claude, lanjut pukul HH:MM" badge (list row and detail).
+- App config `CLAUDE_BIN` (`Config.claude_bin`, image `/usr/local/bin/claude`); `Config::for_tests` points it at a path
+  that doesn't exist, so app tests never reach a real CLI. The CLI version and SHA-256 are ARGs in the `Dockerfile`.
+
 ## Voice providers, Azure Speech (from spec #41 ticket #47)
 
 - Stored voice ids carry their provider: `providers::voices::VoiceId` (`elevenlabs:<id>`, `azure:<voice name>`,
   `operator`); `VoiceId::parse` reads a bare id as ElevenLabs. Every save path stores `VoiceId::to_string()` (studio
-  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0032 qualified the old rows. A
+  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0033 qualified the old rows. A
   `SpeechRequest.voice` carries the raw provider id (`VoiceId::name()`), never the qualified one.
 - `Providers.azure_speech` (`AzureSpeech`, stand-in `StandInSpeech::azure()`, billed to `Provider::AzureSpeech` at $0);
   pick a voice's adapter with `providers.speech_for(VoiceProvider)` and its key with `VoiceProvider::key_provider()`.

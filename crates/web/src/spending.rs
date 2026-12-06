@@ -210,6 +210,7 @@ pub(crate) mod convert {
             Provider::AzureSpeech => "Azure Speech · suara (gratis F0)",
             Provider::YouTube => "YouTube Data API",
             Provider::Telegram => "Telegram",
+            Provider::ClaudeSubscription => "Claude langganan · $0, estimasi di Pengaturan",
         }
     }
 

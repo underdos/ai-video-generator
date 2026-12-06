@@ -73,6 +73,7 @@ async fn a_line_is_voiced_with_its_narrator_and_word_timestamps_come_from_the_al
         value: voiced,
         provider,
         cost,
+        ..
     } = speech(&server).speak(&line(VOICE)).await.unwrap();
 
     assert_eq!(provider, Provider::ElevenLabs);

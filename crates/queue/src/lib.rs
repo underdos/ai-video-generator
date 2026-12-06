@@ -261,13 +261,27 @@ impl Queue {
         job: &Job,
         now: OffsetDateTime,
     ) -> Result<bool, sqlx::Error> {
+        Self::defer(conn, job, now, now).await
+    }
+
+    /// Hands `job` back to the queue like [`Queue::release`] (its attempt
+    /// does not count), claimable from `run_at`, within the caller's
+    /// transaction: e.g. a call that hit a usage limit until a reset time.
+    /// False when the job is no longer this worker's.
+    pub async fn defer(
+        conn: &mut PgConnection,
+        job: &Job,
+        run_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Result<bool, sqlx::Error> {
         let updated = sqlx::query(
             "UPDATE jobs SET state = 'queued', locked_until = NULL, run_at = $3, \
-             attempts = attempts - 1, updated_at = $3 \
+             attempts = attempts - 1, updated_at = $4 \
              WHERE id = $1 AND attempts = $2 AND state = 'running'",
         )
         .bind(job.id.0)
         .bind(job.attempt)
+        .bind(run_at)
         .bind(now)
         .execute(&mut *conn)
         .await?

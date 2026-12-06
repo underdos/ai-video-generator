@@ -154,6 +154,7 @@ impl ElevenLabsSpeech {
             value: voiced,
             provider: Provider::ElevenLabs,
             cost,
+            estimate: None,
         })
     }
 }

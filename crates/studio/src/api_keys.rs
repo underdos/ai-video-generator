@@ -154,7 +154,7 @@ impl Studio {
         } else {
             None
         };
-        let master_key = self.master_key()?;
+        self.master_key()?;
 
         let credentials = Credentials {
             key: key.to_owned(),
@@ -176,23 +176,8 @@ impl Studio {
             }
         };
 
-        let (nonce, ciphertext) = master_key.seal(provider.slug(), key);
-        sqlx::query(
-            "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at, \
-             region) VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (provider) DO UPDATE SET nonce = EXCLUDED.nonce, \
-             ciphertext = EXCLUDED.ciphertext, quota_used_percent = EXCLUDED.quota_used_percent, \
-             checked_at = EXCLUDED.checked_at, region = EXCLUDED.region",
-        )
-        .bind(provider.slug())
-        .bind(nonce)
-        .bind(ciphertext)
-        .bind(quota_used_percent.map(i16::from))
-        .bind(self.clock.now())
-        .bind(&region)
-        .execute(&self.pool)
-        .await?;
-        tracing::info!(provider = provider.slug(), "API key saved");
+        self.store_key(provider, key, quota_used_percent, region.as_deref())
+            .await?;
         if provider == Provider::Telegram {
             self.telegram_bot_changed().await?;
         }
@@ -205,6 +190,36 @@ impl Studio {
                 region,
             },
         })
+    }
+
+    /// Seals `key` under the master key and saves it as `provider`'s,
+    /// replacing any previous one (ADR-0005). The region, if any, is kept
+    /// in plain text beside it.
+    pub(crate) async fn store_key(
+        &self,
+        provider: Provider,
+        key: &str,
+        quota_used_percent: Option<u8>,
+        region: Option<&str>,
+    ) -> Result<(), Error> {
+        let (nonce, ciphertext) = self.master_key()?.seal(provider.slug(), key);
+        sqlx::query(
+            "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at, \
+             region) VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (provider) DO UPDATE SET nonce = EXCLUDED.nonce, \
+             ciphertext = EXCLUDED.ciphertext, quota_used_percent = EXCLUDED.quota_used_percent, \
+             checked_at = EXCLUDED.checked_at, region = EXCLUDED.region",
+        )
+        .bind(provider.slug())
+        .bind(nonce)
+        .bind(ciphertext)
+        .bind(quota_used_percent.map(i16::from))
+        .bind(self.clock.now())
+        .bind(region)
+        .execute(&self.pool)
+        .await?;
+        tracing::info!(provider = provider.slug(), "API key saved");
+        Ok(())
     }
 
     /// The decrypted key for `provider`, for its adapter. `None` when no key
@@ -263,7 +278,7 @@ impl Studio {
 
 /// `••••••••` plus the last four characters; short keys show no suffix, so
 /// a mask never reveals a third of the key or more.
-fn mask(key: &str) -> String {
+pub(crate) fn mask(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     if chars.len() < 12 {
         return MASK.to_owned();
@@ -303,6 +318,17 @@ impl providers::KeyStore for StoredKeys {
                 .map_err(|error| {
                     providers::ProviderError::retryable(format!("API key unavailable: {error}"))
                 })
+        })
+    }
+
+    fn claude_backend(
+        &self,
+    ) -> providers::BoxFuture<'_, Result<providers::claude::ClaudeBackend, providers::ProviderError>>
+    {
+        Box::pin(async move {
+            self.0.claude_backend().await.map_err(|error| {
+                providers::ProviderError::retryable(format!("Claude backend unavailable: {error}"))
+            })
         })
     }
 }

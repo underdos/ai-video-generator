@@ -78,6 +78,7 @@ async fn instrumental_music_is_composed_for_the_storys_mood_and_length() {
         value: audio,
         provider,
         cost,
+        ..
     } = music(&server)
         .music(&bed("tegang dan misterius", 45_000))
         .await

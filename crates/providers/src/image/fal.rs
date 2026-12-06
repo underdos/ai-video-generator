@@ -166,6 +166,7 @@ impl FalImages {
             },
             provider: Provider::Fal,
             cost: price(model, request),
+            estimate: None,
         })
     }
 }

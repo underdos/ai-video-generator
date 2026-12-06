@@ -140,6 +140,7 @@ impl YouTubeTrends {
             },
             provider: Provider::YouTube,
             cost: Cost::ZERO,
+            estimate: None,
         })
     }
 

@@ -20,7 +20,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use providers::Providers;
-use providers::claude::{ClaudeQualityCheck, ClaudeWebSearch, ClaudeWriter};
+use providers::claude::{ClaudeBackends, ClaudeCli};
 use providers::image::FalImages;
 use providers::keys::HttpKeyValidator;
 use providers::music::ElevenLabsMusic;
@@ -94,6 +94,11 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
         .with_retry_policy(config.retry_policy)
         .with_working_files_retention(config.working_files_retention)
         .with_provider_concurrency(config.provider_concurrency);
+    // Claude goes through the Operator's subscription CLI or the API key,
+    // whichever Settings → Claude names (ADR-0007).
+    let claude_cli = ClaudeCli::new(&config.claude_bin, studio.key_store());
+    let studio = studio.with_claude_token_checker(Arc::new(claude_cli.clone()));
+    let claude = ClaudeBackends::new(&config.provider_endpoints, studio.key_store(), claude_cli);
     // Real adapters plug in per capability here, built with
     // `studio.key_store()` and `config.provider_endpoints`.
     let real_providers = Providers {
@@ -105,10 +110,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints.azure_speech,
             studio.key_store(),
         )),
-        writer: Arc::new(ClaudeWriter::new(
-            &config.provider_endpoints,
-            studio.key_store(),
-        )),
+        writer: Arc::new(claude.clone()),
         images: Arc::new(FalImages::new(
             &config.provider_endpoints,
             studio.key_store(),
@@ -117,10 +119,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints,
             studio.key_store(),
         )),
-        quality: Arc::new(ClaudeQualityCheck::new(
-            &config.provider_endpoints,
-            studio.key_store(),
-        )),
+        quality: Arc::new(claude.clone()),
         music: Arc::new(ElevenLabsMusic::new(
             &config.provider_endpoints.elevenlabs,
             studio.key_store(),
@@ -130,10 +129,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         trends: vec![
-            Arc::new(ClaudeWebSearch::new(
-                &config.provider_endpoints,
-                studio.key_store(),
-            )),
+            Arc::new(claude),
             Arc::new(YouTubeTrends::new(
                 &config.provider_endpoints,
                 studio.key_store(),

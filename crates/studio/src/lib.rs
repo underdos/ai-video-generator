@@ -10,6 +10,7 @@ mod assets;
 mod budget_pause;
 mod cast;
 mod character_references;
+mod claude_settings;
 mod clock;
 mod dashboard;
 mod final_video;
@@ -48,6 +49,7 @@ pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
+pub use claude_settings::{ClaudeSettings, ClaudeTokenStatus, SaveClaudeTokenError, wib_clock};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};
@@ -88,6 +90,7 @@ pub use productions::{
 };
 pub use provider_slots::ProviderConcurrency;
 pub use providers::ProviderError;
+pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
 pub use providers::keys::Provider;
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{
@@ -186,6 +189,8 @@ pub struct Studio {
     telegram: Arc<dyn providers::telegram::TelegramApi>,
     /// How many paid calls to each provider may run at once.
     provider_slots: provider_slots::ProviderSlots,
+    /// Tests a Claude subscription token before it is saved.
+    claude_token_checker: Arc<dyn TokenChecker>,
 }
 
 impl Studio {
@@ -214,7 +219,15 @@ impl Studio {
             retry_policy: RetryPolicy::default(),
             telegram: Arc::new(providers::telegram::UnavailableTelegram),
             provider_slots: provider_slots::ProviderSlots::new(ProviderConcurrency::default()),
+            claude_token_checker: Arc::new(providers::stand_in::NoTokenChecker),
         }
+    }
+
+    /// Sets how a Claude subscription token is tested before it is saved
+    /// (the real one runs the Claude Code CLI).
+    pub fn with_claude_token_checker(mut self, checker: Arc<dyn TokenChecker>) -> Self {
+        self.claude_token_checker = checker;
+        self
     }
 
     /// Sets how many paid calls to each provider may run at once (shared by

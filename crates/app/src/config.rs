@@ -99,6 +99,9 @@ pub struct Config {
     /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`,
     /// `_AZURE` (1-32 each; defaults in [`ProviderConcurrency::default`]).
     pub provider_concurrency: ProviderConcurrency,
+    /// The Claude Code CLI for the subscription backend (ADR-0007):
+    /// `CLAUDE_BIN`, default `claude` on `PATH`.
+    pub claude_bin: PathBuf,
     pub http_addr: SocketAddr,
     pub leptos: LeptosOptions,
 }
@@ -128,6 +131,10 @@ impl Config {
                 .as_deref(),
         )?;
         let provider_concurrency = provider_concurrency(|name| std::env::var(name).ok())?;
+        let claude_bin = std::env::var_os("CLAUDE_BIN")
+            .filter(|bin| !bin.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("claude"));
         Ok(Self {
             database_url,
             master_key,
@@ -136,6 +143,7 @@ impl Config {
             retry_policy,
             working_files_retention,
             provider_concurrency,
+            claude_bin,
             http_addr: leptos.site_addr,
             leptos,
         })
@@ -143,8 +151,8 @@ impl Config {
 
     /// Configuration for tests: an ephemeral port on localhost, a fresh
     /// master key, and provider APIs at an address nothing listens on (point
-    /// `provider_endpoints` at a mock server to reach one), and a fresh data
-    /// directory under the system temp dir.
+    /// `provider_endpoints` at a mock server to reach one), no Claude Code
+    /// CLI, and a fresh data directory under the system temp dir.
     pub fn for_tests(database_url: &str) -> Self {
         let http_addr = SocketAddr::from(([127, 0, 0, 1], 0));
         let leptos = LeptosOptions::builder()
@@ -161,6 +169,8 @@ impl Config {
             retry_policy: RetryPolicy::default(),
             working_files_retention: DEFAULT_WORKING_FILES_RETENTION,
             provider_concurrency: ProviderConcurrency::default(),
+            // Nothing is installed there: tests never reach a real CLI.
+            claude_bin: PathBuf::from("/nonexistent/claude"),
             http_addr,
             leptos,
         }

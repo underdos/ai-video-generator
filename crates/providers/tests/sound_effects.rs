@@ -79,6 +79,7 @@ async fn a_sound_effect_is_generated_from_its_description_at_its_length() {
         value: audio,
         provider,
         cost,
+        ..
     } = sound_effects(&server)
         .sound_effect(&effect("Pintu besi berderit", 2_500))
         .await

@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed).
 
-Next: #46 and #47 are running in parallel.
+Next: #47 and #48 are running in parallel.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -40,3 +40,12 @@ Next: #46 and #47 are running in parallel.
 - **#42, untested in Docker:** the command wasn't run through `docker compose exec`, because this machine has no Docker.
 - **#44, TTS route:** Azure TTS goes over the WebSocket protocol with word boundaries, because Batch Synthesis isn't on F0.
 - **#44, Aligner:** the Aligner is ElevenLabs Forced Alignment (about $0.20 per audio hour), because Azure STT gives no Indonesian word timings on F0. This departs from the grilling's "Azure first"; ElevenLabs was the agreed backup.
+- **#46, default backend:** installs that already have an Anthropic key migrate to the API-key backend; new installs default to the subscription. The Anthropic key is no longer required in the setup wizard.
+- **#46, usage-limit pause:**
+  - Times are in WIB.
+  - A paused Production stays "running" and keeps its place in line.
+  - It resumes 1 minute after the reset, or after 1 hour if the reset time can't be parsed.
+- **#46, Settings badges:** the Valid badge says "dites <date>". "Ditolak" shows only on a failed save; it isn't stored.
+- **#46, ADR-0007:** it notes that Anthropic's policy says developers "may not collect, store, or intermediate" Claude.ai tokens, and the app stores the token, encrypted. This is part of the risk the Operator accepted.
+- **#46, unverified until #43:** web search and images under subscription auth, `structured_output` with no tools, the `Read(./**)` scoping, the exact usage-limit result, and `--setting-sources ""`.
+- **#46, Docker image:** the CLI 2.1.336 adds about 425 MB. Neither the Docker build nor the Trivy scan of the binary has been run.

@@ -96,6 +96,10 @@ impl Capability {
 pub struct ProviderError {
     pub retryable: bool,
     pub message: String,
+    /// Set when the Operator's Claude subscription hit its usage limit:
+    /// when the limit resets. The call is worth repeating then, and not
+    /// before (ADR-0007).
+    pub usage_limit_until: Option<time::OffsetDateTime>,
 }
 
 impl ProviderError {
@@ -103,6 +107,7 @@ impl ProviderError {
         Self {
             retryable: true,
             message: message.into(),
+            usage_limit_until: None,
         }
     }
 
@@ -110,6 +115,19 @@ impl ProviderError {
         Self {
             retryable: false,
             message: message.into(),
+            usage_limit_until: None,
+        }
+    }
+
+    /// The subscription's usage limit is reached until `resets_at`. It is
+    /// retryable, so code that only tells transient from fatal errors
+    /// passes it on; the pipeline pauses until `resets_at` instead of
+    /// retrying sooner.
+    pub fn usage_limit(message: impl Into<String>, resets_at: time::OffsetDateTime) -> Self {
+        Self {
+            retryable: true,
+            message: message.into(),
+            usage_limit_until: Some(resets_at),
         }
     }
 
@@ -139,6 +157,32 @@ pub struct Billed<T> {
     pub value: T,
     pub provider: Provider,
     pub cost: Cost,
+    /// What the call would have cost at API prices, when it was paid for
+    /// another way (the Claude subscription reports `total_cost_usd`).
+    /// Information only: it is not spending.
+    pub estimate: Option<Cost>,
+}
+
+impl<T> Billed<T> {
+    /// `value`, made by `provider` for `cost`, with no separate estimate.
+    pub fn new(value: T, provider: Provider, cost: Cost) -> Self {
+        Self {
+            value,
+            provider,
+            cost,
+            estimate: None,
+        }
+    }
+
+    /// The same bill for another value.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Billed<U> {
+        Billed {
+            value: f(self.value),
+            provider: self.provider,
+            cost: self.cost,
+            estimate: self.estimate,
+        }
+    }
 }
 
 /// Where real adapters get the Operator's API keys (stored encrypted by
@@ -152,6 +196,12 @@ pub trait KeyStore: Send + Sync + 'static {
     fn region(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
         let _ = provider;
         Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// Which way Claude is reached, as the Operator chose in Settings →
+    /// Claude. Stores that keep no choice use the API key.
+    fn claude_backend(&self) -> BoxFuture<'_, Result<claude::ClaudeBackend, ProviderError>> {
+        Box::pin(async { Ok(claude::ClaudeBackend::ApiKey) })
     }
 }
 

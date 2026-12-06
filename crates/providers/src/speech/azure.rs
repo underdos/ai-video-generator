@@ -117,11 +117,7 @@ impl AzureSpeech {
         let voiced = tokio::time::timeout(TIMEOUT, turn).await.map_err(|_| {
             ProviderError::retryable("Azure Speech did not finish the Line in time")
         })??;
-        Ok(Billed {
-            value: voiced,
-            provider: Provider::AzureSpeech,
-            cost: Cost::ZERO,
-        })
+        Ok(Billed::new(voiced, Provider::AzureSpeech, Cost::ZERO))
     }
 }
 

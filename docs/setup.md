@@ -39,11 +39,14 @@ disk kosong, dan memakan waktu 20–60 menit.
 
 **Port.** 80 dan 443 (TCP), dan 443/UDP untuk HTTP/3, terbuka dari internet.
 
+**Claude.** Langganan Claude Pro atau Max dan sebuah laptop dengan browser, untuk membuat token langganan sekali
+(lihat [langkah 3](#3-langkah-pertama-di-browser)). Atau, sebagai gantinya, API key Anthropic (ditagih per token).
+
 **API key provider** (dimasukkan nanti lewat UI, bukan di server):
 
 | Provider | Dipakai untuk | Wajib? |
 |---|---|---|
-| Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check | ya |
+| Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check, hanya bila backend Claude = API key | opsional |
 | fal.ai | gambar dan video (Motion Clip, Animated Still, Character Reference) | ya |
 | ElevenLabs | suara Narrator dan Character, musik, Sound Effect | ya |
 | YouTube Data API | sinyal tren untuk riset Idea | opsional |
@@ -166,9 +169,22 @@ user `deploy`, dan akses GHCR.
 
 1. Buka `https://<domain-anda>`. Studio membuka halaman setup.
 2. Buat password Operator: minimal 12 karakter, ketik dua kali. Anda langsung masuk.
-3. Masukkan API key provider (Anthropic, fal.ai, ElevenLabs; YouTube opsional). Setiap key dicek ke provider-nya
-   sebelum disimpan, lalu disimpan terenkripsi dengan `MASTER_KEY`.
-4. Opsional: hubungkan Telegram di **Pengaturan → Telegram**.
+3. Masukkan API key provider (fal.ai, ElevenLabs; Anthropic, YouTube, dan Telegram opsional). Setiap key dicek ke
+   provider-nya sebelum disimpan, lalu disimpan terenkripsi dengan `MASTER_KEY`.
+4. Hubungkan Claude di **Pengaturan → Claude**. Backend bawaan adalah **Langganan (Claude CLI)**:
+   1. Di laptop Anda (bukan di server), pasang Claude Code (<https://code.claude.com/docs>) lalu jalankan
+      `claude setup-token`.
+   2. Login dengan akun Claude Pro/Max di browser yang terbuka. Terminal menampilkan token yang berlaku 1 tahun.
+   3. Tempel token itu di **Pengaturan → Claude** dan klik **Tes & Simpan**. Studio mengetesnya dengan satu panggilan
+      kecil ke Claude, lalu menyimpannya terenkripsi dengan `MASTER_KEY`. Sesudahnya hanya 4 karakter terakhir yang
+      tampil.
+
+   Server tidak perlu login apa pun: CLI `claude` sudah ada di image Docker dan menerima token dari studio di setiap
+   panggilan. Panggilan lewat langganan dihitung $0 terhadap Video Budget dan Monthly Spending Limit; perkiraan harga
+   API-nya hanya ditampilkan sebagai info. Kalau kuota langganan habis, Production dijeda dan lanjut sendiri setelah
+   reset, tanpa pindah ke API key. Lebih suka ditagih per token? Pilih **API key** di tab yang sama dan isi baris
+   Anthropic di **Pengaturan → API Keys** (lihat [ADR-0007](adr/0007-claude-through-the-subscription-cli.md)).
+5. Opsional: hubungkan Telegram di **Pengaturan → Telegram**.
 
 Setelah itu buat Niche pertama. Semua langkahnya ada di [Panduan Pengguna](user-manual.md).
 
@@ -183,7 +199,8 @@ Tambahkan ke `app.env`, lalu `docker compose up -d` (Compose membuat ulang conta
 | `RETRY_MAX_ATTEMPTS` | `5` | Berapa kali sebuah langkah dicoba, total, saat provider gagal sementara (timeout, rate limit, gangguan). Setelah itu Production gagal dan bisa diulang dari langkah itu. |
 | `RETRY_BACKOFF_SECONDS` | `10` | Jeda sebelum percobaan ulang pertama; berlipat dua tiap kali, maksimal 10 menit. |
 | `WORKING_FILES_RETENTION_DAYS` | `14` | Berapa hari Working Files disimpan setelah Final Video jadi (1–365). Final Video dan Publish Kit disimpan selamanya. |
-| `PROVIDER_CONCURRENCY_ANTHROPIC` | `4` | Maksimal panggilan berbayar bersamaan ke Claude (1–32). |
+| `PROVIDER_CONCURRENCY_ANTHROPIC` | `4` | Maksimal panggilan bersamaan ke Claude, lewat langganan maupun API key (1–32). |
+| `CLAUDE_BIN` | `claude` (image: `/usr/local/bin/claude`) | CLI Claude Code untuk backend langganan. Hanya diubah saat menjalankan tanpa Docker. |
 | `PROVIDER_CONCURRENCY_FAL` | `4` | Sama, untuk fal.ai. |
 | `PROVIDER_CONCURRENCY_ELEVENLABS` | `2` | Sama, untuk ElevenLabs. Turunkan kalau paket ElevenLabs Anda membatasi request bersamaan. |
 | `PROVIDER_CONCURRENCY_YOUTUBE` | `2` | Sama, untuk YouTube Data API. |
@@ -326,6 +343,8 @@ docker compose exec app curl -fsS http://127.0.0.1:3000/health
 | Log Caddy: `Timeout during connect (likely firewall problem)` | Let's Encrypt tidak bisa menjangkau port 80/443. Kalau `ufw` sudah mengizinkan, yang memblokir hampir pasti firewall di panel provider VPS (misalnya Cloud Firewall di Akamai/Linode, security group di AWS). Buka TCP 80, TCP 443, dan UDP 443 di sana. Caddy mencoba lagi sendiri; tidak perlu restart. |
 | `/health` menjawab 503 | Database tidak sehat: `docker compose logs db`. |
 | API key ditolak saat disimpan | Key salah, atau (ElevenLabs) key dibatasi hanya untuk speech; studio butuh key yang juga bisa musik dan Sound Effect. |
+| Production berstatus **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan Claude habis. Production lanjut sendiri pada jam itu (WIB); tidak perlu apa-apa. Status token ada di **Pengaturan → Claude**. |
+| Token Claude ditolak saat disimpan, atau Production gagal dengan "Claude rejected the subscription token" | Token salah, sudah dicabut, atau kedaluwarsa (berlaku 1 tahun). Jalankan lagi `claude setup-token` di laptop dan tempel token baru di **Pengaturan → Claude**. |
 | Production berstatus **Dijeda · batas** | Monthly Spending Limit tercapai. Naikkan di halaman **Pengeluaran**, atau tunggu bulan berikutnya. |
 | Disk penuh | Turunkan `WORKING_FILES_RETENTION_DAYS`, atau hapus image lama dengan `docker image prune -a`. |
 

@@ -388,25 +388,14 @@ impl StepContext<'_> {
         billed: &Billed<T>,
         note: impl Into<String>,
     ) -> Result<(), sqlx::Error> {
-        self.charge_cost(tx, capability, billed.provider, billed.cost, note)
-            .await
-    }
-
-    async fn charge_cost(
-        &self,
-        tx: &mut PgConnection,
-        capability: Capability,
-        provider: Provider,
-        cost: Cost,
-        note: impl Into<String>,
-    ) -> Result<(), sqlx::Error> {
         let charge = ledger::Charge {
             production_id: Some(self.production.id.get()),
             niche_id: Some(self.production.niche.id.get()),
-            provider,
+            provider: billed.provider,
             capability,
             step: self.step.slug().to_owned(),
-            cost,
+            cost: billed.cost,
+            estimate: billed.estimate,
             note: note.into(),
         };
         ledger::record(tx, &charge, self.now()).await
@@ -520,6 +509,7 @@ impl Studio {
         let now = self.clock.now();
         let mut conn = self.pool.acquire().await?;
         set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
+        resume_after_claude_limit(&mut conn, production, step).await?;
         drop(conn);
 
         let dry_run = record.dry_run;
@@ -535,8 +525,68 @@ impl Studio {
                     .await
             }
             Err(StepError::SpendingLimit) => self.hold_step(job, production, step).await,
+            Err(StepError::Provider(ProviderError {
+                usage_limit_until: Some(until),
+                ..
+            })) => {
+                self.pause_for_claude_limit(job, production, step, until)
+                    .await
+            }
             Err(error) => self.step_failed(job, production, step, error).await,
         }
+    }
+
+    /// Stops `step` where the Claude subscription hit its usage limit
+    /// (ADR-0007): the step is pending again, the Production shows when it
+    /// goes on, and its job waits in the queue until `until` without using
+    /// an attempt. The Operator hears of it once per reset time on
+    /// Telegram. Never falls back to the API key.
+    async fn pause_for_claude_limit(
+        &self,
+        job: &Job,
+        production: ProductionId,
+        step: Step,
+        until: OffsetDateTime,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let at = crate::wib_clock(until);
+        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
+        let mut tx = self.pool.begin().await?;
+        let detail = format!("Dijeda · kuota Claude, lanjut pukul {at}");
+        set_step_state(
+            &mut tx,
+            production,
+            step,
+            StepState::Pending,
+            Some(&detail),
+            now,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE productions SET claude_limit_until = $2, updated_at = $3 WHERE id = $1",
+        )
+        .bind(production.get())
+        .bind(until)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        let note = format!(
+            "{} dijeda: kuota langganan Claude habis, lanjut otomatis pukul {at} WIB",
+            step.label()
+        );
+        log_event(&mut tx, production, step, &note, now).await?;
+        crate::claude_settings::record_limit(&mut tx, until, now).await?;
+        notify(
+            &mut tx,
+            production,
+            NotificationEvent::ClaudeLimit(until),
+            now,
+        )
+        .await?;
+        if Queue::defer(&mut tx, job, until, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     /// Stops `step` where the Monthly Spending Limit was reached: the step
@@ -878,6 +928,33 @@ impl Studio {
                 .and_then(CaptionStyle::from_slug),
         }))
     }
+}
+
+/// Clears the usage-limit pause of `production`, whose `step` runs again,
+/// and the pause's note on the step.
+async fn resume_after_claude_limit(
+    conn: &mut PgConnection,
+    production: ProductionId,
+    step: Step,
+) -> Result<(), sqlx::Error> {
+    let resumed = sqlx::query(
+        "UPDATE productions SET claude_limit_until = NULL \
+         WHERE id = $1 AND claude_limit_until IS NOT NULL",
+    )
+    .bind(production.get())
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if resumed > 0 {
+        sqlx::query(
+            "UPDATE production_steps SET detail = NULL WHERE production_id = $1 AND step = $2",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .execute(conn)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn set_step_state(

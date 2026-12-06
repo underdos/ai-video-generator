@@ -148,6 +148,7 @@ impl FalVideo {
             },
             provider: Provider::Fal,
             cost: model.price(request.duration),
+            estimate: None,
         })
     }
 }
