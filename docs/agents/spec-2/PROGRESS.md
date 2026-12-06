@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f), #49 (b6a69d1).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f), #49 (b6a69d1), #50 (ee65711).
 
-Next: #50 is running, then #51 part 2: chapter 12 "Merekam suara sendiri", after chapters 9–11.
+Next: #51 part 2 (chapter 12 "Merekam suara sendiri"), then code review on the integration branch.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -72,3 +72,7 @@ Next: #50 is running, then #51 part 2: chapter 12 "Merekam suara sendiri", after
 - **#49, teleprompter navigation:** it moves only between Recorded Lines.
 - **#49, total length:** the total counts a 150 ms gap between Lines.
 - **#49, untested in a browser:** microphone recording, the microphone-refused message and playback were not tried in a real browser.
+- **#50, cleanup:** takes are converted to mono, trimmed, normalised to −16 LUFS and saved as MP3 (browser takes get encoded twice). Trimming goes through a temp WAV first, because ffmpeg 6.1 hangs when trim and loudnorm share one pass.
+- **#50, confidence:** an alignment is "not confident" when the loss is above 1.0 or the word counts don't match; tune this at #43. Captions use the script's words with ElevenLabs timings.
+- **#50, ledger:** alignment is charged under a new Alignment category at $0.20 per audio hour, even if the Production leaves the gate before the take is saved.
+- **#50, design:** the "Timing perkiraan" badge reuses the warning Badge and has no design node.
