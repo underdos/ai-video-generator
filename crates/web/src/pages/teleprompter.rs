@@ -52,7 +52,7 @@ struct Recorder {
 
 /// `/produksi/:id/rekaman/:line` · S6-06 Recording Gate · Teleprompter
 /// (`rKhAN`): one Recorded Line per screen, in large text between the
-/// Lines before and after it (dimmed), with the speaker, the Scene's
+/// Lines before and after it (dimmed), with the Character, the Scene's
 /// visual description, the delivery note, the target duration and a
 /// running timer; record and stop (or Space), listen back, record again
 /// (the last take wins), upload a file instead, previous and next, and
@@ -245,7 +245,7 @@ fn Prompter(
             </div>
         }
     });
-    let speaker_icon = if line.character.is_some() {
+    let character_icon = if line.character.is_some() {
         IconName::User
     } else {
         IconName::Mic
@@ -332,8 +332,8 @@ fn Prompter(
                         })}
                     <div class="flex w-full flex-col items-start gap-[12px]">
                         <span class="flex items-center gap-[6px] px-[8px] py-[4px] rounded-[var(--radius-xs)] bg-[var(--surface-2)] border border-[color:var(--border)] text-[12px] text-[color:var(--text-secondary)]">
-                            <Icon name=speaker_icon size=12 />
-                            {line.speaker()}
+                            <Icon name=character_icon size=12 />
+                            {line.character_name()}
                         </span>
                         <p class="w-full text-[26px] font-medium leading-[36px] text-[color:var(--text-primary)] md:text-[34px] md:leading-[46px]">
                             {line.text.clone()}
@@ -411,13 +411,13 @@ fn Side(
         Some(take) => {
             let estimated = take.timing_estimated.then(|| {
                 view! {
-                    <span title=TIMING_ESTIMATED_HINT>
+                    <span data-pencil-id="w3tn2" title=TIMING_ESTIMATED_HINT>
                         <Badge tone=BadgeTone::Warning label="Timing perkiraan" />
                     </span>
                 }
             });
             view! {
-                <span class="flex flex-wrap items-center gap-[var(--space-2)]">
+                <span data-pencil-id="BkyxI" class="flex flex-col items-end gap-[var(--space-1)]">
                     <Badge label=format!("Take {} · {}", take.takes, seconds(take.duration_ms)) />
                     {estimated}
                 </span>
@@ -669,15 +669,9 @@ impl Recorder {
             leptos::task::spawn_local(async move {
                 match recording.take().stop().await {
                     Ok(take) => {
-                        let name = if take.type_().contains("mp4") {
-                            "take.m4a"
-                        } else if take.type_().contains("ogg") {
-                            "take.ogg"
-                        } else {
-                            "take.webm"
-                        };
+                        let name = crate::recorder::take_file_name(&take.type_());
                         let url = crate::recording_gate::take_upload_path(production, line);
-                        let outcome = crate::recorder::upload(&url, &take, name).await;
+                        let outcome = crate::recorder::upload(&url, &take, &name).await;
                         self.finish(outcome, refresh);
                     }
                     Err(error) => {

@@ -141,15 +141,14 @@ impl FalVideo {
             .video
             .ok_or_else(|| ProviderError::retryable("fal.ai: the job returned no video"))?;
         let bytes = self.queue.download(&video.url, "video").await?;
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes,
                 extension: extension(video.content_type.as_deref()),
             },
-            provider: Provider::Fal,
-            cost: model.price(request.duration),
-            estimate: None,
-        })
+            Provider::Fal,
+            model.price(request.duration),
+        ))
     }
 }
 

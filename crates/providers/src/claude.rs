@@ -209,12 +209,7 @@ impl ClaudeWriter {
             .ok_or_else(|| ProviderError::retryable("Claude's answer has no text"))?;
         let value = serde_json::from_str(json_text)
             .map_err(|_| ProviderError::retryable("Claude's answer is not valid JSON"))?;
-        Ok(Billed {
-            value,
-            provider: Provider::Anthropic,
-            cost,
-            estimate: None,
-        })
+        Ok(Billed::new(value, Provider::Anthropic, cost))
     }
 }
 
@@ -626,6 +621,25 @@ fn sound_effect(value: &Value) -> Option<SoundEffectDraft> {
     })
 }
 
+/// The beats a fit keeps: the Story's own, in order, once each.
+fn fit_beats(brief: &FitBrief) -> Vec<String> {
+    let mut beats: Vec<String> = Vec::new();
+    for beat in brief
+        .story
+        .scenes
+        .iter()
+        .filter_map(|scene| scene.beat.clone())
+    {
+        if !beats.contains(&beat) {
+            beats.push(beat);
+        }
+    }
+    beats
+}
+
+const CHECK_SYSTEM: &str = "You review short-video Stories for a channel's Content Rules. \
+     Be strict about the rules and literal about what the Story says.";
+
 fn check_schema() -> Value {
     json!({
         "type": "object",
@@ -709,6 +723,21 @@ fn parse_check(value: &Value) -> Result<StoryCheck, ProviderError> {
     })
 }
 
+const PUBLISH_KIT_SYSTEM: &str = "You write upload copy for short videos.";
+
+fn publish_kit_prompt(brief: &PublishKitBrief) -> String {
+    format!(
+        "Write the upload copy for this short video, in {language}.\n\
+         Idea: {idea}\nStory title: {title}\nWhat the Narrator says:\n{transcript}\n\n\
+         Give a catchy title (at most 100 characters), a description of two or three \
+         sentences, and 5 to 10 hashtags without the # sign.",
+        language = language_name(&brief.language),
+        idea = brief.idea,
+        title = brief.story_title,
+        transcript = brief.transcript,
+    )
+}
+
 fn publish_kit_schema() -> Value {
     json!({
         "type": "object",
@@ -745,6 +774,10 @@ fn parse_publish_kit(value: &Value) -> Result<PublishKitDraft, ProviderError> {
             .collect(),
     })
 }
+
+const IDEAS_SYSTEM: &str = "You are the research editor of a faceless short-video channel. You \
+     turn trend research into video Ideas and score them honestly: a weak trend or a repeat of \
+     a past video gets a low score.";
 
 fn ideas_schema() -> Value {
     let score = json!({ "type": "integer" });
@@ -928,12 +961,8 @@ impl Writer for ClaudeWriter {
                     schema: story_schema(&beats),
                 })
                 .await?;
-            Ok(Billed {
-                value: parse_story(&billed.value)?,
-                provider: billed.provider,
-                cost: billed.cost,
-                estimate: None,
-            })
+            let value = parse_story(&billed.value)?;
+            Ok(billed.map(|_| value))
         })
     }
 
@@ -946,19 +975,13 @@ impl Writer for ClaudeWriter {
                 .ask(Ask {
                     price: &self.models.check,
                     effort: "medium",
-                    system: "You review short-video Stories for a channel's Content Rules. \
-                             Be strict about the rules and literal about what the Story says."
-                        .to_owned(),
+                    system: CHECK_SYSTEM.to_owned(),
                     prompt: check_prompt(brief),
                     schema: check_schema(),
                 })
                 .await?;
-            Ok(Billed {
-                value: parse_check(&billed.value)?,
-                provider: billed.provider,
-                cost: billed.cost,
-                estimate: None,
-            })
+            let value = parse_check(&billed.value)?;
+            Ok(billed.map(|_| value))
         })
     }
 
@@ -967,17 +990,7 @@ impl Writer for ClaudeWriter {
         brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
         Box::pin(async move {
-            let mut beats: Vec<String> = Vec::new();
-            for beat in brief
-                .story
-                .scenes
-                .iter()
-                .filter_map(|scene| scene.beat.clone())
-            {
-                if !beats.contains(&beat) {
-                    beats.push(beat);
-                }
-            }
+            let beats = fit_beats(brief);
             let billed = self
                 .ask(Ask {
                     price: &self.models.story,
@@ -987,12 +1000,8 @@ impl Writer for ClaudeWriter {
                     schema: story_schema(&beats),
                 })
                 .await?;
-            Ok(Billed {
-                value: parse_story(&billed.value)?,
-                provider: billed.provider,
-                cost: billed.cost,
-                estimate: None,
-            })
+            let value = parse_story(&billed.value)?;
+            Ok(billed.map(|_| value))
         })
     }
 
@@ -1001,31 +1010,17 @@ impl Writer for ClaudeWriter {
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
         Box::pin(async move {
-            let prompt = format!(
-                "Write the upload copy for this short video, in {language}.\n\
-                 Idea: {idea}\nStory title: {title}\nWhat the Narrator says:\n{transcript}\n\n\
-                 Give a catchy title (at most 100 characters), a description of two or three \
-                 sentences, and 5 to 10 hashtags without the # sign.",
-                language = language_name(&brief.language),
-                idea = brief.idea,
-                title = brief.story_title,
-                transcript = brief.transcript,
-            );
             let billed = self
                 .ask(Ask {
                     price: &self.models.publish_kit,
                     effort: "low",
-                    system: "You write upload copy for short videos.".to_owned(),
-                    prompt,
+                    system: PUBLISH_KIT_SYSTEM.to_owned(),
+                    prompt: publish_kit_prompt(brief),
                     schema: publish_kit_schema(),
                 })
                 .await?;
-            Ok(Billed {
-                value: parse_publish_kit(&billed.value)?,
-                provider: billed.provider,
-                cost: billed.cost,
-                estimate: None,
-            })
+            let value = parse_publish_kit(&billed.value)?;
+            Ok(billed.map(|_| value))
         })
     }
 
@@ -1038,20 +1033,13 @@ impl Writer for ClaudeWriter {
                 .ask(Ask {
                     price: &self.models.ideas,
                     effort: "medium",
-                    system: "You are the research editor of a faceless short-video channel. You \
-                             turn trend research into video Ideas and score them honestly: a \
-                             weak trend or a repeat of a past video gets a low score."
-                        .to_owned(),
+                    system: IDEAS_SYSTEM.to_owned(),
                     prompt: ideas_prompt(brief),
                     schema: ideas_schema(),
                 })
                 .await?;
-            Ok(Billed {
-                value: parse_ideas(&billed.value)?,
-                provider: billed.provider,
-                cost: billed.cost,
-                estimate: None,
-            })
+            let value = parse_ideas(&billed.value)?;
+            Ok(billed.map(|_| value))
         })
     }
 }

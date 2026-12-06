@@ -30,6 +30,7 @@ mod voices;
 
 use std::path::PathBuf;
 
+use providers::claude::ClaudeBackend;
 use providers::{Billed, Capability, Cost, Provider, ProviderError, Providers};
 use queue::{Job, NewJob, Queue};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -128,6 +129,12 @@ impl Step {
         Step::Assembly,
         Step::PublishKit,
     ];
+
+    /// Whether every paid call the step makes goes to Claude, so it costs
+    /// nothing on the Operator's subscription (US 10).
+    pub fn spends_only_on_claude(self) -> bool {
+        matches!(self, Step::Story | Step::PublishKit)
+    }
 
     /// Stable identifier, used in the database and job payloads.
     pub fn slug(self) -> &'static str {
@@ -281,30 +288,65 @@ impl std::ops::Deref for Paid<'_> {
     }
 }
 
-impl StepContext<'_> {
-    /// The providers for one paid call to `provider`. For a real
-    /// Production it first waits for a free slot under the provider's
-    /// concurrency limit, then checks the Monthly Spending Limit: once the
-    /// month's spending has reached it, the step stops here with
-    /// [`StepError::SpendingLimit`] and waits in the queue, so the limit
-    /// holds between the calls of a step as well as between jobs (US 68).
-    /// Dry Runs spend nothing and are never held.
-    pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
-        if self.production.dry_run {
+impl Studio {
+    /// The providers for one paid call to `provider` for a Production
+    /// (`dry_run` or not). For a real Production it first waits for a free
+    /// slot under the provider's concurrency limit, then checks the Monthly
+    /// Spending Limit: once the month's spending has reached it, the call
+    /// is refused with [`StepError::SpendingLimit`], so the limit holds
+    /// between the calls of a step as well as between jobs (US 68). Claude
+    /// on the Operator's subscription costs nothing, so it is never held
+    /// (US 10). Dry Runs spend nothing and are never held.
+    pub(crate) async fn paid(
+        &self,
+        provider: Provider,
+        dry_run: bool,
+    ) -> Result<Paid<'_>, StepError> {
+        if dry_run {
             return Ok(Paid {
-                providers: self.providers(),
+                providers: &self.dry_run_providers,
                 _slot: None,
             });
         }
-        let slot = self.studio.provider_slots.take(provider).await;
-        let mut conn = self.studio.pool.acquire().await?;
-        if ledger::limit_reached(&mut conn, self.now()).await? {
-            return Err(StepError::SpendingLimit);
+        let slot = self.provider_slots.take(provider).await;
+        let free = provider == Provider::Anthropic
+            && self.claude_backend().await? == ClaudeBackend::Subscription;
+        if !free {
+            let mut conn = self.pool.acquire().await?;
+            if ledger::limit_reached(&mut conn, self.clock.now()).await? {
+                return Err(StepError::SpendingLimit);
+            }
         }
         Ok(Paid {
-            providers: self.providers(),
+            providers: &self.providers,
             _slot: slot,
         })
+    }
+
+    /// The spending jobs that run while the Monthly Spending Limit holds
+    /// the rest: the steps that only call Claude, when Claude runs on the
+    /// Operator's subscription and so costs nothing (US 10).
+    pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
+        if self.claude_backend().await? != ClaudeBackend::Subscription {
+            return Ok(None);
+        }
+        Ok(Some(queue::Unheld {
+            kind: ADVANCE.to_owned(),
+            payloads: Step::ALL
+                .into_iter()
+                .filter(|step| step.spends_only_on_claude())
+                .map(|step| serde_json::json!({ "step": step.slug() }))
+                .collect(),
+        }))
+    }
+}
+
+impl StepContext<'_> {
+    /// The providers for one paid call to `provider`; see
+    /// [`Studio::paid`]. When the Monthly Spending Limit refuses it, the
+    /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
+    pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
+        self.studio.paid(provider, self.production.dry_run).await
     }
 
     /// The providers this Production uses. Paid calls go through
@@ -371,19 +413,7 @@ impl StepContext<'_> {
         kind: AssetKind,
     ) -> Result<(), StepError> {
         let bytes = tokio::fs::metadata(self.asset_path(key)).await?.len();
-        sqlx::query(
-            "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
-             DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
-             created_at = EXCLUDED.created_at",
-        )
-        .bind(self.production.id.get())
-        .bind(key)
-        .bind(kind.code())
-        .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
-        .bind(self.now())
-        .execute(tx)
-        .await?;
+        record_asset(tx, self.production.id, key, kind, bytes, self.now()).await?;
         Ok(())
     }
 
@@ -439,6 +469,32 @@ pub(crate) async fn log_event(
     .bind(message)
     .bind(at)
     .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Records the asset `key` of `production` (`bytes` long) within `tx`,
+/// replacing an earlier record of the same key.
+pub(crate) async fn record_asset(
+    tx: &mut PgConnection,
+    production: ProductionId,
+    key: &str,
+    kind: AssetKind,
+    bytes: u64,
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
+         DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
+         created_at = EXCLUDED.created_at",
+    )
+    .bind(production.get())
+    .bind(key)
+    .bind(kind.code())
+    .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+    .bind(at)
+    .execute(tx)
     .await?;
     Ok(())
 }

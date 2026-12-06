@@ -233,6 +233,16 @@ pub(crate) fn voice_for(cast: &[CastMember], speaker: Option<&str>) -> Option<St
     }
 }
 
+/// The voice that speaks a Line of `character` in `cast`, with its
+/// provider; no voice is ElevenLabs' default voice. `None` when the
+/// Character has no voice yet or an unknown one.
+pub(crate) fn line_voice(cast: &[CastMember], character: Option<&str>) -> Option<VoiceId> {
+    match voice_for(cast, character)?.as_str() {
+        "" => Some(VoiceId::elevenlabs("")),
+        id => VoiceId::parse(id),
+    }
+}
+
 /// Gives every new Character of the Story of `production` that has no voice
 /// yet a voice of its own, from the Narrator's provider (US 12;
 /// [`narrator_provider`]). Candidates are that provider's voices for the

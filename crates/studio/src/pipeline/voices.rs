@@ -126,19 +126,7 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
         drop(paid);
         let voiced = &billed.value;
         let key = format!("line-{id}/voice.{}", voiced.audio.extension);
-        let words = serde_json::Value::Array(
-            voiced
-                .words
-                .iter()
-                .map(|word| {
-                    serde_json::json!({
-                        "word": word.word,
-                        "start_ms": word.start_ms,
-                        "end_ms": word.end_ms,
-                    })
-                })
-                .collect(),
-        );
+        let words = crate::voicing::words_json(&voiced.words);
         voiced_count += 1;
         let mut tx = ctx.begin().await?;
         ctx.store_asset(&mut tx, &key, AssetKind::Working, &voiced.audio.bytes)

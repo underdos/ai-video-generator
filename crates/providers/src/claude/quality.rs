@@ -87,12 +87,7 @@ impl ClaudeQualityCheck {
             .ok_or_else(|| ProviderError::retryable("Claude's answer has no text"))?;
         let value: Value = serde_json::from_str(text)
             .map_err(|_| ProviderError::retryable("Claude's answer is not valid JSON"))?;
-        Ok(Billed {
-            value: parse(&value)?,
-            provider: Provider::Anthropic,
-            cost,
-            estimate: None,
-        })
+        Ok(Billed::new(parse(&value)?, Provider::Anthropic, cost))
     }
 }
 

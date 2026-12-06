@@ -956,15 +956,14 @@ impl StandInVideo {
             .await
             .map_err(|error| ProviderError::fatal(format!("stand-in video: {error}")))?;
         let _ = tokio::fs::remove_file(&file).await;
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes,
                 extension: "mp4",
             },
-            provider: Provider::Fal,
+            Provider::Fal,
             cost,
-            estimate: None,
-        })
+        ))
     }
 }
 

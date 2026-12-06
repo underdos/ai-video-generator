@@ -129,15 +129,14 @@ impl ElevenLabsMusic {
                 "ElevenLabs answered without any music",
             ));
         }
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes: bytes.to_vec(),
                 extension: "mp3",
             },
-            provider: Provider::ElevenLabs,
-            cost: Self::price(self.price_per_minute, length),
-            estimate: None,
-        })
+            Provider::ElevenLabs,
+            Self::price(self.price_per_minute, length),
+        ))
     }
 }
 

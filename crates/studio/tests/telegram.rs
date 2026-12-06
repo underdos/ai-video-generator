@@ -685,7 +685,7 @@ async fn a_script_waiting_to_be_recorded_links_to_the_recording_gate() {
     studio.deliver_notifications().await.unwrap();
 
     let message = last(&telegram);
-    assert_eq!(message.title, "🎙️ Naskah siap direkam");
+    assert_eq!(message.title, "🎙️ Story siap direkam");
     assert_eq!(
         message.buttons,
         vec![vec![link(

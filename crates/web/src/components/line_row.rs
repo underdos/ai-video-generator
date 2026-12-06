@@ -12,7 +12,7 @@ const DELIVERY_NOTE_MAX_CHARS: &str = "120";
 /// committed (the field loses focus). Without `delivery` there is no note
 /// slot; an empty note shows only while editable.
 ///
-/// The speaker chip shows `character_icon` (default: the Narrator's mic) and
+/// The Character chip shows `character_icon` (default: the Narrator's mic) and
 /// is tinted with the accent colour for a Recurring Character (`accent`).
 #[component]
 pub fn LineRow(

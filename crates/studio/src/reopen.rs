@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use providers::speech::ElevenLabsSpeech;
+use providers::voices::VoiceProvider;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
@@ -45,18 +45,9 @@ pub struct ReopenOptions {
     pub scenes: Vec<ReopenScene>,
     /// In Story order.
     pub lines: Vec<ReopenLine>,
-    /// What voicing 1,000 characters again costs (nothing for a Dry Run).
-    pub voice_price_per_1000_characters: Cost,
     /// The Captions style in force; `None` when the Niche burns no
     /// Captions in, so there is no style to change.
     pub captions: Option<CaptionStyle>,
-}
-
-impl ReopenOptions {
-    /// What voicing a Line with `text` again costs.
-    pub fn line_cost(&self, text: &str) -> Cost {
-        voice_cost(self.voice_price_per_1000_characters, text)
-    }
 }
 
 /// The Background Music, and what new music costs.
@@ -102,6 +93,16 @@ pub struct ReopenLine {
     /// Spoken in the Operator's own voice: a change is recorded again at
     /// the Recording Gate, at no cost.
     pub recorded: bool,
+    /// What voicing 1,000 characters of it again costs: its voice
+    /// provider's price; nothing for Azure, a Recorded Line, or a Dry Run.
+    pub voice_price_per_1000_characters: Cost,
+}
+
+impl ReopenLine {
+    /// What voicing it again with `text` costs.
+    pub fn cost(&self, text: &str) -> Cost {
+        voice_cost(self.voice_price_per_1000_characters, text)
+    }
 }
 
 /// What the Operator changes when reopening a Production.
@@ -466,7 +467,7 @@ impl Studio {
                     .push(format!("rekam ulang Line di Scene {}", line.scene));
                 starts_at(&mut plan, Step::Recording);
             } else {
-                plan.cost += options.line_cost(&change.text);
+                plan.cost += line.cost(&change.text);
                 plan.summary
                     .push(format!("edit Line di Scene {}", line.scene));
                 starts_at(&mut plan, Step::Voices);
@@ -622,13 +623,20 @@ impl Studio {
         .bind(id.get())
         .fetch_all(&mut *conn)
         .await?;
-        let recorded =
-            crate::recording_gate::recorded_line_ids(&mut *conn, id, &record.niche).await?;
+        let voice_providers =
+            crate::recording_gate::line_voice_providers(&mut *conn, id, &record.niche).await?;
         let mut lines = Vec::with_capacity(line_rows.len());
         let mut line_assets = Vec::with_capacity(line_rows.len());
         for row in &line_rows {
             let line = LineId::from(row.try_get::<i64, _>("id")?);
             let duration_ms: Option<i32> = row.try_get("duration_ms")?;
+            // A new Character with no voice yet gets one from the
+            // Narrator's provider.
+            let provider = voice_providers
+                .get(&line.get())
+                .copied()
+                .flatten()
+                .unwrap_or_else(|| crate::cast::narrator_provider(&record.niche));
             lines.push(ReopenLine {
                 id: line,
                 scene: u32::try_from(row.try_get::<i32, _>("position")? + 1).unwrap_or(0),
@@ -637,7 +645,12 @@ impl Studio {
                 duration: Duration::from_millis(
                     u64::try_from(duration_ms.unwrap_or(0)).unwrap_or(0),
                 ),
-                recorded: recorded.contains(&line.get()),
+                recorded: provider == VoiceProvider::Operator,
+                voice_price_per_1000_characters: if record.dry_run {
+                    Cost::ZERO
+                } else {
+                    provider.price_per_1000_characters()
+                },
             });
             line_assets.push((
                 line,
@@ -676,11 +689,6 @@ impl Studio {
                 },
                 scenes: Vec::new(),
                 lines,
-                voice_price_per_1000_characters: if dry_run {
-                    Cost::ZERO
-                } else {
-                    ElevenLabsSpeech::PRICE_PER_1000_CHARACTERS
-                },
                 captions: niche
                     .style
                     .captions

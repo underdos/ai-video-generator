@@ -16,7 +16,7 @@ use crate::recording_gate::{
 use crate::story_gate::clock;
 
 /// `/produksi/:id/rekaman` · S6-05 Recording Gate · Daftar Line (`eYbyw`):
-/// every Line with its speaker, recorded or TTS, and each take with
+/// every Line with its Character or Narrator, recorded or TTS, and each take with
 /// playback; the total spoken duration against the target with the ±10%
 /// band (shown, not enforced); *Lanjut ke Suara* once every Recorded Line
 /// has a take (spec #41, US 16, 17, 24, 25).
@@ -150,7 +150,7 @@ fn Gate(
                                     "Line untuk direkam"
                                 </h2>
                                 <p class="text-[13px] text-[color:var(--text-muted)]">
-                                    "Naskah sudah final. Line \"Suara saya\" direkam Anda; Line lain disuarakan TTS setelah Lanjut."
+                                    "Story sudah final. Line \"Suara saya\" direkam Anda; Line lain disuarakan TTS setelah Lanjut."
                                 </p>
                             </div>
                             <div class="flex flex-col items-end gap-[4px]">
@@ -212,7 +212,7 @@ fn StoryHead(view: RecordingGateView) -> impl IntoView {
     }
 }
 
-/// One Line (`V5LlFQ`): number, speaker, text, recorded or TTS, and its
+/// One Line (`V5LlFQ`): number, Character, text, recorded or TTS, and its
 /// take or what it waits for.
 #[component]
 fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl IntoView {
@@ -221,7 +221,7 @@ fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl Int
     } else {
         "flex w-full flex-wrap items-center gap-[12px] px-[12px] py-[10px] rounded-[var(--radius-md)] bg-[var(--bg-raised)] border border-[color:var(--border)] sm:flex-nowrap"
     };
-    let speaker_icon = if line.character.is_some() {
+    let character_icon = if line.character.is_some() {
         IconName::User
     } else {
         IconName::Mic
@@ -235,13 +235,13 @@ fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl Int
         (Some(take), _) => {
             let estimated = take.timing_estimated.then(|| {
                 view! {
-                    <span title=TIMING_ESTIMATED_HINT>
+                    <span data-pencil-id="Dq7iZ" title=TIMING_ESTIMATED_HINT>
                         <Badge tone=BadgeTone::Warning label="Timing perkiraan" />
                     </span>
                 }
             });
             view! {
-                <span class="flex flex-col items-end gap-[var(--space-1)]">
+                <span data-pencil-id="cTeio" class="flex flex-col items-end gap-[var(--space-1)]">
                     <AudioPlayer
                         src=Some(take.url.clone())
                         label=format!("Putar take Line {}", line.number)
@@ -261,7 +261,7 @@ fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl Int
         }
         .into_any(),
     };
-    let speaker = line.speaker();
+    let character = line.character_name();
     let text = if line.recorded {
         view! {
             <A
@@ -286,8 +286,8 @@ fn LineItem(production: i64, line: RecordingLineView, next_up: bool) -> impl Int
                 {format!("{:02}", line.number)}
             </span>
             <span class="flex shrink-0 items-center gap-[6px] px-[8px] py-[4px] rounded-[var(--radius-xs)] bg-[var(--surface-2)] border border-[color:var(--border)] text-[12px] text-[color:var(--text-secondary)]">
-                <Icon name=speaker_icon size=12 />
-                {speaker}
+                <Icon name=character_icon size=12 />
+                {character}
             </span>
             {text}
             {voice}

@@ -18,13 +18,19 @@ impl Studio {
     /// Claims one due job and runs it to the end. False when no job was
     /// due. While the month's spending has reached the Monthly Spending
     /// Limit, jobs that spend money stay in the queue (checked in the claim
-    /// transaction, ADR-0003).
+    /// transaction, ADR-0003), except steps that spend only on Claude while
+    /// it runs on the subscription ([`Studio::unheld_jobs`]).
     pub async fn work_once(&self) -> Result<bool, Error> {
         let queue = Queue::new(self.pool.clone());
         let now = self.clock.now();
         let mut tx = self.pool.begin().await?;
         let may_spend = !ledger::limit_reached(&mut tx, now).await?;
-        let claimed = Queue::claim(&mut tx, now, JOB_LEASE, may_spend).await?;
+        let unheld = if may_spend {
+            None
+        } else {
+            self.unheld_jobs().await?
+        };
+        let claimed = Queue::claim(&mut tx, now, JOB_LEASE, may_spend, unheld.as_ref()).await?;
         tx.commit().await?;
         let Some(job) = claimed else {
             return Ok(false);

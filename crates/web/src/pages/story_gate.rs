@@ -638,7 +638,7 @@ fn Decision(
     }
 }
 
-/// The chip icon of a Line's speaker.
+/// The chip icon of a Line's Character (or the Narrator).
 fn character_icon(kind: CharacterKind) -> IconName {
     match kind {
         CharacterKind::Narrator => IconName::Mic,

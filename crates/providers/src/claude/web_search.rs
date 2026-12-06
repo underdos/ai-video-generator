@@ -32,7 +32,7 @@ const MAX_CONTINUATIONS: usize = 4;
 /// Room for the search loop's reasoning plus the report.
 const MAX_TOKENS: u32 = 16_000;
 /// Longest note kept per signal, in characters.
-const NOTE_CHARS: usize = 300;
+pub(super) const NOTE_CHARS: usize = 300;
 
 /// The real web search trend source, on Claude.
 #[derive(Clone)]
@@ -75,14 +75,21 @@ impl ClaudeWebSearch {
     }
 
     async fn search(&self, brief: &TrendBrief) -> Result<Billed<Trends>, ProviderError> {
-        let mut messages = vec![json!({ "role": "user", "content": prompt(brief) })];
+        let mut messages = vec![json!({
+            "role": "user",
+            "content": research_prompt(
+                brief,
+                "For each, name it in one line and say why it trends now, with numbers and dates.",
+            ),
+        })];
+        let system = research_system("Cite every claim.");
         let mut content: Vec<Value> = Vec::new();
         let mut cost = Cost::ZERO;
         for _ in 0..=MAX_CONTINUATIONS {
             let body = json!({
                 "model": self.price.model,
                 "max_tokens": MAX_TOKENS,
-                "system": SYSTEM,
+                "system": system,
                 "messages": messages,
                 "tools": [{
                     "type": TOOL,
@@ -105,12 +112,7 @@ impl ClaudeWebSearch {
             content.extend(blocks.iter().cloned());
             if answer.get("stop_reason").and_then(Value::as_str) != Some("pause_turn") {
                 let trends = read_trends(&content)?;
-                return Ok(Billed {
-                    value: trends,
-                    provider: Provider::Anthropic,
-                    cost,
-                    estimate: None,
-                });
+                return Ok(Billed::new(trends, Provider::Anthropic, cost));
             }
             // A paused turn continues when its content is sent back as is.
             if messages.len() == 1 {
@@ -138,18 +140,26 @@ impl TrendSource for ClaudeWebSearch {
     }
 }
 
-const SYSTEM: &str = "You research trends for a faceless short-video channel. Search the web \
-     for what people are talking about right now: news, forums, and social discussion. Report \
-     only what your searches show, with the numbers that show it trends (views, comments, \
-     shares, dates), and cite every claim.";
+/// The research system text both Claude backends share; each adds how it
+/// searches and cites (`how`).
+pub(super) fn research_system(how: &str) -> String {
+    format!(
+        "You research trends for a faceless short-video channel. Search the web for what people \
+         are talking about right now: news, forums, and social discussion. Report only what \
+         your searches show, with the numbers that show it trends (views, comments, shares, \
+         dates). {how}"
+    )
+}
 
-fn prompt(brief: &TrendBrief) -> String {
+/// The research prompt both Claude backends share; `report` says what to
+/// give for each finding, which depends on how the backend reads the answer.
+pub(super) fn research_prompt(brief: &TrendBrief, report: &str) -> String {
     let mut prompt = format!(
         "Find what is trending now (since {since}) for this channel.\n\
          Content direction: {direction}\n\
          Audience: {language} speakers in {region}; search in {language}.\n\n\
          Report 5 to 10 concrete trending stories or topics that fit the content direction. \
-         For each, name it in one line and say why it trends now, with numbers and dates.\n\n\
+         {report}\n\n\
          Content Rules the topics must allow:\n{rules}",
         since = brief.since,
         direction = brief.content_direction,

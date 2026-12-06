@@ -133,15 +133,14 @@ impl YouTubeTrends {
                 .into_iter()
                 .map(|video| signal(video, &format!("Most Popular {}", brief.region))),
         );
-        Ok(Billed {
-            value: Trends {
+        Ok(Billed::new(
+            Trends {
                 signals,
                 sources_read,
             },
-            provider: Provider::YouTube,
-            cost: Cost::ZERO,
-            estimate: None,
-        })
+            Provider::YouTube,
+            Cost::ZERO,
+        ))
     }
 
     async fn get(

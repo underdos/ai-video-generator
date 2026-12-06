@@ -167,7 +167,7 @@ pub struct RecordingLineView {
 
 impl RecordingLineView {
     /// `Narator` or the Character's name.
-    pub fn speaker(&self) -> String {
+    pub fn character_name(&self) -> String {
         self.character.clone().unwrap_or_else(|| "Narator".into())
     }
 }

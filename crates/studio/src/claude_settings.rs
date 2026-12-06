@@ -76,15 +76,19 @@ pub(crate) async fn record_limit(
     Ok(())
 }
 
+/// The backend a stored slug names.
+fn backend_of(slug: String) -> Result<ClaudeBackend, Error> {
+    ClaudeBackend::from_slug(&slug)
+        .ok_or_else(|| Error::Internal(format!("unknown Claude backend {slug:?}")))
+}
+
 impl Studio {
     /// What Settings → Claude shows.
     pub async fn claude_settings(&self) -> Result<ClaudeSettings, Error> {
         let row = sqlx::query("SELECT backend, token_checked_at, limit_until FROM claude_settings")
             .fetch_one(&self.pool)
             .await?;
-        let backend: String = row.try_get("backend")?;
-        let backend = ClaudeBackend::from_slug(&backend)
-            .ok_or_else(|| Error::Internal(format!("unknown Claude backend {backend:?}")))?;
+        let backend = backend_of(row.try_get("backend")?)?;
         let checked_at: Option<OffsetDateTime> = row.try_get("token_checked_at")?;
         let limit_until: Option<OffsetDateTime> = row.try_get("limit_until")?;
         let token = self.api_key(Provider::ClaudeSubscription).await?;
@@ -110,11 +114,11 @@ impl Studio {
 
     /// The backend every Claude job uses.
     pub(crate) async fn claude_backend(&self) -> Result<ClaudeBackend, Error> {
-        let backend: String = sqlx::query_scalar("SELECT backend FROM claude_settings")
-            .fetch_one(&self.pool)
-            .await?;
-        ClaudeBackend::from_slug(&backend)
-            .ok_or_else(|| Error::Internal(format!("unknown Claude backend {backend:?}")))
+        backend_of(
+            sqlx::query_scalar("SELECT backend FROM claude_settings")
+                .fetch_one(&self.pool)
+                .await?,
+        )
     }
 
     /// Sends every Claude job to `backend` from now on. Never switched

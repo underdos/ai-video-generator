@@ -15,7 +15,7 @@ use providers::telegram::{Chat, StandInTelegram};
 use providers::{Cost, Provider, ProviderError, Providers};
 use studio::{
     Capability, ChatLink, ClaudeTokenStatus, Clock, MasterKey, ProductionId, ProductionStatus,
-    SaveClaudeTokenError, StartProduction, Step, StepState, Studio,
+    SaveClaudeTokenError, StartProduction, Step, StepState, Studio, Usd,
 };
 
 const TOKEN: &str = "sk-ant-oat01-Zq3vB7nM2kL9pX4tR8wY1cF6hJ0sD5gA2eU7iO3lK9mN4bV8xC1zQ8vZ";
@@ -200,6 +200,78 @@ async fn subscription_calls_count_zero_and_keep_the_cli_estimate() {
         settings.estimate_this_month,
         Cost::from_micros(420_000) * writing.len() as i64
     );
+}
+
+/// Puts this month's spending over a 1¢ Monthly Spending Limit.
+async fn reach_spending_limit(harness: &Harness) {
+    harness
+        .studio
+        .set_monthly_spending_limit(Usd::from_cents(1))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO spending (provider, capability, step, cost_micros, note, recorded_at) \
+         VALUES ('fal', 'image', 'storyboard', 20000, 'earlier', $1)",
+    )
+    .bind(harness.clock.now())
+    .execute(&harness.pool)
+    .await
+    .unwrap();
+    assert!(harness.studio.monthly_spending().await.unwrap().reached);
+}
+
+#[tokio::test]
+async fn the_monthly_spending_limit_does_not_hold_subscription_claude_steps() {
+    let writer = StandInWriter::new();
+    writer.script().bill_as(Provider::ClaudeSubscription, None);
+    let harness = studio_with(Providers {
+        writer: Arc::new(writer.clone()),
+        ..Providers::stand_ins()
+    })
+    .await;
+    let studio = &harness.studio;
+    reach_spending_limit(&harness).await;
+
+    let id = start(studio).await;
+    studio.work_until_idle().await.unwrap();
+
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Story),
+        "the Story is written at $0 although the limit is reached"
+    );
+    assert!(writer.script().calls() > 0);
+
+    // Voicing spends money: past the gate, the limit holds the Production.
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let held = studio.production(id).await.unwrap().unwrap();
+    assert!(held.paused, "paused by the Monthly Spending Limit");
+    assert_eq!(held.step, Step::Recording);
+}
+
+#[tokio::test]
+async fn with_the_api_key_the_monthly_spending_limit_holds_claude_steps() {
+    let writer = StandInWriter::new();
+    let harness = studio_with(Providers {
+        writer: Arc::new(writer.clone()),
+        ..Providers::stand_ins()
+    })
+    .await;
+    let studio = &harness.studio;
+    studio
+        .set_claude_backend(ClaudeBackend::ApiKey)
+        .await
+        .unwrap();
+    reach_spending_limit(&harness).await;
+
+    let id = start(studio).await;
+    studio.work_until_idle().await.unwrap();
+
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert!(production.paused, "paused by the Monthly Spending Limit");
+    assert_eq!(writer.script().calls(), 0, "no Story was written");
 }
 
 fn with_checker(harness: &mut Harness, checker: &StandInTokenChecker) {

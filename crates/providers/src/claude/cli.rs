@@ -32,10 +32,12 @@ use serde_json::{Value, json};
 use time::{Date, Month, OffsetDateTime, Time};
 use tokio::io::AsyncWriteExt;
 
+use super::web_search::{NOTE_CHARS, research_prompt, research_system};
 use super::{
-    ClaudeModels, ModelPrice, check_prompt, check_schema, content_rules, fit_prompt, ideas_prompt,
-    ideas_schema, language_name, parse_check, parse_ideas, parse_publish_kit, parse_story,
-    publish_kit_schema, story_prompt, story_schema, story_system,
+    CHECK_SYSTEM, ClaudeModels, IDEAS_SYSTEM, ModelPrice, PUBLISH_KIT_SYSTEM, check_prompt,
+    check_schema, fit_beats, fit_prompt, ideas_prompt, ideas_schema, parse_check, parse_ideas,
+    parse_publish_kit, parse_story, publish_kit_prompt, publish_kit_schema, story_prompt,
+    story_schema, story_system,
 };
 use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{
@@ -58,8 +60,6 @@ const CHILD_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 const UNKNOWN_RESET_WAIT: time::Duration = time::Duration::hours(1);
 /// Slack after the reset time before the call is made again.
 const RESUME_SLACK: time::Duration = time::Duration::minutes(1);
-/// Longest note kept per trend signal, in characters.
-const NOTE_CHARS: usize = 300;
 
 /// The time now, for reading reset times like `3pm`.
 pub type Now = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
@@ -591,8 +591,7 @@ impl Writer for ClaudeCli {
                 .ask(Call {
                     model: &self.models.check.model,
                     effort: "medium",
-                    system: "You review short-video Stories for a channel's Content Rules. \
-                             Be strict about the rules and literal about what the Story says.",
+                    system: CHECK_SYSTEM,
                     prompt: check_prompt(brief),
                     schema: check_schema(),
                     tools: Tools::None,
@@ -610,17 +609,7 @@ impl Writer for ClaudeCli {
         brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
         Box::pin(async move {
-            let mut beats: Vec<String> = Vec::new();
-            for beat in brief
-                .story
-                .scenes
-                .iter()
-                .filter_map(|scene| scene.beat.clone())
-            {
-                if !beats.contains(&beat) {
-                    beats.push(beat);
-                }
-            }
+            let beats = fit_beats(brief);
             let system = story_system();
             let billed = self
                 .ask(Call {
@@ -644,22 +633,12 @@ impl Writer for ClaudeCli {
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
         Box::pin(async move {
-            let prompt = format!(
-                "Write the upload copy for this short video, in {language}.\n\
-                 Idea: {idea}\nStory title: {title}\nWhat the Narrator says:\n{transcript}\n\n\
-                 Give a catchy title (at most 100 characters), a description of two or three \
-                 sentences, and 5 to 10 hashtags without the # sign.",
-                language = language_name(&brief.language),
-                idea = brief.idea,
-                title = brief.story_title,
-                transcript = brief.transcript,
-            );
             let billed = self
                 .ask(Call {
                     model: &self.models.publish_kit.model,
                     effort: "low",
-                    system: "You write upload copy for short videos.",
-                    prompt,
+                    system: PUBLISH_KIT_SYSTEM,
+                    prompt: publish_kit_prompt(brief),
                     schema: publish_kit_schema(),
                     tools: Tools::None,
                     files: Vec::new(),
@@ -680,9 +659,7 @@ impl Writer for ClaudeCli {
                 .ask(Call {
                     model: &self.models.ideas.model,
                     effort: "medium",
-                    system: "You are the research editor of a faceless short-video channel. You \
-                             turn trend research into video Ideas and score them honestly: a \
-                             weak trend or a repeat of a past video gets a low score.",
+                    system: IDEAS_SYSTEM,
                     prompt: ideas_prompt(brief),
                     schema: ideas_schema(),
                     tools: Tools::None,
@@ -761,8 +738,17 @@ impl TrendSource for ClaudeCli {
                 .ask(Call {
                     model: &self.light_model.model,
                     effort: "medium",
-                    system: RESEARCH_SYSTEM,
-                    prompt: research_prompt(brief),
+                    system: &research_system(
+                        "Search with the WebSearch tool, and give the URL of the page each \
+                         finding comes from.",
+                    ),
+                    prompt: research_prompt(
+                        brief,
+                        "For each give the title of the page it comes from, the page's URL, and \
+                         a note of one or two sentences on why it trends now, with numbers and \
+                         dates. Also count every distinct page your searches returned as \
+                         sources_read.",
+                    ),
                     schema: research_schema(),
                     tools: Tools::WebSearch,
                     files: Vec::new(),
@@ -773,37 +759,6 @@ impl TrendSource for ClaudeCli {
             Ok(billed.map(|_| trends))
         })
     }
-}
-
-const RESEARCH_SYSTEM: &str = "You research trends for a faceless short-video channel. Search \
-     the web with the WebSearch tool for what people are talking about right now: news, \
-     forums, and social discussion. Report only what your searches show, with the numbers that \
-     show it trends (views, comments, shares, dates), and give the URL of the page each finding \
-     comes from.";
-
-fn research_prompt(brief: &TrendBrief) -> String {
-    let mut prompt = format!(
-        "Find what is trending now (since {since}) for this channel.\n\
-         Content direction: {direction}\n\
-         Audience: {language} speakers in {region}; search in {language}.\n\n\
-         Report 5 to 10 concrete trending stories or topics that fit the content direction. \
-         For each give the title of the page it comes from, the page's URL, and a note of one \
-         or two sentences on why it trends now, with numbers and dates. Also count every \
-         distinct page your searches returned as sources_read.\n\n\
-         Content Rules the topics must allow:\n{rules}",
-        since = brief.since,
-        direction = brief.content_direction,
-        language = language_name(&brief.language),
-        region = brief.region,
-        rules = content_rules(&brief.avoid),
-    );
-    if let Some(guidance) = brief.guidance.as_deref().filter(|g| !g.trim().is_empty()) {
-        prompt.push_str(&format!(
-            "\nThe Operator's guidance for this research: {}",
-            guidance.trim()
-        ));
-    }
-    prompt
 }
 
 fn research_schema() -> Value {

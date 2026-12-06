@@ -939,6 +939,26 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `.answer_with(fn)`, `.requests()`). reqwest's `multipart` feature is on.
 - Fallback: alignment error, unsure answer, or Monthly Spending Limit reached → `alignment::proportional` and
   `lines.timing_estimated` (migration 0036) → `Take.timing_estimated` / web `TakeView.timing_estimated`, a
-  "Timing perkiraan" warning Badge on S6-05 and S6-06 (no pen.dev node for it yet). Dry Runs use the stand-in.
+  "Timing perkiraan" warning Badge on S6-05 (`Dq7iZ`, in the take column `cTeio`) and S6-06 (`w3tn2`, in `BkyxI`).
+  Dry Runs use the stand-in.
 - Charges: `Capability::Alignment` (slug `alignment`, web label "Penyelarasan take", counted under "Suara" in the
   Storyboard budget bar), step `recording`, note `Line N · penyelarasan take`; paid even when the take is then refused.
+
+## Spec #41 review fixes
+
+- Paid calls outside a step use `Studio::paid(provider, dry_run)` (what `ctx.paid` calls). Claude
+  (`Provider::Anthropic`) on the subscription backend is never held by the Monthly Spending Limit (US 10). At claim
+  time `Studio::unheld_jobs` lets advance jobs of steps with `Step::spends_only_on_claude()` (Story, Publish Kit)
+  through the held queue (`Queue::claim(.., may_spend, Some(&Unheld { kind, payloads }))`, payload `@>` match).
+  A step that adds a non-Claude paid call must drop out of `spends_only_on_claude`.
+- Voice prices: `VoiceProvider::price_per_1000_characters()` (ElevenLabs' price; Azure and Operator $0). Reopen
+  prices each Line by its own voice: `ReopenLine.voice_price_per_1000_characters` / `ReopenLine::cost(text)`, web
+  `LineOptionView.voice_price_per_1000_micros`. `recording_gate::line_voice_providers` and `cast::line_voice` resolve
+  who speaks a Line.
+- Shared helpers: `voicing::{word_timings, words_json}` (stored word timings), `pipeline::record_asset(tx,
+  production, key, kind, bytes, at)`, `recording_gate::recording_progress` (Recorded Lines and how many lack a take),
+  web `recorder::take_file_name(mime)` (one table with the recorder's MIME types).
+- Claude prompts both backends share live once in `claude.rs` (`CHECK_SYSTEM`, `PUBLISH_KIT_SYSTEM`, `IDEAS_SYSTEM`,
+  `publish_kit_prompt`, `fit_beats`) and `claude/web_search.rs` (`research_system(how)`, `research_prompt(brief,
+  report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
+- Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.

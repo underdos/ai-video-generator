@@ -15,7 +15,7 @@
 //! that couldn't be aligned gets its words spread by length and is marked
 //! "timing perkiraan".
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,6 +27,7 @@ use providers::{Billed, Capability, Media, Provider};
 use sqlx::{PgConnection, Row};
 
 use crate::pipeline::{self, Gate, ProductionRecord, Step};
+use crate::voicing::{word_timings, words_json};
 use crate::{AssetKind, Error, LineId, Niche, ProductionId, ProductionStatus, Studio, cast};
 
 /// The largest take the Operator may upload.
@@ -51,7 +52,7 @@ pub struct RecordingGate {
     /// How long the Story runs spoken: takes and voiced Lines as they
     /// are, the other Lines estimated from their words.
     pub total_ms: u64,
-    /// Every Line of the Story, in script order.
+    /// Every Line of the Story, in Story order.
     pub lines: Vec<RecordingLine>,
 }
 
@@ -79,7 +80,7 @@ impl RecordingGate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordingLine {
     pub id: LineId,
-    /// Its number in the script, from 1.
+    /// Its number in the Story, from 1.
     pub number: u32,
     /// The number of its Scene, from 1.
     pub scene: u32,
@@ -196,7 +197,11 @@ impl Studio {
                     key,
                     duration_ms,
                     takes: u32::try_from(row.try_get::<i32, _>("takes")?).unwrap_or(0),
-                    words: word_timings(row.try_get("words")?),
+                    words: row
+                        .try_get::<Option<serde_json::Value>, _>("words")?
+                        .as_ref()
+                        .map(word_timings)
+                        .unwrap_or_default(),
                     timing_estimated: row.try_get("timing_estimated")?,
                 }),
                 _ => None,
@@ -319,24 +324,16 @@ impl Studio {
             estimated: true,
             billed,
         };
-        let (providers, _slot) = if record.dry_run {
-            (&self.dry_run_providers, None)
-        } else {
-            let slot = self.provider_slots.take(Provider::ElevenLabs).await;
-            let limit_reached = match self.pool.acquire().await {
-                Ok(mut conn) => ledger::limit_reached(&mut conn, self.clock.now())
-                    .await
-                    .unwrap_or(true),
-                Err(_) => true,
-            };
-            if limit_reached {
+        let paid = match self.paid(Provider::ElevenLabs, record.dry_run).await {
+            Ok(paid) => paid,
+            Err(error) => {
                 tracing::info!(
                     production = record.id.get(),
-                    "a take was not aligned: spending limit"
+                    %error,
+                    "a take was not aligned: the paid call was refused"
                 );
                 return estimate(None);
             }
-            (&self.providers, slot)
         };
         let bytes = match tokio::fs::read(path).await {
             Ok(bytes) => bytes,
@@ -354,7 +351,7 @@ impl Studio {
             language: record.niche.settings.language.code().to_owned(),
             duration_ms,
         };
-        match providers.aligner.align(&request).await {
+        match paid.aligner.align(&request).await {
             Ok(billed)
                 if billed.value.confident
                     && billed.value.words.len() == text.split_whitespace().count() =>
@@ -454,7 +451,8 @@ impl Studio {
                 .execute(&mut *tx)
                 .await?;
         }
-        record_asset(&mut tx, id, &key, &path, now).await?;
+        let bytes = tokio::fs::metadata(&path).await.map_err(file_error)?.len();
+        pipeline::record_asset(&mut tx, id, &key, AssetKind::Working, bytes, now).await?;
         let seconds = f64::from(duration_ms) / 1000.0;
         let mut message = format!("Take {takes} direkam · {seconds:.1} dtk");
         if alignment.estimated {
@@ -479,27 +477,18 @@ impl Studio {
     pub async fn finish_recording(&self, id: ProductionId) -> Result<(), RecordingGateError> {
         let mut tx = self.pool.begin().await?;
         let record = self.lock_at_recording_gate(&mut tx, id).await?;
-        let recorded = recorded_line_ids(&mut tx, id, &record.niche).await?;
-        let with_take: Vec<i64> = sqlx::query_scalar(
-            "SELECT l.id FROM lines l JOIN scenes s ON s.id = l.scene_id \
-             WHERE s.production_id = $1 AND l.voice_asset IS NOT NULL",
-        )
-        .bind(id.get())
-        .fetch_all(&mut *tx)
-        .await?;
-        let missing = recorded
-            .iter()
-            .filter(|line| !with_take.contains(line))
-            .count();
-        if missing > 0 {
-            return Err(RecordingGateError::TakesMissing { missing });
+        let progress = recording_progress(&mut tx, id, &record.niche).await?;
+        if progress.missing > 0 {
+            return Err(RecordingGateError::TakesMissing {
+                missing: progress.missing,
+            });
         }
         let now = self.clock.now();
         sqlx::query(
             "UPDATE production_steps SET detail = $2 WHERE production_id = $1 AND step = $3",
         )
         .bind(id.get())
-        .bind(format!("{} Line direkam", recorded.len()))
+        .bind(format!("{} Line direkam", progress.recorded))
         .bind(Step::Recording.slug())
         .execute(&mut *tx)
         .await?;
@@ -587,13 +576,58 @@ pub(crate) fn is_operator(voice: &str) -> bool {
     VoiceId::parse(voice).is_some_and(|voice| voice.provider() == VoiceProvider::Operator)
 }
 
-/// The Recorded Lines of `production`: the Lines whose speaker speaks in
-/// the Operator's own voice.
+/// The Recorded Lines of `production`: the Lines whose Character (or
+/// Narrator) speaks in the Operator's own voice.
 pub(crate) async fn recorded_line_ids(
     conn: &mut PgConnection,
     production: ProductionId,
     niche: &Niche,
 ) -> Result<HashSet<i64>, sqlx::Error> {
+    Ok(line_voice_providers(conn, production, niche)
+        .await?
+        .into_iter()
+        .filter(|(_, provider)| *provider == Some(VoiceProvider::Operator))
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// How far the Operator is with the Recorded Lines of a Production.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RecordingProgress {
+    /// How many Recorded Lines it has.
+    pub recorded: usize,
+    /// How many of them still have no take.
+    pub missing: usize,
+}
+
+pub(crate) async fn recording_progress(
+    conn: &mut PgConnection,
+    production: ProductionId,
+    niche: &Niche,
+) -> Result<RecordingProgress, sqlx::Error> {
+    let recorded: Vec<i64> = recorded_line_ids(conn, production, niche)
+        .await?
+        .into_iter()
+        .collect();
+    let with_take: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM lines WHERE id = ANY($1) AND voice_asset IS NOT NULL",
+    )
+    .bind(&recorded)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(RecordingProgress {
+        recorded: recorded.len(),
+        missing: recorded.len() - usize::try_from(with_take).unwrap_or(0),
+    })
+}
+
+/// Who speaks each Line of `production` (by id); `None` for a Line whose
+/// Character has no voice yet.
+pub(crate) async fn line_voice_providers(
+    conn: &mut PgConnection,
+    production: ProductionId,
+    niche: &Niche,
+) -> Result<HashMap<i64, Option<VoiceProvider>>, sqlx::Error> {
     let lines = sqlx::query(
         "SELECT l.id, l.character FROM lines l JOIN scenes s ON s.id = l.scene_id \
          WHERE s.production_id = $1",
@@ -602,14 +636,13 @@ pub(crate) async fn recorded_line_ids(
     .fetch_all(&mut *conn)
     .await?;
     let cast = cast::cast(conn, production, niche).await?;
-    let mut recorded = HashSet::new();
+    let mut providers = HashMap::with_capacity(lines.len());
     for line in &lines {
-        let speaker: Option<String> = line.try_get("character")?;
-        if cast::voice_for(&cast, speaker.as_deref()).is_some_and(|voice| is_operator(&voice)) {
-            recorded.insert(line.try_get("id")?);
-        }
+        let character: Option<String> = line.try_get("character")?;
+        let provider = cast::line_voice(&cast, character.as_deref()).map(|voice| voice.provider());
+        providers.insert(line.try_get("id")?, provider);
     }
-    Ok(recorded)
+    Ok(providers)
 }
 
 /// The file extension of the audio in `bytes`, from its first bytes;
@@ -635,61 +668,6 @@ fn audio_extension(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-fn word_timings(words: Option<serde_json::Value>) -> Vec<WordTiming> {
-    words
-        .as_ref()
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|word| {
-            Some(WordTiming {
-                word: word.get("word")?.as_str()?.to_owned(),
-                start_ms: u32::try_from(word.get("start_ms")?.as_u64()?).ok()?,
-                end_ms: u32::try_from(word.get("end_ms")?.as_u64()?).ok()?,
-            })
-        })
-        .collect()
-}
-
-fn words_json(words: &[WordTiming]) -> serde_json::Value {
-    serde_json::Value::Array(
-        words
-            .iter()
-            .map(|word| {
-                serde_json::json!({
-                    "word": word.word,
-                    "start_ms": word.start_ms,
-                    "end_ms": word.end_ms,
-                })
-            })
-            .collect(),
-    )
-}
-
-async fn record_asset(
-    tx: &mut PgConnection,
-    production: ProductionId,
-    key: &str,
-    path: &Path,
-    now: time::OffsetDateTime,
-) -> Result<(), RecordingGateError> {
-    let bytes = tokio::fs::metadata(path).await.map_err(file_error)?.len();
-    sqlx::query(
-        "INSERT INTO production_assets (production_id, key, kind, bytes, created_at) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (production_id, key) \
-         DO UPDATE SET kind = EXCLUDED.kind, bytes = EXCLUDED.bytes, \
-         created_at = EXCLUDED.created_at",
-    )
-    .bind(production.get())
-    .bind(key)
-    .bind(AssetKind::Working.code())
-    .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
-    .bind(now)
-    .execute(tx)
-    .await?;
-    Ok(())
 }
 
 fn file_error(error: std::io::Error) -> RecordingGateError {

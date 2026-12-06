@@ -136,15 +136,14 @@ impl ElevenLabsSoundEffects {
             Some(credits) => credit_cost(self.price_per_1000_credits, credits),
             None => Self::price(self.price_per_1000_credits, length),
         };
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes: bytes.to_vec(),
                 extension: "mp3",
             },
-            provider: Provider::ElevenLabs,
+            Provider::ElevenLabs,
             cost,
-            estimate: None,
-        })
+        ))
     }
 }
 

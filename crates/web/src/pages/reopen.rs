@@ -292,7 +292,13 @@ fn Changes(view: ReopenView) -> impl IntoView {
         cost_delta(micros)
     };
     let line_cost = move || {
-        let price = view.with_value(|v| v.voice_price_per_1000_micros);
+        let chosen = line.get();
+        let price = view.with_value(|v| {
+            v.lines
+                .iter()
+                .find(|l| l.id.to_string() == chosen)
+                .map_or(0, |l| l.voice_price_per_1000_micros)
+        });
         let delta = cost_delta(voice_micros(price, &text.get()));
         if delta == "gratis" {
             delta

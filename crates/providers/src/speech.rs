@@ -150,12 +150,7 @@ impl ElevenLabsSpeech {
                 .saturating_mul(characters)
                 / 1000,
         );
-        Ok(Billed {
-            value: voiced,
-            provider: Provider::ElevenLabs,
-            cost,
-            estimate: None,
-        })
+        Ok(Billed::new(voiced, Provider::ElevenLabs, cost))
     }
 }
 

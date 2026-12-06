@@ -159,15 +159,14 @@ impl FalImages {
             .next()
             .ok_or_else(|| ProviderError::retryable("fal.ai: the job returned no image"))?;
         let bytes = self.queue.download(&image.url, "image").await?;
-        Ok(Billed {
-            value: Media {
+        Ok(Billed::new(
+            Media {
                 bytes,
                 extension: extension(image.content_type.as_deref()),
             },
-            provider: Provider::Fal,
-            cost: price(model, request),
-            estimate: None,
-        })
+            Provider::Fal,
+            price(model, request),
+        ))
     }
 }
 

@@ -50,6 +50,15 @@ impl VoiceProvider {
             .find(|provider| provider.slug() == slug)
     }
 
+    /// What synthesising 1,000 characters with its voices costs: nothing
+    /// on Azure's free tier, nothing for the Operator's own recorded voice.
+    pub fn price_per_1000_characters(self) -> crate::Cost {
+        match self {
+            VoiceProvider::ElevenLabs => crate::speech::ElevenLabsSpeech::PRICE_PER_1000_CHARACTERS,
+            VoiceProvider::Azure | VoiceProvider::Operator => crate::Cost::ZERO,
+        }
+    }
+
     /// Whose API key its voices need; `None` for the Operator's own voice.
     pub fn key_provider(self) -> Option<Provider> {
         match self {

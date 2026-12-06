@@ -82,7 +82,7 @@ fn chars(word: &str) -> u64 {
 /// The answer is trusted when it has one timed word per word of the text
 /// and its average loss is at most [`ElevenLabsAligner::MAX_LOSS`]. The
 /// text's own words are kept (with their punctuation), so Captions show the
-/// script.
+/// Story's words.
 #[derive(Clone)]
 pub struct ElevenLabsAligner {
     client: reqwest::Client,
@@ -215,8 +215,8 @@ fn aligned(answer: &Answer, text: &str, duration_ms: u32) -> Aligned {
         .iter()
         .filter(|word| !word.text.trim().is_empty())
         .collect();
-    let script: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<WordTiming> = script
+    let story_words: Vec<&str> = text.split_whitespace().collect();
+    let words: Vec<WordTiming> = story_words
         .iter()
         .zip(&timed)
         .map(|(word, timing)| {
@@ -235,7 +235,10 @@ fn aligned(answer: &Answer, text: &str, duration_ms: u32) -> Aligned {
         .loss
         .is_none_or(|loss| loss.is_finite() && loss <= ElevenLabsAligner::MAX_LOSS);
     Aligned {
-        confident: timed.len() == script.len() && !script.is_empty() && in_order && low_loss,
+        confident: timed.len() == story_words.len()
+            && !story_words.is_empty()
+            && in_order
+            && low_loss,
         words,
     }
 }

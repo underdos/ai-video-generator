@@ -850,7 +850,7 @@ impl Studio {
                             lines.push("Buka Recording Gate di web UI untuk merekam.".into());
                         }
                         Message {
-                            title: "🎙️ Naskah siap direkam".into(),
+                            title: "🎙️ Story siap direkam".into(),
                             lines,
                             buttons: open.map(|b| vec![b]).into_iter().collect(),
                         }

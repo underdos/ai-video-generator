@@ -48,15 +48,27 @@ impl MicError {
     }
 }
 
-/// The container types tried in order: Chrome and Firefox record WebM,
-/// Safari (iPhone) records MP4.
-#[cfg(feature = "hydrate")]
-const MIME_TYPES: [&str; 4] = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/ogg;codecs=opus",
+/// The container types tried in order, with the file extension a take of
+/// that type is uploaded under: Chrome and Firefox record WebM, Safari
+/// (iPhone) records MP4.
+const RECORDING_TYPES: [(&str, &str); 4] = [
+    ("audio/webm;codecs=opus", "webm"),
+    ("audio/webm", "webm"),
+    ("audio/mp4", "m4a"),
+    ("audio/ogg;codecs=opus", "ogg"),
 ];
+
+/// The file name a recorded take of MIME type `mime` is uploaded under,
+/// e.g. `take.m4a` for `audio/mp4;codecs=mp4a.40.2`; WebM when the type
+/// is none of [`RECORDING_TYPES`].
+pub fn take_file_name(mime: &str) -> String {
+    let base = |mime: &str| mime.split(';').next().unwrap_or_default().trim().to_owned();
+    let extension = RECORDING_TYPES
+        .iter()
+        .find(|(known, _)| base(known) == base(mime))
+        .map_or("webm", |(_, extension)| extension);
+    format!("take.{extension}")
+}
 
 #[cfg(feature = "hydrate")]
 pub use browser::{Recording, upload};
@@ -74,7 +86,7 @@ mod browser {
         MediaStream, MediaStreamConstraints, RequestInit, Response,
     };
 
-    use super::{MIME_TYPES, MicError};
+    use super::{MicError, RECORDING_TYPES};
     use crate::recording_gate::{TAKE_FIELD, TakeOutcome};
 
     /// A take being recorded from the microphone.
@@ -110,9 +122,9 @@ mod browser {
                 .map_err(dom_error)?
                 .unchecked_into();
             let options = MediaRecorderOptions::new();
-            if let Some(mime) = MIME_TYPES
+            if let Some((mime, _)) = RECORDING_TYPES
                 .into_iter()
-                .find(|mime| MediaRecorder::is_type_supported(mime))
+                .find(|(mime, _)| MediaRecorder::is_type_supported(mime))
             {
                 options.set_mime_type(mime);
             }
@@ -208,7 +220,15 @@ mod browser {
 
 #[cfg(test)]
 mod tests {
-    use super::MicError;
+    use super::{MicError, take_file_name};
+
+    #[test]
+    fn a_take_is_uploaded_under_its_recorded_container() {
+        assert_eq!(take_file_name("audio/webm;codecs=opus"), "take.webm");
+        assert_eq!(take_file_name("audio/mp4;codecs=mp4a.40.2"), "take.m4a");
+        assert_eq!(take_file_name("audio/ogg;codecs=opus"), "take.ogg");
+        assert_eq!(take_file_name(""), "take.webm");
+    }
 
     #[test]
     fn a_refused_microphone_has_its_own_message() {
