@@ -27,7 +27,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 ## Status
 Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c), #60 (6aab32f).
 
-All tickets merged (#55–#61). Code review done 2026-12-06; findings and the keep list are in the scratchpad file review-54.md, being fixed by one implementer. Then: mark PR #63 ready (retarget to main once #53 merges), deploy, and hand #62 to the Operator.
+All tickets merged (#55–#61). Code review fixes merged (5f211aa). Left: mark PR #63 ready (retarget to main once #53 merges), deploy when the Operator says so, and the Operator's live check #62.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
@@ -55,4 +55,7 @@ All tickets merged (#55–#61). Code review done 2026-12-06; findings and the ke
 - **#60, delivery:** 360p clips are asked for inline (Google's default); 720p clips ask for `delivery: "uri"` with `store: true` (docs advise `uri` above 4 MB). Either answer form is read. A `uri` file is polled every 5 s for up to 5 min, always on the configured Gemini host with the key in a header.
 - **#60, limits:** each video call may take up to 10 min (no generation time documented); a model id without `@360p`/`@720p` is refused; the Indonesian picker notes for Omni were written by the implementer.
 - **#60, for the live check (#62):** real `uri`/file responses, clip sizes at 360p/720p, whether `store: true` is needed, generation time, and whether Omni accepts the `Api-Revision` header.
+- **Review fixes, Claude limit after a switch:** a call made with account A that hits the limit after B was activated (B not at its own limit) re-runs the step straight away with B; no pause or Telegram message then. Stand-ins report no account, so the limit or "Kredit habis" falls back to the active account.
+- **Review fixes, Google 429:** out of credit only when the message says spend cap, billing, prepay or credit; any other 429 (including `RESOURCE_EXHAUSTED` rate limits) is retried. 402 stays out of credit.
+- **Review fixes, regenerate at the Storyboard Gate:** out of credit shows "Kredit habis · provider, akun: pesan" at the Gate and sends one Telegram message (migration 0041); the Production stays at the Gate.
 - **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.
