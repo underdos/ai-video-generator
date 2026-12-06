@@ -319,6 +319,7 @@ pub fn gate_name(slug: &str) -> Option<&'static str> {
     match slug {
         "idea" => Some("Idea"),
         "story" => Some("Story"),
+        "recording" => Some("Recording"),
         "storyboard" => Some("Storyboard"),
         _ => None,
     }
@@ -385,6 +386,9 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("story", "waiting") => "Story Gate",
         ("story", "failed") => "Story",
         ("story", _) => "Story",
+        ("recording", "done") => "Rekaman selesai",
+        ("recording", "waiting") => "Recording Gate",
+        ("recording", _) => "Rekaman",
         ("voices", "done") => "Suara dibuat",
         ("voices", "running") => "Membuat suara",
         ("voices", _) => "Suara",
@@ -631,6 +635,7 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
             let label = match step.step.slug() {
                 "idea" => "Idea",
                 "story" => "Story",
+                "recording" => "Rekaman",
                 "voices" => "Suara",
                 "storyboard" => "Storyboard",
                 "visuals" => "Visual",

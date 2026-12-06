@@ -51,7 +51,33 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Clipboard", "DataTransfer", "EventSource", "HtmlAudioElement", "HtmlMediaElement", "MessageEvent", "Navigator"] }
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "BlobEvent",
+    "BlobPropertyBag",
+    "Clipboard",
+    "DataTransfer",
+    "DomException",
+    "EventSource",
+    "File",
+    "FileList",
+    "FormData",
+    "HtmlAudioElement",
+    "HtmlInputElement",
+    "HtmlMediaElement",
+    "MediaDevices",
+    "MediaRecorder",
+    "MediaRecorderOptions",
+    "MediaStream",
+    "MediaStreamConstraints",
+    "MediaStreamTrack",
+    "MessageEvent",
+    "Navigator",
+    "RequestInit",
+    "Response",
+] }
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
 wiremock = "0.6"
 
 [workspace.lints.rust]

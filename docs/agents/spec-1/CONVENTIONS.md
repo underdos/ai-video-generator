@@ -899,3 +899,28 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   keeps F0's 20 requests per 60 s window, on top of `ProviderConcurrency.azure` (`PROVIDER_CONCURRENCY_AZURE`, default 1).
 - Migration tests: `TestDb::migrated_before("<migration description>")` gives a database just before that migration;
   run the rest with `db::migrate`. The WebSocket mock for Azure is in `providers/tests/azure_speech.rs`.
+
+## Recording Gate, "Suara saya" (from spec #41 ticket #49)
+
+- `Step::Recording` (slug `recording`, label "Rekaman") sits between Story and Voices; `Gate::Recording` is its gate,
+  always `GateMode::Manual`, never shown in Review Gate settings (`review` false). Migration 0035 added the
+  `production_steps` row to every Production (done when its Story step was) and `lines.takes`. `Step::ALL` has 9 entries
+  now: test arrays of step states need one more.
+- A Line is Recorded when its resolved voice (`cast::voice_for`) is `VoiceId::operator()`:
+  `recording_gate::recorded_line_ids(conn, production, niche)`. The step advances without asking when there are none.
+  `operator` is never auto-assigned to a new Character; two Recurring Characters still can't both use it.
+- Studio API: `recording_gate(id) -> Option<RecordingGate>`, `record_take(id, line, &bytes) -> Take` (≤
+  `MAX_TAKE_BYTES`, audio sniffed by magic bytes, stored as `line-{id}/voice.{ext}`, Working File, words spread by
+  `providers::alignment::proportional` until #50), `finish_recording(id)` (refuses with `TakesMissing{missing}`).
+  After the gate, Voices voices only the TTS Lines and skips the fit loop when any Line is Recorded.
+- `ReopenLine.recorded`: a changed Recorded Line reopens at `Step::Recording` at no cost; Budget Pause "back to Story
+  Gate" resets from Recording.
+- `compositor.duration()` decodes the file when ffprobe has no duration (browser WebM from `MediaRecorder`).
+- Studio tests: `common::take(ms)` is a WAV tone; `Harness::work_through_gates` records every missing take with it and
+  passes the Recording Gate.
+- Web: `recording_gate` module (paths, `TAKE_ROUTE` `/media/rekaman/{production}/{line}` multipart field `file`,
+  answer JSON `TakeOutcome`), pages `RecordingGate` (`/produksi/:id/rekaman`) and `Teleprompter`
+  (`/produksi/:id/rekaman/:line`, Line = its global number). `recorder` module: `MicError` (any target) and, under
+  `hydrate`, `Recording::start/stop/cancel` and `upload`. `VoiceProviderKind::Operator` / `operator_voice_group()` adds
+  "Suara saya" to every picker. New web-sys features (MediaRecorder, FormData, fetch, ...) and `js-sys`,
+  `wasm-bindgen-futures` deps are hydrate-only.

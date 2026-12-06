@@ -183,7 +183,8 @@ async fn approving_from_the_page_reaches_studio() {
     assert_eq!(reply.body, r#""Done""#);
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Running);
-    assert_eq!(production.step, Step::Voices);
+    // Without Recorded Lines, the Recording step goes on by itself.
+    assert_eq!(production.step, Step::Recording);
     app.shutdown().await;
 }
 

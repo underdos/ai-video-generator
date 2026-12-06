@@ -208,7 +208,7 @@ impl Studio {
             BudgetDecision::BackToStoryGate => {
                 let later: Vec<Step> = Step::ALL
                     .into_iter()
-                    .skip_while(|each| *each != Step::Voices)
+                    .skip_while(|each| *each != Step::Recording)
                     .take_while(|each| *each != Step::Music)
                     .collect();
                 reset_steps(&mut tx, id, &later).await?;

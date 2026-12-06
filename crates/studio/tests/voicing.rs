@@ -318,7 +318,7 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
 
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.step, Step::Voices);
-    let voices = &production.steps[2];
+    let voices = &production.steps[3];
     assert_eq!(voices.step, Step::Voices);
     assert_eq!(voices.state, StepState::Running);
     let partly = voicing(studio, id).await;
@@ -340,5 +340,5 @@ async fn voicing_progress_shows_how_many_lines_are_voiced_so_far() {
     assert_within_tolerance(total, 15_000);
     let seconds = (total + 500) / 1000;
     let detail = format!("{lines} Line · 0:{seconds:02}");
-    assert_eq!(production.steps[2].detail.as_deref(), Some(detail.as_str()));
+    assert_eq!(production.steps[3].detail.as_deref(), Some(detail.as_str()));
 }

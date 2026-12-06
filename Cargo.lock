@@ -3958,6 +3958,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "http",
+ "js-sys",
  "leptos",
  "leptos_axum",
  "leptos_meta",
@@ -3969,6 +3970,7 @@ dependencies = [
  "time",
  "tracing",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

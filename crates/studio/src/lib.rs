@@ -26,6 +26,7 @@ mod pipeline;
 mod productions;
 mod provider_slots;
 mod quality_check;
+mod recording_gate;
 mod recurring_characters;
 mod reopen;
 mod retry;
@@ -104,6 +105,7 @@ pub use quality_check::{
     SceneQuality,
 };
 pub use queue::RetryPolicy;
+pub use recording_gate::{MAX_TAKE_BYTES, RecordingGate, RecordingGateError, RecordingLine, Take};
 pub use recurring_characters::{
     CharacterError, CharacterId, CharacterProblem, CharacterReference, CharacterSettings,
     CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,

@@ -24,11 +24,13 @@ use crate::{GateMode, ProductionId, StepState};
 pub enum Gate {
     Idea,
     Story,
+    /// Where the Operator records the Recorded Lines. Never on Autopilot.
+    Recording,
     Storyboard,
 }
 
 impl Gate {
-    pub const ALL: [Gate; 3] = [Gate::Idea, Gate::Story, Gate::Storyboard];
+    pub const ALL: [Gate; 4] = [Gate::Idea, Gate::Story, Gate::Recording, Gate::Storyboard];
 
     /// Stable identifier (its step's slug), stored with notifications.
     pub fn slug(self) -> &'static str {
@@ -44,6 +46,7 @@ impl Gate {
         match self {
             Gate::Idea => "Idea Gate",
             Gate::Story => "Story Gate",
+            Gate::Recording => "Recording Gate",
             Gate::Storyboard => "Storyboard Gate",
         }
     }
@@ -53,6 +56,7 @@ impl Gate {
         match self {
             Gate::Idea => Step::Idea,
             Gate::Story => Step::Story,
+            Gate::Recording => Step::Recording,
             Gate::Storyboard => Step::Storyboard,
         }
     }
@@ -77,6 +81,9 @@ pub(super) async fn review(
     let passed = match gate {
         Gate::Idea => idea::choose_top_idea(ctx, gate.label()).await?,
         Gate::Story => story::passes_content_rules(ctx, gate.label()).await?,
+        // Only the Operator can record their voice; the Recording step
+        // waits without asking here.
+        Gate::Recording => false,
         Gate::Storyboard => {
             // A Downgrade already fixed the budget overrun (US 66): note it
             // and go on. Only an overrun no Downgrade can fix pauses, as a

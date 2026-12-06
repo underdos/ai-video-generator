@@ -112,7 +112,7 @@ async fn reaching_the_monthly_spending_limit_halts_production_until_the_limit_is
     studio.approve_story(id).await.unwrap();
     studio.work_until_idle().await.unwrap();
     let paused = studio.production(id).await.unwrap().unwrap();
-    assert_eq!(paused.step, Step::Voices);
+    assert_eq!(paused.step, Step::Recording);
     assert!(paused.paused, "paused by the Monthly Spending Limit");
     assert_eq!(paused.spent, Cost::from_cents(4));
     assert!(priced.speech.spoken().is_empty(), "no Line was voiced");

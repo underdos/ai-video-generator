@@ -5,6 +5,9 @@
 //! timeline, ADR-0004). When the voiced total misses the Format's duration
 //! by more than ±10%, the writer trims or extends the Story and only the
 //! Lines it changed are voiced again (the duration-fit loop, US 55).
+//! Recorded Lines already have their take from the Recording Gate and are
+//! never voiced here; with any of them the Story is not fitted (ADR-0004):
+//! the Operator saw the total at the gate and decided.
 
 use providers::speech::SpeechRequest;
 use providers::voices::VoiceId;
@@ -24,13 +27,22 @@ const MAX_FITS: i32 = 2;
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     let target_ms = i64::from(ctx.production.format.duration_seconds) * 1000;
+    let mut conn = ctx.pool().acquire().await?;
+    let recorded = !crate::recording_gate::recorded_line_ids(
+        &mut conn,
+        ctx.production.id,
+        &ctx.production.niche,
+    )
+    .await?
+    .is_empty();
+    drop(conn);
     loop {
         let lines = voice_lines(ctx).await?;
         let total_ms = fit_scenes(ctx).await?;
         let within = within_tolerance(total_ms, target_ms);
         // A reopened Production keeps the Operator's edited Lines as they
         // are; its Scenes follow their new length instead.
-        if within || ctx.production.reopens > 0 || fits_so_far(ctx).await? >= MAX_FITS {
+        if within || recorded || ctx.production.reopens > 0 || fits_so_far(ctx).await? >= MAX_FITS {
             let tolerance = if within {
                 "dalam toleransi"
             } else {
@@ -94,9 +106,10 @@ async fn voice_lines(ctx: &StepContext<'_>) -> Result<usize, StepError> {
             })?,
         };
         let Some(key_provider) = voice.provider().key_provider() else {
-            return Err(ProviderError::fatal(
-                "Lines in the Operator's own voice are recorded, and recording is not available yet",
-            )
+            // A Recorded Line gets its voice at the Recording Gate.
+            return Err(ProviderError::fatal(format!(
+                "Line {number} direkam dengan suara Operator, tapi belum punya take"
+            ))
             .into());
         };
         let request = SpeechRequest {

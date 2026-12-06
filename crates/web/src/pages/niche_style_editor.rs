@@ -11,9 +11,9 @@ use crate::components::{
 };
 use crate::niche_style::{
     CheckMusicFolder, MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData,
-    NicheStyleFieldError, NicheStyleForm, SETTINGS_PATH, SaveNicheStyle, SaveNicheStyleOutcome,
-    VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind, list_voice_choices,
-    load_niche_style, made_on_demand, voice_provider_title,
+    NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle,
+    SaveNicheStyleOutcome, VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind,
+    list_voice_choices, load_niche_style, made_on_demand, voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -376,6 +376,7 @@ fn VoiceGroupList(
     let (pencil_id, tone) = match provider {
         VoiceProviderKind::ElevenLabs => ("KKXaG", BadgeTone::Neutral),
         VoiceProviderKind::Azure => ("hhSVo", BadgeTone::Success),
+        VoiceProviderKind::Operator => ("Jnc8t", BadgeTone::Accent),
     };
     let body = match group.state {
         VoiceGroupState::Listed(options) if options.is_empty() && missing.is_none() => {
@@ -383,7 +384,7 @@ fn VoiceGroupList(
                 VoiceProviderKind::ElevenLabs => {
                     " Tambahkan suara dari Voice Library ke akun ElevenLabs Anda."
                 }
-                VoiceProviderKind::Azure => "",
+                VoiceProviderKind::Azure | VoiceProviderKind::Operator => "",
             };
             view! {
                 <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
@@ -458,6 +459,7 @@ fn VoiceRow(option: VoiceOption, voice: RwSignal<Option<NarratorVoiceForm>>) -> 
         preview_url,
     } = option;
     let this = id.clone();
+    let operator = id == OPERATOR_VOICE;
     let selected = Memo::new(move |_| voice.with(|v| v.as_ref().is_some_and(|v| v.id == this)));
     let choose = {
         let (id, name) = (id.clone(), name.clone());
@@ -502,12 +504,25 @@ fn VoiceRow(option: VoiceOption, voice: RwSignal<Option<NarratorVoiceForm>>) -> 
                     {description}
                 </span>
             </span>
-            <AudioPlayer
-                on_demand=preview_url.as_deref().is_some_and(made_on_demand)
-                src=preview_url
-                label=preview_label
-                class="w-[180px]"
-            />
+            {if operator {
+                // Recorded by the Operator: nothing to preview (S6-04 `X72kOy`).
+                view! {
+                    <span class="shrink-0 text-[color:var(--text-muted)]" aria-hidden="true">
+                        <Icon name=IconName::Mic size=16 />
+                    </span>
+                }
+                    .into_any()
+            } else {
+                view! {
+                    <AudioPlayer
+                        on_demand=preview_url.as_deref().is_some_and(made_on_demand)
+                        src=preview_url
+                        label=preview_label
+                        class="w-[180px]"
+                    />
+                }
+                    .into_any()
+            }}
         </label>
     }
 }

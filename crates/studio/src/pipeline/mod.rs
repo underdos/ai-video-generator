@@ -21,6 +21,7 @@ mod music;
 mod places;
 mod publish_kit;
 mod quality;
+mod recording;
 mod references;
 mod story;
 mod storyboard;
@@ -96,6 +97,10 @@ pub enum Step {
     Idea,
     /// Story writing, ending at the Story Gate.
     Story,
+    /// The Recording Gate: the Operator records the Recorded Lines (those
+    /// spoken in the Operator's own voice). Passed at once when there are
+    /// none.
+    Recording,
     /// Voicing every Line and fitting Scene durations to the audio.
     Voices,
     /// Character References and one still per Scene, ending at the
@@ -112,9 +117,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 8] = [
+    pub const ALL: [Step; 9] = [
         Step::Idea,
         Step::Story,
+        Step::Recording,
         Step::Voices,
         Step::Storyboard,
         Step::Visuals,
@@ -128,6 +134,7 @@ impl Step {
         match self {
             Step::Idea => "idea",
             Step::Story => "story",
+            Step::Recording => "recording",
             Step::Voices => "voices",
             Step::Storyboard => "storyboard",
             Step::Visuals => "visuals",
@@ -148,6 +155,7 @@ impl Step {
         match self {
             Step::Idea => "Idea",
             Step::Story => "Story",
+            Step::Recording => "Rekaman",
             Step::Voices => "Suara",
             Step::Storyboard => "Storyboard",
             Step::Visuals => "Visual Scene",
@@ -476,6 +484,7 @@ async fn run_step(step: Step, ctx: &StepContext<'_>) -> Result<StepOutcome, Step
     match step {
         Step::Idea => idea::run(ctx).await,
         Step::Story => story::run(ctx).await,
+        Step::Recording => recording::run(ctx).await,
         Step::Voices => voices::run(ctx).await,
         Step::Storyboard => storyboard::run(ctx).await,
         Step::Visuals => visuals::run(ctx).await,

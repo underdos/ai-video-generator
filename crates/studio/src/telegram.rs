@@ -303,6 +303,9 @@ mod paths {
     pub fn storyboard_gate(id: i64) -> String {
         format!("/produksi/{id}/storyboard")
     }
+    pub fn recording_gate(id: i64) -> String {
+        format!("/produksi/{id}/rekaman")
+    }
     pub fn final_video(id: i64) -> String {
         format!("/produksi/{id}/final")
     }
@@ -831,6 +834,25 @@ impl Studio {
                             title: "✋ Idea Gate menunggu".into(),
                             lines,
                             buttons,
+                        }
+                    }
+                    Gate::Recording => {
+                        let Some(gate) = self.recording_gate(id).await? else {
+                            return Ok(None);
+                        };
+                        let mut lines = vec![format!("{niche} · “{title}”")];
+                        lines.push(format!(
+                            "{} Line menunggu rekaman suara Anda",
+                            gate.missing_takes()
+                        ));
+                        let open = link("Buka Recording Gate ↗", paths::recording_gate(id.get()));
+                        if open.is_none() {
+                            lines.push("Buka Recording Gate di web UI untuk merekam.".into());
+                        }
+                        Message {
+                            title: "🎙️ Naskah siap direkam".into(),
+                            lines,
+                            buttons: open.map(|b| vec![b]).into_iter().collect(),
                         }
                     }
                     Gate::Storyboard => {

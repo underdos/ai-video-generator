@@ -1,11 +1,12 @@
 //! The `serve` role's HTTP surface: health endpoint, Production files,
-//! Character References (served and uploaded), live Production updates, and the Leptos UI, all behind the access guard.
+//! Character References (served and uploaded), Recording Gate takes, live
+//! Production updates, and the Leptos UI, all behind the access guard.
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, FromRef, Multipart, Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use db::PgPool;
 use leptos::config::LeptosOptions;
@@ -15,6 +16,8 @@ use serde_json::{Value, json};
 use studio::{CharacterError, MAX_REFERENCE_UPLOAD_BYTES, Studio};
 use tower_http::services::ServeFile;
 use tower_http::trace::TraceLayer;
+use web::recording_gate::TakeOutcome;
+use web::recording_gate::convert::take_outcome;
 use web::recurring_characters::{CHARACTER_REFERENCE_ROUTE, UPLOAD_FIELD, UploadOutcome};
 
 use crate::access;
@@ -68,6 +71,12 @@ pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -
                 .layer(DefaultBodyLimit::max(
                     MAX_REFERENCE_UPLOAD_BYTES + 64 * 1024,
                 )),
+        )
+        .route(
+            web::recording_gate::TAKE_ROUTE,
+            post(upload_take)
+                // Room for the take and the multipart framing around it.
+                .layer(DefaultBodyLimit::max(studio::MAX_TAKE_BYTES + 64 * 1024)),
         )
         .route(web::niche_style::VOICE_PREVIEW_ROUTE, get(voice_preview))
         .route(web::live::LIVE_PATH, get(live::events))
@@ -196,6 +205,34 @@ async fn upload_character_reference(
         Err(outcome) => outcome,
     };
     Redirect::to(&outcome.redirect(niche, id)).into_response()
+}
+
+/// `POST /media/rekaman/{production}/{line}` (multipart, field `file`): a
+/// take for a Recorded Line, recorded in the browser or uploaded as a
+/// file. Answers with a JSON `TakeOutcome`.
+async fn upload_take(
+    State(studio): State<Studio>,
+    Path((production, line)): Path<(i64, i64)>,
+    mut form: Multipart,
+) -> Json<TakeOutcome> {
+    let outcome = match uploaded_take(&mut form).await {
+        Ok(Some(bytes)) => take_outcome(
+            studio
+                .record_take(production.into(), line.into(), &bytes)
+                .await,
+        ),
+        Ok(None) => TakeOutcome::Unsupported,
+        Err(outcome) => outcome,
+    };
+    Json(outcome)
+}
+
+/// The bytes of the form's take field, if it has one.
+async fn uploaded_take(form: &mut Multipart) -> Result<Option<Vec<u8>>, TakeOutcome> {
+    uploaded_file(form).await.map_err(|outcome| match outcome {
+        UploadOutcome::TooLarge => TakeOutcome::TooLarge,
+        _ => TakeOutcome::Failed,
+    })
 }
 
 /// The bytes of the form's `file` field, if it has one.

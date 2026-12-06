@@ -59,6 +59,8 @@ impl ReviewGateSettings {
         match gate {
             Gate::Idea => self.idea,
             Gate::Story => self.story,
+            // Autopilot cannot record the Operator's voice.
+            Gate::Recording => GateMode::Manual,
             Gate::Storyboard => self.storyboard,
         }
     }

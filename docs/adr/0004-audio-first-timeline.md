@@ -5,3 +5,7 @@ Voices are generated right after the **Story** is approved and before any visual
 ## Considered Options
 
 - **Visual-first** (generate clips, then fit speech to them): speech would need to be sped up, slowed down, or padded with silence to match fixed 5s/10s clip lengths, which sounds unnatural. Visuals are also far more expensive to redo than voices.
+
+## Amendment: Recorded Lines are not fitted (spec #41)
+
+A **Recorded Line** is spoken by the **Operator**, so its length is whatever the take is. When a **Production** has any **Recorded Line**, the ±10% check is shown at the **Recording Gate** as guidance only, and the automatic trim-or-extend loop is skipped after voicing: re-writing the **Story** would throw away takes the **Operator** already recorded. The visuals still follow the audio as above.

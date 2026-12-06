@@ -14,6 +14,7 @@ pub enum IconName {
     CalendarClock,
     Check,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     CircleAlert,
     CircleCheck,
@@ -286,6 +287,7 @@ pub fn Icon(
             <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
         }
         .into_any(),
+        IconName::ChevronLeft => view! { <path d="m15 18-6-6 6-6" /> }.into_any(),
         IconName::ChevronRight => view! { <path d="m9 18 6-6-6-6" /> }.into_any(),
         IconName::Clapperboard => view! {
             <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />

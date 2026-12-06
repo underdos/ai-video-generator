@@ -569,3 +569,30 @@ async fn the_last_frame_of_a_clip_can_start_the_next() {
         "the last frame is blue ({r:.0}, {b:.0})"
     );
 }
+
+#[tokio::test]
+async fn a_browser_recording_without_a_stated_duration_is_timed_by_decoding_it() {
+    let dir = TempDir::new();
+    // Streamed WebM, as a browser's MediaRecorder writes it: the container
+    // never says how long it is.
+    let (webm, _) = ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:d=2.5",
+        "-c:a",
+        "libopus",
+        "-f",
+        "webm",
+        "pipe:1",
+    ]);
+    let take = dir.join("take.webm");
+    std::fs::write(&take, webm).unwrap();
+
+    let duration = Compositor::default().duration(&take).await.unwrap();
+
+    assert!(
+        duration.abs_diff(Duration::from_millis(2_500)) < Duration::from_millis(60),
+        "{duration:?}"
+    );
+}

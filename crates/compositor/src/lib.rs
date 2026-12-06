@@ -308,7 +308,8 @@ impl Compositor {
         Ok(())
     }
 
-    /// The playing time of an audio or video file.
+    /// The playing time of an audio or video file. A file whose container
+    /// does not say (a browser's WebM recording) is decoded to find out.
     pub async fn duration(&self, file: &Path) -> Result<Duration, CompositorError> {
         let output = run(
             &self.ffprobe,
@@ -328,10 +329,30 @@ impl Compositor {
         .await?;
         let json: serde_json::Value = serde_json::from_slice(&output)
             .map_err(|error| CompositorError::Probe(error.to_string()))?;
-        json["format"]["duration"]
+        let stated = json["format"]["duration"]
             .as_str()
             .and_then(|seconds| seconds.parse::<f64>().ok())
-            .map(Duration::from_secs_f64)
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .map(Duration::from_secs_f64);
+        match stated {
+            Some(duration) => Ok(duration),
+            None => self.decoded_duration(file).await,
+        }
+    }
+
+    /// The playing time of `file`'s first audio stream, by decoding it.
+    async fn decoded_duration(&self, file: &Path) -> Result<Duration, CompositorError> {
+        let mut args = Args::default();
+        args.push(["-hide_banner", "-nostats", "-v", "error", "-i"]);
+        args.path(file);
+        args.push(["-map", "0:a:0", "-f", "null", "-progress", "pipe:1", "-"]);
+        let output = run(&self.ffmpeg, args.0).await?;
+        String::from_utf8_lossy(&output)
+            .lines()
+            .filter_map(|line| line.strip_prefix("out_time_us="))
+            .filter_map(|micros| micros.trim().parse::<u64>().ok())
+            .next_back()
+            .map(Duration::from_micros)
             .ok_or_else(|| CompositorError::Probe("duration".into()))
     }
 

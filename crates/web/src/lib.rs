@@ -17,6 +17,8 @@ pub mod pages;
 pub mod password_strength;
 pub mod productions;
 pub mod quality_check;
+pub mod recorder;
+pub mod recording_gate;
 pub mod recurring_characters;
 pub mod reopen;
 pub mod review_gates;
@@ -38,9 +40,9 @@ use live::on_production_change;
 use pages::{
     EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates, EditNicheSchedule,
     EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList,
-    NotFound, ProductionDetail, Productions, Reopen, SettingsApiKeys, SettingsClaude,
-    SettingsPassword, SettingsTelegram, SetupApiKeys, SetupPassword, Spending, StoryGate,
-    StoryboardGate,
+    NotFound, ProductionDetail, Productions, RecordingGate, Reopen, SettingsApiKeys,
+    SettingsClaude, SettingsPassword, SettingsTelegram, SetupApiKeys, SetupPassword, Spending,
+    StoryGate, StoryboardGate, Teleprompter,
 };
 use spending::load_spending_meter;
 
@@ -93,6 +95,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("produksi/:id/ide") view=IdeaGate />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
                     <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />
+                    <Route path=path!("produksi/:id/rekaman") view=RecordingGate />
+                    <Route path=path!("produksi/:id/rekaman/:line") view=Teleprompter />
                     <Route path=path!("niche") view=NicheList />
                     <Route path=path!("niche/baru") view=NewNiche />
                     <Route path=path!("niche/:id") view=EditNiche />

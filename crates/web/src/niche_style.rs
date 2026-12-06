@@ -144,12 +144,13 @@ pub struct VoiceOption {
     pub preview_url: Option<String>,
 }
 
-/// Who speaks a voice; mirrors `studio::VoiceProvider` (the Operator's
-/// own voice is not offered yet).
+/// Who speaks a voice; mirrors `studio::VoiceProvider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VoiceProviderKind {
     ElevenLabs,
     Azure,
+    /// The Operator's own voice, recorded at the Recording Gate.
+    Operator,
 }
 
 impl VoiceProviderKind {
@@ -158,6 +159,7 @@ impl VoiceProviderKind {
         match self {
             VoiceProviderKind::ElevenLabs => "ElevenLabs",
             VoiceProviderKind::Azure => "Azure Speech",
+            VoiceProviderKind::Operator => "Suara saya",
         }
     }
 
@@ -166,7 +168,27 @@ impl VoiceProviderKind {
         match self {
             VoiceProviderKind::ElevenLabs => "Berbayar",
             VoiceProviderKind::Azure => "Gratis F0",
+            VoiceProviderKind::Operator => "Rekaman",
         }
+    }
+}
+
+/// The stored id of the Operator's own voice (`studio::VoiceId::OPERATOR`).
+pub const OPERATOR_VOICE: &str = "operator";
+
+/// The Operator's own voice in pickers (S6-04 `X72kOy`), never assigned
+/// automatically (US 15).
+pub fn operator_voice_group() -> VoiceGroupView {
+    VoiceGroupView {
+        provider: VoiceProviderKind::Operator,
+        state: VoiceGroupState::Listed(vec![VoiceOption {
+            id: OPERATOR_VOICE.to_owned(),
+            name: "Suara saya (rekaman)".to_owned(),
+            description: "Anda merekam setiap Line di Recording Gate. Pipeline berhenti sampai \
+                          semua terekam."
+                .to_owned(),
+            preview_url: None,
+        }]),
     }
 }
 
@@ -229,10 +251,12 @@ pub fn made_on_demand(url: &str) -> bool {
 }
 
 /// The display name of a stored voice id's provider ("ElevenLabs",
-/// "Azure Speech"), from its prefix.
+/// "Azure Speech", "Suara saya"), from its prefix.
 pub fn voice_provider_title(id: &str) -> &'static str {
     if id.starts_with("azure:") {
         VoiceProviderKind::Azure.title()
+    } else if id == OPERATOR_VOICE {
+        VoiceProviderKind::Operator.title()
     } else {
         VoiceProviderKind::ElevenLabs.title()
     }
@@ -302,8 +326,8 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
 }
 
 /// Voices for `language`, grouped by provider (ElevenLabs, then Azure
-/// Speech): `POST /api/niche/voices`. A provider without a saved key is
-/// listed as unavailable.
+/// Speech, then the Operator's own voice): `POST /api/niche/voices`. A
+/// provider without a saved key is listed as unavailable.
 #[server(endpoint = "niche/voices")]
 pub async fn list_voice_choices(language: String) -> Result<Vec<VoiceGroupView>, ServerFnError> {
     use studio::{Language, VoiceProvider};
@@ -341,6 +365,7 @@ pub async fn list_voice_choices(language: String) -> Result<Vec<VoiceGroupView>,
             };
             Some(VoiceGroupView { provider, state })
         })
+        .chain(std::iter::once(operator_voice_group()))
         .collect())
 }
 

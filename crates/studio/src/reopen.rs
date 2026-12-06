@@ -99,6 +99,9 @@ pub struct ReopenLine {
     pub text: String,
     /// How long it is voiced.
     pub duration: Duration,
+    /// Spoken in the Operator's own voice: a change is recorded again at
+    /// the Recording Gate, at no cost.
+    pub recorded: bool,
 }
 
 /// What the Operator changes when reopening a Production.
@@ -455,12 +458,19 @@ impl Studio {
             }
             let line = &options.lines[index];
             let (_, voice, mixed) = &finished.line_assets[index];
-            plan.cost += options.line_cost(&change.text);
             plan.replaced.extend(voice.iter().chain(mixed).cloned());
             plan.replaced.insert(VOICE_TRACK.to_owned());
-            plan.summary
-                .push(format!("edit Line di Scene {}", line.scene));
-            starts_at(&mut plan, Step::Voices);
+            if line.recorded {
+                // The Operator records it again at the Recording Gate.
+                plan.summary
+                    .push(format!("rekam ulang Line di Scene {}", line.scene));
+                starts_at(&mut plan, Step::Recording);
+            } else {
+                plan.cost += options.line_cost(&change.text);
+                plan.summary
+                    .push(format!("edit Line di Scene {}", line.scene));
+                starts_at(&mut plan, Step::Voices);
+            }
         }
         for change in &changes.scenes {
             let index = options
@@ -612,6 +622,8 @@ impl Studio {
         .bind(id.get())
         .fetch_all(&mut *conn)
         .await?;
+        let recorded =
+            crate::recording_gate::recorded_line_ids(&mut *conn, id, &record.niche).await?;
         let mut lines = Vec::with_capacity(line_rows.len());
         let mut line_assets = Vec::with_capacity(line_rows.len());
         for row in &line_rows {
@@ -625,6 +637,7 @@ impl Studio {
                 duration: Duration::from_millis(
                     u64::try_from(duration_ms.unwrap_or(0)).unwrap_or(0),
                 ),
+                recorded: recorded.contains(&line.get()),
             });
             line_assets.push((
                 line,
