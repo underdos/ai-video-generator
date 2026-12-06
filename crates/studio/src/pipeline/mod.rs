@@ -274,6 +274,9 @@ pub(crate) struct StepContext<'a> {
     /// Whether this is the job's last attempt: a failure now, even one
     /// worth retrying, is final.
     pub last_attempt: bool,
+    /// The Scene (1-based) the step is making, 0 when none; see
+    /// [`StepContext::at_scene`].
+    pub scene: std::sync::atomic::AtomicU32,
 }
 
 /// The providers for one paid call, from [`StepContext::paid`]. Keep it
@@ -367,6 +370,21 @@ impl StepContext<'_> {
 
     pub fn now(&self) -> OffsetDateTime {
         self.studio.clock.now()
+    }
+
+    /// Notes that the step is now making Scene `number`, so a stop for lack
+    /// of credit can say where it goes on from (spec #54, US 25).
+    pub fn at_scene(&self, number: u32) {
+        self.scene
+            .store(number, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The Scene the step was making last, if any.
+    pub fn scene(&self) -> Option<u32> {
+        match self.scene.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            number => Some(number),
+        }
     }
 
     pub async fn begin(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
@@ -589,6 +607,7 @@ impl Studio {
             production: record,
             step,
             last_attempt: self.retry_policy.retry_at(job, now).is_none(),
+            scene: Default::default(),
         };
         match run_step(step, &ctx).await {
             Ok(outcome) => {
@@ -603,7 +622,10 @@ impl Studio {
                 self.pause_for_claude_limit(job, production, step, until)
                     .await
             }
-            Err(error) => self.step_failed(job, production, step, error).await,
+            Err(error) => {
+                let scene = ctx.scene();
+                self.step_failed(job, production, step, error, scene).await
+            }
         }
     }
 
@@ -787,9 +809,21 @@ impl Studio {
         production: ProductionId,
         step: Step,
         error: StepError,
+        scene: Option<u32>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
-        let message = error.to_string();
+        let out_of_credit = match &error {
+            StepError::Provider(ProviderError {
+                out_of_credit: Some(provider),
+                message,
+                ..
+            }) => Some(self.out_of_credit(*provider, message, scene).await?),
+            _ => None,
+        };
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
         if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), step = step.slug(), %message, "step failed; retrying");
             let mut tx = self.pool.begin().await?;
@@ -820,14 +854,33 @@ impl Studio {
         )
         .await?;
         sqlx::query(
-            "UPDATE productions SET status = 'failed', error = $2, updated_at = $3 WHERE id = $1",
+            "UPDATE productions SET status = 'failed', error = $2, updated_at = $3, \
+             out_of_credit_provider = $4, out_of_credit_account = $5, \
+             out_of_credit_message = $6, out_of_credit_scene = $7 WHERE id = $1",
         )
         .bind(production.get())
         .bind(&message)
         .bind(now)
+        .bind(out_of_credit.as_ref().map(|stop| stop.provider.slug()))
+        .bind(
+            out_of_credit
+                .as_ref()
+                .and_then(|stop| stop.account.as_deref()),
+        )
+        .bind(out_of_credit.as_ref().map(|stop| stop.message.as_str()))
+        .bind(
+            out_of_credit
+                .as_ref()
+                .and_then(|stop| stop.scene)
+                .map(|scene| i32::try_from(scene).unwrap_or(i32::MAX)),
+        )
         .execute(&mut *tx)
         .await?;
-        log_event(&mut tx, production, step, &format!("Gagal: {message}"), now).await?;
+        let note = match out_of_credit {
+            Some(_) => message.clone(),
+            None => format!("Gagal: {message}"),
+        };
+        log_event(&mut tx, production, step, &note, now).await?;
         notify(&mut tx, production, NotificationEvent::Failed, now).await?;
         admit(&mut tx, now).await?;
         if Queue::fail(&mut tx, job, &message, now).await? {
@@ -857,6 +910,7 @@ impl Studio {
             production: record,
             step: Step::Storyboard,
             last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
+            scene: Default::default(),
         };
         let result = match what {
             Regeneration::Still => storyboard::regenerate(&ctx, item).await,

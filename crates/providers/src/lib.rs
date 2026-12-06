@@ -107,6 +107,11 @@ pub struct ProviderError {
     /// when the limit resets. The call is worth repeating then, and not
     /// before (ADR-0007).
     pub usage_limit_until: Option<time::OffsetDateTime>,
+    /// Set when the provider refused because the active account is out of
+    /// credit (spec #54, US 23): which provider. Always fatal; the
+    /// Production stops as "Kredit habis" until the Operator tops up or
+    /// activates another account.
+    pub out_of_credit: Option<Provider>,
 }
 
 impl ProviderError {
@@ -115,6 +120,7 @@ impl ProviderError {
             retryable: true,
             message: message.into(),
             usage_limit_until: None,
+            out_of_credit: None,
         }
     }
 
@@ -123,6 +129,7 @@ impl ProviderError {
             retryable: false,
             message: message.into(),
             usage_limit_until: None,
+            out_of_credit: None,
         }
     }
 
@@ -135,6 +142,18 @@ impl ProviderError {
             retryable: true,
             message: message.into(),
             usage_limit_until: Some(resets_at),
+            out_of_credit: None,
+        }
+    }
+
+    /// `provider` refused because the active account has no credit left:
+    /// fatal, never retried.
+    pub fn out_of_credit(provider: Provider, message: impl Into<String>) -> Self {
+        Self {
+            retryable: false,
+            message: message.into(),
+            usage_limit_until: None,
+            out_of_credit: Some(provider),
         }
     }
 

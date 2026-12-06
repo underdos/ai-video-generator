@@ -70,6 +70,20 @@ impl Provider {
         }
     }
 
+    /// Its name in messages to the Operator ("fal.ai: saldo akun ... habis").
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::Anthropic => "Anthropic",
+            Provider::Fal => "fal.ai",
+            Provider::Google => "Google Gemini",
+            Provider::ElevenLabs => "ElevenLabs",
+            Provider::YouTube => "YouTube",
+            Provider::AzureSpeech => "Azure Speech",
+            Provider::Telegram => "Telegram",
+            Provider::ClaudeSubscription => "Claude",
+        }
+    }
+
     /// Whether the provider's key works only in a region, which is saved
     /// with it (see [`Credentials`]).
     pub fn needs_region(self) -> bool {

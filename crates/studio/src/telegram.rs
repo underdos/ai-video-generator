@@ -916,7 +916,11 @@ impl Studio {
                 let mut row = vec![TelegramAction::RetryProduction(id).button("Coba lagi")];
                 row.extend(link("Buka di web ↗", paths::production(id.get())));
                 Message {
-                    title: "⛔ Produksi gagal".into(),
+                    title: if production.out_of_credit.is_some() {
+                        "⛔ Kredit habis".into()
+                    } else {
+                        "⛔ Produksi gagal".into()
+                    },
                     lines: vec![
                         niche,
                         format!("“{title}” · {} ({error})", production.step.label()),

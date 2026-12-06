@@ -358,6 +358,48 @@ async fn a_refused_key_is_fatal_and_never_repeated() {
 }
 
 #[tokio::test]
+async fn an_exhausted_balance_or_a_locked_user_is_out_of_credit() {
+    for body in [
+        include_str!("recorded/fal/exhausted_balance.json"),
+        include_str!("recorded/fal/user_locked.json"),
+    ] {
+        let server = MockServer::start().await;
+        mount_submit(&server, "fal-ai/flux/dev", recorded(&server, 403, body)).await;
+
+        let error = images(&server, Some(KEY))
+            .generate(&still_request("fal-ai/flux/dev"))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.out_of_credit, Some(Provider::Fal), "{error:?}");
+        assert!(!error.retryable, "{error:?}");
+        assert!(error.message.contains("403 Forbidden"), "{error:?}");
+        assert!(error.message.contains("Exhausted balance"), "{error:?}");
+    }
+}
+
+#[tokio::test]
+async fn other_refusals_and_outages_are_not_out_of_credit() {
+    for (status, body, retryable) in [
+        (403, include_str!("recorded/fal/forbidden.json"), false),
+        (401, include_str!("recorded/fal/unauthorized.json"), false),
+        (429, include_str!("recorded/fal/rate_limited.json"), true),
+        (503, "upstream connect error", true),
+    ] {
+        let server = MockServer::start().await;
+        mount_submit(&server, "fal-ai/flux/dev", recorded(&server, status, body)).await;
+
+        let error = images(&server, Some(KEY))
+            .generate(&still_request("fal-ai/flux/dev"))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.out_of_credit, None, "{error:?}");
+        assert_eq!(error.retryable, retryable, "{error:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_rate_limit_is_retryable() {
     let server = MockServer::start().await;
     let limited = include_str!("recorded/fal/rate_limited.json");

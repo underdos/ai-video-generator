@@ -1014,11 +1014,26 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   the Claude tab (`TokenAccounts` `buW4q`, alert `EifVc`); `KeyProvider::secret_noun()` / `account_secret_label()`
   word the forms ("token" vs "API key").
 
+## Out of credit, "Kredit habis" (from spec #54 ticket #59)
+
+- `ProviderError::out_of_credit(provider, message)` sets `out_of_credit: Some(provider)` (always fatal). Mapped in one
+  place per provider: fal `fal.rs::classify` (403 "Exhausted balance"/"User is locked"), Anthropic `claude.rs::post_messages`
+  (400 "credit balance is too low"), ElevenLabs `music::refusal` (`detail.status == "quota_exceeded"`). A new adapter
+  (Google) returns it from its own error mapping.
+- The pipeline's `step_failed` records it: `productions.out_of_credit_{provider,account,message,scene}` (migration 0040),
+  reason `Kredit habis · fal.ai, akun “Pribadi”: <message>` in `error`, the step detail and the activity log; Telegram's
+  `failed` message is titled "⛔ Kredit habis". `retry_production` clears the columns. `Production.out_of_credit`
+  (`studio::OutOfCredit`, only while failed); `Provider::name()` is the provider's name in messages.
+- A step that makes Scenes calls `ctx.at_scene(number)` before each Scene's paid call, so the stop says where it goes on
+  from (storyboard stills and visuals clips do).
+- Web: `FailureView.out_of_credit: Option<OutOfCreditView>`; `FailureCard` renders S7-04 `w5YWW` for it (title,
+  `detail()`, `resume_note()`, "Buka API Keys" → `/pengaturan`) and the status Badge reads "Kredit habis" (warning).
+
 ## Google Gemini (from spec #54, #58)
 
 - `Provider::Google` (slug `google`, in `Provider::ALL`), `MediaProvider::Google`, `ProviderEndpoints.google`, `ProviderConcurrency.google` (`PROVIDER_CONCURRENCY_GOOGLE`, default 2).
 - `providers::google::Interactions` is the shared client of `POST /v1beta/interactions` (key header, `Api-Revision`, error mapping). `Interaction::output("image" | "video")` decodes the first inline block of the `model_output` steps. #60's video adapter reuses it and adds `uri` delivery.
-- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, 429 `RESOURCE_EXHAUSTED`) is made only by `providers::google::out_of_credit`, so #59 sets its flag there.
+- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, 429 `RESOURCE_EXHAUSTED`) is made only by `providers::google::out_of_credit` (`ProviderError::out_of_credit(Provider::Google, ..)`).
 - Google model ids are `google:<model>@<variant>`, e.g. `google:gemini-3.1-flash-image@0.5K`. The adapter refuses unknown models or variants before calling.
 - Paid image and video calls take the concurrency slot of the Niche's model provider: `NicheStyle::image_provider()` / `video_provider()`. Don't hard-code `Provider::Fal`.
 - `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind. Google has no video group until #60.

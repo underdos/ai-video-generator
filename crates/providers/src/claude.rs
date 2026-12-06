@@ -239,6 +239,11 @@ async fn post_messages(
     let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
         let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && message.contains("credit balance is too low")
+        {
+            return Err(ProviderError::out_of_credit(Provider::Anthropic, message));
+        }
         return Err(ProviderError::from_status(status, message));
     }
     Ok(answer)

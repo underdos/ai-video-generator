@@ -408,6 +408,7 @@ pub(super) async fn make_motion_clip(
     scene: &PlannedScene,
     model: &str,
 ) -> Result<Vec<String>, StepError> {
+    ctx.at_scene(scene.number);
     let video = ctx.providers().video.as_ref();
     let lengths = clip_lengths(scene.duration, video.longest_clip(model));
     let count = lengths.len();

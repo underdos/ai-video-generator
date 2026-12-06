@@ -107,10 +107,10 @@ fn refusal(status: StatusCode, body: &Value, key: &str) -> ProviderError {
 
 /// Google refused for lack of credit: fatal, because retrying cannot
 /// succeed until the Operator tops up or activates another account. The
-/// one place a Google out-of-credit error is made.
-// TODO(#59): set ProviderError's out_of_credit flag here.
+/// one place a Google out-of-credit error is made; the pipeline names the
+/// provider and account ("Kredit habis").
 fn out_of_credit(reason: &str) -> ProviderError {
-    ProviderError::fatal(format!("{NAME}: out of credit: {reason}"))
+    ProviderError::out_of_credit(Provider::Google, format!("{NAME}: {reason}"))
 }
 
 fn request_failed(error: &reqwest::Error) -> ProviderError {

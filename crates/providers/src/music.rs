@@ -185,14 +185,17 @@ pub(crate) fn request_failed(error: &reqwest::Error) -> ProviderError {
 }
 
 /// An error answer to a request for `what` (e.g. `the music`): busy or
-/// down is worth retrying; a refused key, an exhausted quota, a refused
-/// prompt, or an invalid request is not.
+/// down is worth retrying; a refused key, a refused prompt, or an invalid
+/// request is not; an exhausted quota (`quota_exceeded`) is out of credit.
 pub(crate) fn refusal(what: &str, status: StatusCode, body: &[u8], key: &str) -> ProviderError {
     let json: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let message = format!(
         "ElevenLabs refused {what}: {}",
         redact(&describe(status, &json), key)
     );
+    if json.pointer("/detail/status").and_then(Value::as_str) == Some("quota_exceeded") {
+        return ProviderError::out_of_credit(Provider::ElevenLabs, message);
+    }
     ProviderError::from_status(status, message)
 }
 

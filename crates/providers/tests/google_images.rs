@@ -256,10 +256,10 @@ async fn a_depleted_prepay_balance_is_out_of_credit_and_not_retried() {
     let error = refusal(402, include_str!("recorded/google/payment_required.json")).await;
 
     assert!(!error.retryable, "{error:?}");
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
     assert_eq!(
         error.message,
-        "Google Gemini: out of credit: 402 Payment Required: \
-         Your Prepay credit balance is depleted."
+        "Google Gemini: 402 Payment Required: Your Prepay credit balance is depleted."
     );
 }
 
@@ -268,10 +268,10 @@ async fn a_spend_cap_is_out_of_credit_and_not_retried() {
     let error = refusal(429, include_str!("recorded/google/spend_cap.json")).await;
 
     assert!(!error.retryable, "{error:?}");
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
     assert_eq!(
         error.message,
-        "Google Gemini: out of credit: 429 Too Many Requests: \
-         Your project has exceeded its spend cap."
+        "Google Gemini: 429 Too Many Requests: Your project has exceeded its spend cap."
     );
 }
 
@@ -280,7 +280,7 @@ async fn a_per_minute_rate_limit_is_retried() {
     let error = refusal(429, include_str!("recorded/google/rate_limited.json")).await;
 
     assert!(error.retryable, "{error:?}");
-    assert!(!error.message.contains("out of credit"), "{error:?}");
+    assert_eq!(error.out_of_credit, None, "{error:?}");
 }
 
 #[tokio::test]
@@ -288,7 +288,7 @@ async fn a_daily_quota_is_retried_later() {
     let error = refusal(429, include_str!("recorded/google/quota_exceeded.json")).await;
 
     assert!(error.retryable, "{error:?}");
-    assert!(!error.message.contains("out of credit"), "{error:?}");
+    assert_eq!(error.out_of_credit, None, "{error:?}");
 }
 
 #[tokio::test]
@@ -300,7 +300,7 @@ async fn a_rejected_or_unpermitted_key_is_fatal() {
         let error = refusal(status, body).await;
 
         assert!(!error.retryable, "{status}: {error:?}");
-        assert!(!error.message.contains("out of credit"), "{error:?}");
+        assert_eq!(error.out_of_credit, None, "{error:?}");
         assert!(error.message.starts_with("Google Gemini: "), "{error:?}");
     }
 }
