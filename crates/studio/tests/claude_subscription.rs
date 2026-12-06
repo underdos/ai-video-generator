@@ -15,10 +15,19 @@ use providers::telegram::{Chat, StandInTelegram};
 use providers::{Cost, Provider, ProviderError, Providers};
 use studio::{
     Capability, ChatLink, ClaudeTokenStatus, Clock, MasterKey, ProductionId, ProductionStatus,
-    SaveClaudeTokenError, StartProduction, Step, StepState, Studio, Usd,
+    ProviderAccount, ProviderAccountError, StartProduction, Step, StepState, Studio, Usd,
 };
 
 const TOKEN: &str = "sk-ant-oat01-Zq3vB7nM2kL9pX4tR8wY1cF6hJ0sD5gA2eU7iO3lK9mN4bV8xC1zQ8vZ";
+const OFFICE_TOKEN: &str = "sk-ant-oat01-Hc5nT1wQ7rV3yB9mK2pL6dF0sG4jA8eU1iO5lX3zN7vC9bM2xQm3Tc";
+
+/// Tests and saves a subscription token as account `label`.
+async fn add_token(studio: &Studio, label: &str, token: &str) -> ProviderAccount {
+    studio
+        .add_provider_account(Provider::ClaudeSubscription, label, token, None)
+        .await
+        .unwrap()
+}
 
 async fn start(studio: &Studio) -> ProductionId {
     let niche = short_niche(studio).await;
@@ -82,7 +91,7 @@ async fn a_production_at_the_usage_limit_pauses_until_the_reset_and_resumes_by_i
     with_checker(&mut harness, &StandInTokenChecker::new());
     let (harness, telegram) = linked(harness).await;
     let Harness { studio, clock, .. } = &harness;
-    studio.save_claude_token(TOKEN).await.unwrap();
+    add_token(studio, "Pribadi", TOKEN).await;
     let resets_at = clock.now() + time::Duration::hours(2);
     writer.script().fail_next(
         1,
@@ -321,10 +330,16 @@ async fn a_subscription_token_is_tested_on_save_stored_encrypted_and_shown_maske
         ClaudeTokenStatus::Missing
     );
 
-    let settings = studio
-        .save_claude_token(&format!("  {TOKEN}\n"))
+    studio
+        .add_provider_account(
+            Provider::ClaudeSubscription,
+            "Pribadi",
+            &format!("  {TOKEN}\n"),
+            None,
+        )
         .await
         .unwrap();
+    let settings = studio.claude_settings().await.unwrap();
 
     assert_eq!(checker.checked(), [TOKEN]);
     assert_eq!(settings.token.as_deref(), Some("••••••••Q8vZ"));
@@ -355,9 +370,12 @@ async fn a_rejected_token_is_not_saved_and_a_limited_one_shows_its_reset() {
     checker.answer(TokenCheck::Rejected {
         reason: "Failed to authenticate. API Error: 401 OAuth access token is invalid.".into(),
     });
+    let add = |token: &'static str| {
+        studio.add_provider_account(Provider::ClaudeSubscription, "Pribadi", token, None)
+    };
     assert!(matches!(
-        studio.save_claude_token(TOKEN).await,
-        Err(SaveClaudeTokenError::Rejected { reason }) if reason.contains("401")
+        add(TOKEN).await,
+        Err(ProviderAccountError::Rejected { reason }) if reason.contains("401")
     ));
     assert_eq!(studio.claude_settings().await.unwrap().token, None);
 
@@ -365,17 +383,16 @@ async fn a_rejected_token_is_not_saved_and_a_limited_one_shows_its_reset() {
         reason: "Claude (CLI) did not answer in time".into(),
     });
     assert!(matches!(
-        studio.save_claude_token(TOKEN).await,
-        Err(SaveClaudeTokenError::Unavailable { .. })
+        add(TOKEN).await,
+        Err(ProviderAccountError::ProviderUnavailable { .. })
     ));
-    assert!(matches!(
-        studio.save_claude_token("   ").await,
-        Err(SaveClaudeTokenError::Empty)
-    ));
+    assert!(matches!(add("   ").await, Err(ProviderAccountError::Empty)));
+    assert!(studio.claude_settings().await.unwrap().accounts.is_empty());
 
     let resets_at = harness.clock.now() + time::Duration::hours(3);
     checker.answer(TokenCheck::LimitReached { resets_at });
-    let settings = studio.save_claude_token(TOKEN).await.unwrap();
+    add(TOKEN).await.unwrap();
+    let settings = studio.claude_settings().await.unwrap();
     assert!(
         settings.token.is_some(),
         "the token works; only the quota is out"
@@ -390,4 +407,278 @@ async fn a_rejected_token_is_not_saved_and_a_limited_one_shows_its_reset() {
         studio.claude_settings().await.unwrap().status,
         ClaudeTokenStatus::Valid { .. }
     ));
+}
+
+#[tokio::test]
+async fn several_subscription_tokens_are_saved_and_the_active_one_is_used() {
+    let mut harness = studio().await;
+    let checker = StandInTokenChecker::new();
+    with_checker(&mut harness, &checker);
+    let studio = &harness.studio;
+    let keys = studio.key_store();
+
+    let pribadi = add_token(studio, "Pribadi", TOKEN).await;
+    let kantor = add_token(studio, "Kantor", OFFICE_TOKEN).await;
+
+    assert_eq!(
+        checker.checked(),
+        [TOKEN, OFFICE_TOKEN],
+        "each tested on save"
+    );
+    assert!(pribadi.active, "the first token becomes active");
+    assert!(!kantor.active, "later ones are kept for later");
+    assert_eq!(
+        keys.api_key(Provider::ClaudeSubscription)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(TOKEN)
+    );
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(settings.account.as_deref(), Some("Pribadi"));
+    assert_eq!(settings.token.as_deref(), Some("••••••••Q8vZ"));
+    let listed: Vec<_> = settings
+        .accounts
+        .iter()
+        .map(|account| {
+            (
+                account.label.as_str(),
+                account.active,
+                account.masked.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("Pribadi", true, Some("••••••••Q8vZ")),
+            ("Kantor", false, Some("••••••••m3Tc")),
+        ]
+    );
+
+    studio.activate_provider_account(kantor.id).await.unwrap();
+
+    assert_eq!(
+        keys.api_key(Provider::ClaudeSubscription)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(OFFICE_TOKEN),
+        "the next `claude -p` gets the active account's token"
+    );
+    assert_eq!(
+        studio.claude_settings().await.unwrap().account.as_deref(),
+        Some("Kantor")
+    );
+}
+
+#[tokio::test]
+async fn activating_another_subscription_account_resumes_productions_waiting_on_the_usage_limit() {
+    let writer = StandInWriter::new();
+    let mut harness = studio_with(Providers {
+        writer: Arc::new(writer.clone()),
+        ..Providers::stand_ins()
+    })
+    .await;
+    with_checker(&mut harness, &StandInTokenChecker::new());
+    let Harness { studio, clock, .. } = &harness;
+    let pribadi = add_token(studio, "Pribadi", TOKEN).await;
+    let kantor = add_token(studio, "Kantor", OFFICE_TOKEN).await;
+    let resets_at = clock.now() + time::Duration::hours(4);
+    writer.script().fail_next(
+        1,
+        ProviderError::usage_limit(
+            "Claude subscription usage limit reached: You've hit your session limit",
+            resets_at,
+        ),
+    );
+    let id = start(studio).await;
+    studio.work_until_idle().await.unwrap();
+    let paused = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(paused.claude_paused_until, Some(resets_at));
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(
+        settings.status,
+        ClaudeTokenStatus::LimitReached { until: resets_at }
+    );
+    assert_eq!(
+        settings.account.as_deref(),
+        Some("Pribadi"),
+        "the alert names the account at its limit"
+    );
+    assert_eq!(
+        settings.accounts[0].status,
+        ClaudeTokenStatus::LimitReached { until: resets_at }
+    );
+    assert!(matches!(
+        settings.accounts[1].status,
+        ClaudeTokenStatus::Valid { .. }
+    ));
+
+    // The account at its limit, activated again, changes nothing.
+    studio.activate_provider_account(pribadi.id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(writer.script().calls(), 1);
+    assert_eq!(
+        studio
+            .production(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claude_paused_until,
+        Some(resets_at),
+        "still waiting for the reset"
+    );
+
+    // Another account resumes it right away, long before the reset.
+    studio.activate_provider_account(kantor.id).await.unwrap();
+
+    let resumed = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(resumed.claude_paused_until, None);
+    assert!(
+        !resumed.steps[1]
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("kuota"),
+        "{:?}",
+        resumed.steps[1]
+    );
+    let activity = studio.production_activity(id).await.unwrap();
+    assert!(activity[0].message.contains("Kantor"), "{activity:?}");
+    studio.work_until_idle().await.unwrap();
+    assert!(writer.script().calls() > 1, "the Story is written now");
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Story),
+        "at the Story Gate"
+    );
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(settings.account.as_deref(), Some("Kantor"));
+    assert!(matches!(settings.status, ClaudeTokenStatus::Valid { .. }));
+}
+
+#[tokio::test]
+async fn replacing_the_active_token_with_one_that_works_resumes_waiting_productions() {
+    let writer = StandInWriter::new();
+    let mut harness = studio_with(Providers {
+        writer: Arc::new(writer.clone()),
+        ..Providers::stand_ins()
+    })
+    .await;
+    let checker = StandInTokenChecker::new();
+    with_checker(&mut harness, &checker);
+    let Harness { studio, clock, .. } = &harness;
+    let pribadi = add_token(studio, "Pribadi", TOKEN).await;
+    let resets_at = clock.now() + time::Duration::hours(4);
+    writer.script().fail_next(
+        1,
+        ProviderError::usage_limit("Claude subscription usage limit reached", resets_at),
+    );
+    let id = start(studio).await;
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(
+        studio
+            .production(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claude_paused_until,
+        Some(resets_at)
+    );
+
+    // A token of the same subscription, still at its limit: nothing moves.
+    checker.answer(TokenCheck::LimitReached { resets_at });
+    studio
+        .replace_provider_account_key(pribadi.id, OFFICE_TOKEN, None)
+        .await
+        .unwrap();
+    assert!(
+        studio
+            .production(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claude_paused_until
+            .is_some()
+    );
+
+    // A token that works: the Production goes on now.
+    checker.answer(TokenCheck::Valid);
+    studio
+        .replace_provider_account_key(pribadi.id, OFFICE_TOKEN, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        studio
+            .production(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claude_paused_until,
+        None
+    );
+    studio.work_until_idle().await.unwrap();
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Story)
+    );
+}
+
+#[tokio::test]
+async fn the_migration_keeps_a_recorded_usage_limit_on_the_active_token() {
+    let (_db, pool) = db::testing::TestDb::migrated_before("claude accounts").await;
+    let until = time::OffsetDateTime::now_utc()
+        .replace_nanosecond(0)
+        .unwrap()
+        + time::Duration::hours(2);
+    sqlx::query("UPDATE claude_settings SET limit_until = $1")
+        .bind(until)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (provider, label, active) in [
+        ("claude_subscription", "Utama", true),
+        ("claude_subscription", "Kantor", false),
+        ("fal", "Utama", true),
+    ] {
+        sqlx::query(
+            "INSERT INTO provider_accounts (provider, label, nonce, ciphertext, checked_at, \
+             active) VALUES ($1, $2, '\\x00', '\\x00', now(), $3)",
+        )
+        .bind(provider)
+        .bind(label)
+        .bind(active)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    db::migrate(&pool).await.unwrap();
+
+    let studio = Studio::new(pool).with_master_key(MasterKey::generate());
+    let limits = |accounts: Vec<ProviderAccount>| {
+        accounts
+            .into_iter()
+            .map(|account| (account.label, account.usage_limit_until))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        limits(
+            studio
+                .provider_accounts(Provider::ClaudeSubscription)
+                .await
+                .unwrap()
+        ),
+        [
+            ("Utama".to_owned(), Some(until)),
+            ("Kantor".to_owned(), None)
+        ]
+    );
+    assert_eq!(
+        limits(studio.provider_accounts(Provider::Fal).await.unwrap()),
+        [("Utama".to_owned(), None)]
+    );
 }

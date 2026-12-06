@@ -641,12 +641,14 @@ impl Studio {
         .bind(now)
         .execute(&mut *tx)
         .await?;
+        let account = crate::claude_settings::record_limit(&mut tx, until)
+            .await?
+            .map_or(String::new(), |label| format!(" (akun “{label}”)"));
         let note = format!(
-            "{} dijeda: kuota langganan Claude habis, lanjut otomatis pukul {at} WIB",
+            "{} dijeda: kuota langganan Claude habis{account}, lanjut otomatis pukul {at} WIB",
             step.label()
         );
         log_event(&mut tx, production, step, &note, now).await?;
-        crate::claude_settings::record_limit(&mut tx, until, now).await?;
         notify(
             &mut tx,
             production,
@@ -999,6 +1001,43 @@ impl Studio {
                 .and_then(CaptionStyle::from_slug),
         }))
     }
+}
+
+/// Resumes every Production waiting on the Claude subscription's usage
+/// limit now, because the Operator activated account `label` (spec #54,
+/// US 8): the pause is cleared as when its step runs again
+/// ([`resume_after_claude_limit`]), and its deferred job is due at once.
+/// Returns how many Productions were waiting.
+pub(crate) async fn resume_claude_waits(
+    pool: &sqlx::PgPool,
+    label: &str,
+    now: OffsetDateTime,
+) -> Result<usize, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let waiting: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, step FROM productions \
+         WHERE status = 'running' AND claude_limit_until IS NOT NULL ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let note = format!("Lanjut sekarang: akun Claude “{label}” diaktifkan");
+    for (id, step) in &waiting {
+        let production = ProductionId::from(*id);
+        let Some(step) = Step::from_slug(step) else {
+            continue;
+        };
+        resume_after_claude_limit(&mut tx, production, step).await?;
+        log_event(&mut tx, production, step, &note, now).await?;
+        Queue::run_now(
+            &mut tx,
+            ADVANCE,
+            &serde_json::json!({ "production": id }),
+            now,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(waiting.len())
 }
 
 /// Clears the usage-limit pause of `production`, whose `step` runs again,

@@ -979,3 +979,21 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `AccountOutcome`; Settings renders `pages::provider_accounts::ProviderAccountList` (S7-01 `cYlQv`): `ApiKeyRow` with
   `summary` + `manage` ("Kelola akun") for ≤1 account, the group `Hae3K` otherwise. #56 can reuse `AccountGroup` for Claude.
 - `StandInVoiceCatalog::keys_used()` records the key of each listing (a recording stand-in for "which account was used").
+
+## Claude tokens as accounts (from spec #54 ticket #56)
+
+- Claude subscription tokens are Provider Accounts of `Provider::ClaudeSubscription`; `save_claude_token` and
+  `/api/claude/token` are gone. Add/activate/replace/rename/delete with the #55 account commands (web: the
+  `api_keys` account server fns with `KeyProvider::ClaudeSubscription`). `check_key` routes that provider to
+  `Studio::with_claude_token_checker`, so a token at its limit is saved with `usage_limit_until`.
+- Migration `0038_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
+  field), dropped `claude_settings.token_checked_at/limit_until`. `pause_for_claude_limit` records the limit on the
+  active account (`claude_settings::record_limit`, returns its label for the activity note).
+- `ClaudeSettings` gained `account` (active label) and `accounts: Vec<ClaudeAccount{.., status}>`; `status` is the
+  active account's.
+- Activating a Claude account, or replacing the active one's token, whose own limit isn't in the future resumes every
+  running Production with `claude_limit_until` (`pipeline::resume_claude_waits`: `resume_after_claude_limit` +
+  activity note + `Queue::run_now(kind, payload @>, now)`, which pulls deferred jobs forward and notifies workers).
+- Web: `pages::provider_accounts::{AccountFields, DeleteConfirm, Open, form_errors}` are `pub(crate)` and reused by
+  the Claude tab (`TokenAccounts` `buW4q`, alert `EifVc`); `KeyProvider::secret_noun()` / `account_secret_label()`
+  word the forms ("token" vs "API key").

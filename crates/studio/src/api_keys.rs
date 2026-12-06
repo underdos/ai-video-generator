@@ -8,6 +8,7 @@
 //! provider's key" reads its active account's; only the Operator switches
 //! accounts.
 
+use providers::claude::TokenCheck;
 use providers::keys::{ActiveAccount, Credentials, KeyCheck, Provider, valid_region};
 use time::OffsetDateTime;
 
@@ -104,6 +105,9 @@ struct CheckedKey {
     key: String,
     region: Option<String>,
     quota_used_percent: Option<u8>,
+    /// A Claude subscription token that works, but whose subscription is
+    /// at its usage limit until then.
+    usage_limit_until: Option<OffsetDateTime>,
 }
 
 impl Studio {
@@ -199,6 +203,9 @@ impl Studio {
             None
         };
         self.master_key()?;
+        if provider == Provider::ClaudeSubscription {
+            return self.check_claude_token(key).await;
+        }
 
         let credentials = Credentials {
             key: key.to_owned(),
@@ -223,6 +230,31 @@ impl Studio {
             key: key.to_owned(),
             region,
             quota_used_percent,
+            usage_limit_until: None,
+        })
+    }
+
+    /// Tests a Claude subscription token (from `claude setup-token`) with
+    /// a minimal CLI call (ADR-0007). A token whose subscription is at its
+    /// usage limit works, so it is kept with the limit's reset time.
+    async fn check_claude_token(&self, token: &str) -> Result<CheckedKey, SaveApiKeyError> {
+        let usage_limit_until = match self.claude_token_checker.check_token(token).await {
+            TokenCheck::Valid => None,
+            TokenCheck::LimitReached { resets_at } => Some(resets_at),
+            TokenCheck::Rejected { reason } => {
+                tracing::info!(%reason, "Claude subscription token rejected");
+                return Err(SaveApiKeyError::Rejected { reason });
+            }
+            TokenCheck::Unavailable { reason } => {
+                tracing::warn!(%reason, "Claude subscription token not checked");
+                return Err(SaveApiKeyError::ProviderUnavailable { reason });
+            }
+        };
+        Ok(CheckedKey {
+            key: token.to_owned(),
+            region: None,
+            quota_used_percent: None,
+            usage_limit_until,
         })
     }
 
@@ -276,6 +308,7 @@ impl Studio {
                         ciphertext,
                         region,
                         quota_used_percent,
+                        usage_limit_until: None,
                         now,
                         active: true,
                     },
@@ -377,6 +410,9 @@ pub struct ProviderAccount {
     /// When the provider last accepted the key.
     pub checked_at: OffsetDateTime,
     pub created_at: OffsetDateTime,
+    /// A Claude subscription account at its usage limit: when the limit
+    /// resets (it may have passed). `None` for every other provider.
+    pub usage_limit_until: Option<OffsetDateTime>,
 }
 
 impl ProviderAccount {
@@ -456,10 +492,11 @@ type AccountRow = (
     OffsetDateTime,
     OffsetDateTime,
     bool,
+    Option<OffsetDateTime>,
 );
 
 const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, region, \
-     quota_used_percent, checked_at, created_at, active";
+     quota_used_percent, checked_at, created_at, active, usage_limit_until";
 
 /// A new row of `provider_accounts`.
 struct NewAccount<'a> {
@@ -470,6 +507,7 @@ struct NewAccount<'a> {
     ciphertext: Vec<u8>,
     region: Option<&'a str>,
     quota_used_percent: Option<u8>,
+    usage_limit_until: Option<OffsetDateTime>,
     now: OffsetDateTime,
     active: bool,
 }
@@ -567,6 +605,7 @@ impl Studio {
                 ciphertext,
                 region: checked.region.as_deref(),
                 quota_used_percent: checked.quota_used_percent,
+                usage_limit_until: checked.usage_limit_until,
                 now,
                 active: !has_active,
             },
@@ -593,6 +632,7 @@ impl Studio {
             region: checked.region,
             checked_at: now,
             created_at: now,
+            usage_limit_until: checked.usage_limit_until,
         })
     }
 
@@ -631,7 +671,11 @@ impl Studio {
         if provider == Provider::Telegram {
             self.telegram_bot_changed().await?;
         }
-        self.provider_account(id).await
+        let account = self.provider_account(id).await?;
+        if provider == Provider::ClaudeSubscription {
+            self.claude_account_ready(&account).await?;
+        }
+        Ok(account)
     }
 
     /// Replaces the key of account `id` after the provider accepted the
@@ -650,8 +694,8 @@ impl Studio {
             .seal(&sealed_for(provider, id.0), &checked.key);
         let updated = sqlx::query(
             "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, legacy_seal = false, \
-             quota_used_percent = $4, region = $5, check_result = 'valid', checked_at = $6 \
-             WHERE id = $1",
+             quota_used_percent = $4, region = $5, check_result = 'valid', checked_at = $6, \
+             usage_limit_until = $7 WHERE id = $1",
         )
         .bind(id.0)
         .bind(nonce)
@@ -659,6 +703,7 @@ impl Studio {
         .bind(checked.quota_used_percent.map(i16::from))
         .bind(checked.region.as_deref())
         .bind(self.clock.now())
+        .bind(checked.usage_limit_until)
         .execute(&self.pool)
         .await?;
         if updated.rows_affected() == 0 {
@@ -672,6 +717,9 @@ impl Studio {
         let account = self.provider_account(id).await?;
         if provider == Provider::Telegram && account.active {
             self.telegram_bot_changed().await?;
+        }
+        if provider == Provider::ClaudeSubscription && account.active {
+            self.claude_account_ready(&account).await?;
         }
         Ok(account)
     }
@@ -779,6 +827,7 @@ impl Studio {
             checked_at,
             created_at,
             active,
+            usage_limit_until,
         ) = row;
         let provider = provider_of(&slug)?;
         let master_key = self.master_key()?;
@@ -818,6 +867,7 @@ impl Studio {
             region,
             checked_at,
             created_at,
+            usage_limit_until,
         };
         Ok((account, key.map(ApiKey)))
     }
@@ -894,8 +944,8 @@ async fn insert_account(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO provider_accounts (id, provider, label, nonce, ciphertext, region, \
-         quota_used_percent, checked_at, created_at, active) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)",
+         quota_used_percent, checked_at, created_at, active, usage_limit_until) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)",
     )
     .bind(account.id)
     .bind(account.provider.slug())
@@ -906,6 +956,7 @@ async fn insert_account(
     .bind(account.quota_used_percent.map(i16::from))
     .bind(account.now)
     .bind(account.active)
+    .bind(account.usage_limit_until)
     .execute(&mut **tx)
     .await?;
     Ok(())
