@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94).
 
-Next: #47 is running; #49 starts once it merges.
+Next: #49 is running alone; #50 follows it.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -53,3 +53,11 @@ Next: #47 is running; #49 starts once it merges.
 - **#48, content check:** editing only a note still marks the content check "sebelum diedit".
 - **#48, test helpers:** Studio test helpers now give tests direct database access for setup.
 - **#48, flaky test:** `the_publish_kit_is_written_by_sonnet` (CLI adapter) failed once with "file not found" and passed on rerun.
+- **#47, Azure errors and limits:**
+  - HTTP 429 is retried; 403 fails at once.
+  - Azure concurrency defaults to 1 (`PROVIDER_CONCURRENCY_AZURE`), plus a limit of 20 requests per 60 s.
+  - The region is stored in plain text next to the encrypted key.
+- **#47, voice ids:** an id with no provider is read as ElevenLabs. Voicing an `operator` voice fails as fatal until #49.
+- **#47, previews:** Azure voice previews are generated on demand and cached under `<data>/voice-previews/`.
+- **#47, deferred:** the REST + Aligner fallback route is not built; it's only needed if #43 shows the WebSocket route failing.
+- **Disk:** during #46/#47 the disk filled to 0 bytes and the test Postgres went into recovery. Production in Docker stayed healthy. Keep `target/` small.
