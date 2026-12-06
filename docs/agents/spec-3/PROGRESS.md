@@ -25,9 +25,9 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Merged: #55 (7a677fa).
+Merged: #55 (7a677fa), #57 (769e03f).
 
-In progress: #57 and #56 (implementers in their own worktrees).
+In progress: #56 and #58 (implementers in their own worktrees). Next: #59.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
@@ -36,4 +36,9 @@ In progress: #57 and #56 (implementers in their own worktrees).
 - **#55, delete:** asks for confirmation inline.
 - **#55, Telegram:** a second Telegram account is refused, and Telegram stays on its own tab although S7-01 lists it.
 - **#55, untested in a browser:** the server has none.
+- **#57, megapixels:** a megapixel is 1024×1024 px, rounded up, as fal bills. A 1080×1920 still counts as 2 MP, so FLUX 1.1 Pro is $0.08 a still (was $0.12 in our table).
+- **#57, Seedream 4.5 Edit:** needs at least 2560×1440, so Character stills are asked for at 1440×2560; only the first 10 references are sent.
+- **#57, Seedance 1.0 Pro Fast:** sent as 720p 9:16 explicitly (fal defaults to 1080p); clips 2–12 s; 5 s = $0.108. Its 24 fps comes from fal's 1080p price example, not stated on the page.
+- **#57, picker:** a native `<select>` with provider groups ("FLUX.2 Dev · ≈$0.29/video"), the model note under it, not the two-line custom menu of `TftIX`. The design's stale Kontext/$0.80 text was fixed in place.
+- **#57, ids:** a bare fal endpoint gets `fal:` on save; an unknown prefix fails in the router and is quoted at $0. Hailuo's price was not re-checked.
 - **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.
