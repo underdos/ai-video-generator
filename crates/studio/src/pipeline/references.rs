@@ -263,7 +263,7 @@ async fn make(
     scenes: &[SceneCast],
 ) -> Result<String, StepError> {
     let billed = ctx
-        .paid(ctx.production.niche.style.image_provider())
+        .paid_images()
         .await?
         .images
         .generate(&request(&ctx.production.niche, name, scenes))
@@ -346,7 +346,7 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, character: i64) -> Result<
     let scenes = scenes(&mut conn, production).await?;
     drop(conn);
     let billed = ctx
-        .paid(ctx.production.niche.style.image_provider())
+        .paid_images()
         .await?
         .images
         .generate(&request(&ctx.production.niche, &name, &scenes))

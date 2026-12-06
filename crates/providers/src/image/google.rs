@@ -19,9 +19,9 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::{ImageGenerator, ImageRequest};
-use crate::fal::aspect_ratio;
 use crate::google::{Interactions, NAME, image_part};
 use crate::keys::ProviderEndpoints;
+use crate::media::aspect_ratio;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// Nano Banana 2, the only Google image model a Niche can choose.
@@ -104,15 +104,10 @@ impl GoogleImages {
                 "image_size": variant.size,
             },
         });
-        let interaction = self.interactions.create(&body).await?;
+        let key = self.interactions.key().await?;
+        let interaction = self.interactions.create(&key, &body).await?;
         let Some(image) = interaction.output("image")? else {
-            let said = interaction.text();
-            let message = if said.is_empty() {
-                format!("{NAME}: the interaction returned no image")
-            } else {
-                format!("{NAME}: the interaction returned no image: {said}")
-            };
-            return Err(ProviderError::retryable(message));
+            return Err(key.tag(interaction.missing("image")));
         };
         let extension = extension(image.mime_type.as_deref(), &image.bytes);
         Ok(Billed::new(

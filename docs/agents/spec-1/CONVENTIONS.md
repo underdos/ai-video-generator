@@ -1033,7 +1033,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 
 - `Provider::Google` (slug `google`, in `Provider::ALL`), `MediaProvider::Google`, `ProviderEndpoints.google`, `ProviderConcurrency.google` (`PROVIDER_CONCURRENCY_GOOGLE`, default 2).
 - `providers::google::Interactions` is the shared client of `POST /v1beta/interactions` (key header, `Api-Revision`, error mapping). `Interaction::output("image" | "video")` decodes the first inline block of the `model_output` steps. #60's video adapter reuses it and adds `uri` delivery.
-- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, 429 `RESOURCE_EXHAUSTED`) is made only by `providers::google::out_of_credit` (`ProviderError::out_of_credit(Provider::Google, ..)`).
+- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, a 429 whose message says spend cap, billing, prepay or credit) is made only by `providers::google::out_of_credit`; any other 429, `RESOURCE_EXHAUSTED` included, is retryable (`ProviderError::out_of_credit(Provider::Google, ..)`).
 - Google model ids are `google:<model>@<variant>`, e.g. `google:gemini-3.1-flash-image@0.5K`. The adapter refuses unknown models or variants before calling.
 - Paid image and video calls take the concurrency slot of the Niche's model provider: `NicheStyle::image_provider()` / `video_provider()`. Don't hard-code `Provider::Fal`.
 - `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind.

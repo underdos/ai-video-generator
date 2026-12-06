@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use providers::image::{FalImages, ImageGenerator, ImageRequest};
 use providers::keys::{BoxFuture, ProviderEndpoints};
-use providers::{Cost, KeyStore, Media, Provider, ProviderError};
+use providers::{AccountKey, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -18,12 +18,26 @@ const REQUEST: &str = "/fal-ai/flux-pro/requests/0a6b1c2d-3e4f-4a5b-8c6d-7e8f9a0
 /// Not a real PNG: the adapter passes the bytes through untouched.
 const STILL: &[u8] = b"\x89PNG\r\n\x1a\nstill-bytes";
 
+/// The fal.ai key of Provider Account [`ACCOUNT`], if any.
 struct Keys(Option<&'static str>);
+
+const ACCOUNT: i64 = 3;
 
 impl KeyStore for Keys {
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
         assert_eq!(provider, Provider::Fal);
         Box::pin(std::future::ready(Ok(self.0.map(str::to_owned))))
+    }
+
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<AccountKey>, ProviderError>> {
+        assert_eq!(provider, Provider::Fal);
+        Box::pin(std::future::ready(Ok(self.0.map(|key| AccountKey {
+            key: key.to_owned(),
+            account: Some(ProviderAccountId::from(ACCOUNT)),
+        }))))
     }
 }
 
@@ -372,6 +386,11 @@ async fn an_exhausted_balance_or_a_locked_user_is_out_of_credit() {
             .unwrap_err();
 
         assert_eq!(error.out_of_credit, Some(Provider::Fal), "{error:?}");
+        assert_eq!(
+            error.account,
+            Some(ProviderAccountId::from(ACCOUNT)),
+            "the account whose key the call used"
+        );
         assert!(!error.retryable, "{error:?}");
         assert!(error.message.contains("403 Forbidden"), "{error:?}");
         assert!(error.message.contains("Exhausted balance"), "{error:?}");

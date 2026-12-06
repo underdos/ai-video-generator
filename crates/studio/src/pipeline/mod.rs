@@ -226,6 +226,21 @@ impl StepError {
     }
 }
 
+impl Studio {
+    /// The stop to record when `error` is a provider's refusal for lack of
+    /// credit while the step was making `scene`.
+    async fn step_credit_stop(
+        &self,
+        error: &StepError,
+        scene: Option<u32>,
+    ) -> Result<Option<crate::out_of_credit::CreditStop>, Error> {
+        match error {
+            StepError::Provider(error) => self.credit_stop(error, scene).await,
+            _ => Ok(None),
+        }
+    }
+}
+
 impl From<sqlx::Error> for StepError {
     fn from(error: sqlx::Error) -> Self {
         Self::Studio(error.into())
@@ -274,9 +289,10 @@ pub(crate) struct StepContext<'a> {
     /// Whether this is the job's last attempt: a failure now, even one
     /// worth retrying, is final.
     pub last_attempt: bool,
-    /// The Scene (1-based) the step is making, 0 when none; see
-    /// [`StepContext::at_scene`].
-    pub scene: std::sync::atomic::AtomicU32,
+    /// The Scene (1-based) the step is making, 0 when none; read and
+    /// written only through [`StepContext::at_scene`] and
+    /// [`StepContext::scene`].
+    scene: std::sync::atomic::AtomicU32,
 }
 
 /// The providers for one paid call, from [`StepContext::paid`]. Keep it
@@ -350,12 +366,42 @@ impl Studio {
     }
 }
 
-impl StepContext<'_> {
+impl<'a> StepContext<'a> {
+    /// The context of `step` of `production`, making no Scene yet.
+    pub fn new(
+        studio: &'a Studio,
+        production: ProductionRecord,
+        step: Step,
+        last_attempt: bool,
+    ) -> Self {
+        Self {
+            studio,
+            production,
+            step,
+            last_attempt,
+            scene: Default::default(),
+        }
+    }
+
     /// The providers for one paid call to `provider`; see
     /// [`Studio::paid`]. When the Monthly Spending Limit refuses it, the
     /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
     pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
         self.studio.paid(provider, self.production.dry_run).await
+    }
+
+    /// The providers for one paid image call, on the provider of the
+    /// Niche's image model.
+    pub async fn paid_images(&self) -> Result<Paid<'_>, StepError> {
+        self.paid(self.production.niche.style.image_provider())
+            .await
+    }
+
+    /// The providers for one paid Motion Clip, on the provider of the
+    /// Niche's video model.
+    pub async fn paid_video(&self) -> Result<Paid<'_>, StepError> {
+        self.paid(self.production.niche.style.video_provider())
+            .await
     }
 
     /// The providers this Production uses. Paid calls go through
@@ -602,13 +648,12 @@ impl Studio {
         drop(conn);
 
         let dry_run = record.dry_run;
-        let ctx = StepContext {
-            studio: self,
-            production: record,
+        let ctx = StepContext::new(
+            self,
+            record,
             step,
-            last_attempt: self.retry_policy.retry_at(job, now).is_none(),
-            scene: Default::default(),
-        };
+            self.retry_policy.retry_at(job, now).is_none(),
+        );
         match run_step(step, &ctx).await {
             Ok(outcome) => {
                 self.finish_step(job, production, dry_run, step, outcome)
@@ -617,9 +662,10 @@ impl Studio {
             Err(StepError::SpendingLimit) => self.hold_step(job, production, step).await,
             Err(StepError::Provider(ProviderError {
                 usage_limit_until: Some(until),
+                account,
                 ..
             })) => {
-                self.pause_for_claude_limit(job, production, step, until)
+                self.pause_for_claude_limit(job, production, step, until, account)
                     .await
             }
             Err(error) => {
@@ -630,21 +676,47 @@ impl Studio {
     }
 
     /// Stops `step` where the Claude subscription hit its usage limit
-    /// (ADR-0007): the step is pending again, the Production shows when it
-    /// goes on, and its job waits in the queue until `until` without using
-    /// an attempt. The Operator hears of it once per reset time on
-    /// Telegram. Never falls back to the API key.
+    /// (ADR-0007): the limit is recorded on `account`, the account the call
+    /// used (the active one when the adapter did not say). The step is
+    /// pending again, the Production shows when it goes on, and its job
+    /// waits in the queue until `until` without using an attempt. The
+    /// Operator hears of it once per reset time on Telegram. Never falls
+    /// back to the API key.
+    ///
+    /// When the Operator activated another subscription account during the
+    /// call, and that one is not at its own limit, the step runs again now
+    /// with it instead of waiting.
     async fn pause_for_claude_limit(
         &self,
         job: &Job,
         production: ProductionId,
         step: Step,
         until: OffsetDateTime,
+        account: Option<providers::ProviderAccountId>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
         let at = crate::wib_clock(until);
-        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
         let mut tx = self.pool.begin().await?;
+        let limited = crate::claude_settings::record_limit(&mut tx, until, account).await?;
+        let usable = crate::claude_settings::usable_account(&mut tx, now).await?;
+        if let (Some(limited), Some(usable)) = (&limited, usable) {
+            tracing::info!(
+                production = production.get(),
+                step = step.slug(),
+                "Claude usage limit on an inactive account; running again with the active one"
+            );
+            set_step_state(&mut tx, production, step, StepState::Pending, None, now).await?;
+            let note = format!(
+                "{}: kuota langganan Claude akun “{limited}” habis, lanjut dengan akun “{usable}”",
+                step.label()
+            );
+            log_event(&mut tx, production, step, &note, now).await?;
+            if Queue::defer(&mut tx, job, now, now).await? {
+                tx.commit().await?;
+            }
+            return Ok(());
+        }
+        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
         let detail = format!("Dijeda · kuota Claude, lanjut pukul {at}");
         set_step_state(
             &mut tx,
@@ -663,9 +735,7 @@ impl Studio {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        let account = crate::claude_settings::record_limit(&mut tx, until)
-            .await?
-            .map_or(String::new(), |label| format!(" (akun “{label}”)"));
+        let account = limited.map_or(String::new(), |label| format!(" (akun “{label}”)"));
         let note = format!(
             "{} dijeda: kuota langganan Claude habis{account}, lanjut otomatis pukul {at} WIB",
             step.label()
@@ -812,14 +882,7 @@ impl Studio {
         scene: Option<u32>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
-        let out_of_credit = match &error {
-            StepError::Provider(ProviderError {
-                out_of_credit: Some(provider),
-                message,
-                ..
-            }) => Some(self.out_of_credit(*provider, message, scene).await?),
-            _ => None,
-        };
+        let out_of_credit = self.step_credit_stop(&error, scene).await?;
         let message = match &out_of_credit {
             Some(stop) => stop.reason(),
             None => error.to_string(),
@@ -854,28 +917,14 @@ impl Studio {
         )
         .await?;
         sqlx::query(
-            "UPDATE productions SET status = 'failed', error = $2, updated_at = $3, \
-             out_of_credit_provider = $4, out_of_credit_account = $5, \
-             out_of_credit_message = $6, out_of_credit_scene = $7 WHERE id = $1",
+            "UPDATE productions SET status = 'failed', error = $2, updated_at = $3 WHERE id = $1",
         )
         .bind(production.get())
         .bind(&message)
         .bind(now)
-        .bind(out_of_credit.as_ref().map(|stop| stop.provider.slug()))
-        .bind(
-            out_of_credit
-                .as_ref()
-                .and_then(|stop| stop.account.as_deref()),
-        )
-        .bind(out_of_credit.as_ref().map(|stop| stop.message.as_str()))
-        .bind(
-            out_of_credit
-                .as_ref()
-                .and_then(|stop| stop.scene)
-                .map(|scene| i32::try_from(scene).unwrap_or(i32::MAX)),
-        )
         .execute(&mut *tx)
         .await?;
+        crate::out_of_credit::record(&mut tx, production, out_of_credit.as_ref()).await?;
         let note = match out_of_credit {
             Some(_) => message.clone(),
             None => format!("Gagal: {message}"),
@@ -905,13 +954,12 @@ impl Studio {
         let Some(record) = self.production_record(production).await? else {
             return self.complete_job(job).await;
         };
-        let ctx = StepContext {
-            studio: self,
-            production: record,
-            step: Step::Storyboard,
-            last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
-            scene: Default::default(),
-        };
+        let ctx = StepContext::new(
+            self,
+            record,
+            Step::Storyboard,
+            self.retry_policy.retry_at(job, self.clock.now()).is_none(),
+        );
         let result = match what {
             Regeneration::Still => storyboard::regenerate(&ctx, item).await,
             Regeneration::Reference => references::regenerate(&ctx, item).await,
@@ -927,7 +975,11 @@ impl Studio {
             Err(error) => error,
         };
         let now = self.clock.now();
-        let message = error.to_string();
+        let out_of_credit = self.step_credit_stop(&error, None).await?;
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
         let kind = what.job_kind();
         if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), item, kind, %message, "regeneration failed; retrying");
@@ -944,6 +996,17 @@ impl Studio {
             }
         };
         log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
+        if out_of_credit.is_some() {
+            // The Production stays at the gate; the Operator hears of it
+            // once and can regenerate again after switching account.
+            notify(
+                &mut tx,
+                production,
+                NotificationEvent::RegenerationOutOfCredit(note),
+                now,
+            )
+            .await?;
+        }
         if Queue::fail(&mut tx, job, &message, now).await? {
             tx.commit().await?;
         }

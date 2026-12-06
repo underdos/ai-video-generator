@@ -448,12 +448,7 @@ pub(super) async fn make_motion_clip(
             width,
             height,
         };
-        let billed = ctx
-            .paid(ctx.production.niche.style.video_provider())
-            .await?
-            .video
-            .generate(&request)
-            .await?;
+        let billed = ctx.paid_video().await?.video.generate(&request).await?;
         let key = format!(
             "scene-{}/clip-{}.{}",
             scene.id,

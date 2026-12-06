@@ -80,17 +80,38 @@ pub fn wib_clock(at: OffsetDateTime) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// Records that the active subscription account's usage limit is reached
-/// until `until`, and returns that account's name.
+/// Records that the usage limit of subscription account `account` (the
+/// active one when `None`) is reached until `until`, and returns that
+/// account's name.
 pub(crate) async fn record_limit(
     conn: &mut PgConnection,
     until: OffsetDateTime,
+    account: Option<ProviderAccountId>,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
         "UPDATE provider_accounts SET usage_limit_until = $1 \
-         WHERE provider = 'claude_subscription' AND active RETURNING label",
+         WHERE provider = $2 AND CASE WHEN $3::bigint IS NULL THEN active ELSE id = $3 END \
+         RETURNING label",
     )
     .bind(until)
+    .bind(Provider::ClaudeSubscription.slug())
+    .bind(account.map(ProviderAccountId::get))
+    .fetch_optional(conn)
+    .await
+}
+
+/// The name of the active subscription account when it is not at its
+/// usage limit at `now`.
+pub(crate) async fn usable_account(
+    conn: &mut PgConnection,
+    now: OffsetDateTime,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT label FROM provider_accounts WHERE provider = $1 AND active \
+         AND (usage_limit_until IS NULL OR usage_limit_until <= $2)",
+    )
+    .bind(Provider::ClaudeSubscription.slug())
+    .bind(now)
     .fetch_optional(conn)
     .await
 }

@@ -270,7 +270,7 @@ async fn activating_an_account_makes_the_next_call_to_its_provider_use_its_key()
         .unwrap()
         .unwrap();
     assert_eq!(active.label, "Kantor");
-    assert_eq!(active.id, kantor.id.get());
+    assert_eq!(active.id, kantor.id);
 }
 
 #[tokio::test]

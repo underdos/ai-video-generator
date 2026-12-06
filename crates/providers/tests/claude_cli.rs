@@ -19,7 +19,9 @@ use providers::keys::ProviderEndpoints;
 use providers::quality::{QualityChecker, QualityRequest, QualitySubject};
 use providers::research::{TrendBrief, TrendSource};
 use providers::writer::{BeatBrief, PublishKitBrief, StoryBrief, Writer};
-use providers::{BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
+use providers::{
+    AccountKey, BoxFuture, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError,
+};
 use serde_json::Value;
 use time::OffsetDateTime;
 use wiremock::matchers::{method, path};
@@ -340,6 +342,40 @@ async fn the_usage_limit_reports_when_it_resets() {
     );
     assert!(error.retryable);
     assert!(error.message.contains("session limit"), "{error}");
+}
+
+#[tokio::test]
+async fn the_usage_limit_names_the_account_whose_token_the_call_used() {
+    /// A token saved as Provider Account 12.
+    struct AccountKeys;
+    impl KeyStore for AccountKeys {
+        fn api_key(
+            &self,
+            _provider: Provider,
+        ) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+            unreachable!("the CLI reads the token with its account")
+        }
+        fn account_key(
+            &self,
+            provider: Provider,
+        ) -> BoxFuture<'_, Result<Option<AccountKey>, ProviderError>> {
+            assert_eq!(provider, Provider::ClaudeSubscription);
+            Box::pin(std::future::ready(Ok(Some(AccountKey {
+                key: TOKEN.into(),
+                account: Some(ProviderAccountId::from(12)),
+            }))))
+        }
+    }
+    let fake = FakeClaude::answering(&recorded("usage_limit.json"));
+
+    let error = ClaudeCli::new(fake.program(), Arc::new(AccountKeys))
+        .with_now(Arc::new(|| datetime("2026-12-06T10:20:00Z")))
+        .write_story(&brief())
+        .await
+        .unwrap_err();
+
+    assert!(error.usage_limit_until.is_some(), "{error:?}");
+    assert_eq!(error.account, Some(ProviderAccountId::from(12)));
 }
 
 #[tokio::test]

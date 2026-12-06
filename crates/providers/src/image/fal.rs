@@ -14,8 +14,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{ImageGenerator, ImageRequest};
-use crate::fal::{FalQueue, aspect_ratio, data_uri};
+use crate::fal::{FalQueue, data_uri};
 use crate::keys::ProviderEndpoints;
+use crate::media::aspect_ratio;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// The model used when a request names none.

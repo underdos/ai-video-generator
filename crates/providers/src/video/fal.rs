@@ -16,8 +16,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{VideoGenerator, VideoRequest};
-use crate::fal::{FalQueue, aspect_ratio};
+use crate::fal::FalQueue;
 use crate::keys::ProviderEndpoints;
+use crate::media::aspect_ratio;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// The model used when a request names none.

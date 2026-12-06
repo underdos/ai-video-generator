@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 429,
+    "message": "Your project has reached its monthly Spend Cap. Raise it in AI Studio billing to continue.",
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}

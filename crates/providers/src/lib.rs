@@ -35,7 +35,7 @@ mod media;
 use std::sync::Arc;
 
 pub use cost::Cost;
-pub use keys::{BoxFuture, Provider};
+pub use keys::{AccountKey, BoxFuture, Provider, ProviderAccountId};
 pub use media::Media;
 
 /// What a provider is asked to do. Recorded with every charge, so spending
@@ -112,6 +112,11 @@ pub struct ProviderError {
     /// Production stops as "Kredit habis" until the Operator tops up or
     /// activates another account.
     pub out_of_credit: Option<Provider>,
+    /// The Provider Account whose credentials the failed call used, when
+    /// the adapter knows it ([`KeyStore::account_key`]). A usage limit or
+    /// an out-of-credit stop is recorded on this account, not on whichever
+    /// is active when the error arrives.
+    pub account: Option<keys::ProviderAccountId>,
 }
 
 impl ProviderError {
@@ -121,6 +126,7 @@ impl ProviderError {
             message: message.into(),
             usage_limit_until: None,
             out_of_credit: None,
+            account: None,
         }
     }
 
@@ -130,6 +136,7 @@ impl ProviderError {
             message: message.into(),
             usage_limit_until: None,
             out_of_credit: None,
+            account: None,
         }
     }
 
@@ -143,6 +150,7 @@ impl ProviderError {
             message: message.into(),
             usage_limit_until: Some(resets_at),
             out_of_credit: None,
+            account: None,
         }
     }
 
@@ -154,7 +162,17 @@ impl ProviderError {
             message: message.into(),
             usage_limit_until: None,
             out_of_credit: Some(provider),
+            account: None,
         }
+    }
+
+    /// The same error, made with `account`'s credentials. An account
+    /// already named stays.
+    pub fn on_account(mut self, account: Option<keys::ProviderAccountId>) -> Self {
+        if self.account.is_none() {
+            self.account = account;
+        }
+        self
     }
 
     /// A provider's refusal with the HTTP `status`: retryable when the
@@ -219,6 +237,23 @@ impl<T> Billed<T> {
 pub trait KeyStore: Send + Sync + 'static {
     /// The decrypted key for `provider`, or `None` when none is saved.
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
+
+    /// The decrypted key for `provider` with the id of the account it
+    /// belongs to, read together: what a call that may hit a usage limit or
+    /// run out of credit reads, so its errors can name the account it used
+    /// ([`keys::AccountKey::tag`]). Stores that keep no accounts answer with
+    /// [`KeyStore::api_key`] and no account.
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<keys::AccountKey>, ProviderError>> {
+        Box::pin(async move {
+            Ok(self
+                .api_key(provider)
+                .await?
+                .map(|key| keys::AccountKey { key, account: None }))
+        })
+    }
 
     /// The region saved with `provider`'s key, for a provider that
     /// [needs one](Provider::needs_region); `None` otherwise.

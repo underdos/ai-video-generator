@@ -98,15 +98,25 @@ impl ElevenLabsMusic {
     async fn compose(&self, request: &MusicRequest) -> Result<Billed<Media>, ProviderError> {
         let key = self
             .keys
-            .api_key(Provider::ElevenLabs)
+            .account_key(Provider::ElevenLabs)
             .await?
             .ok_or_else(|| ProviderError::fatal("no ElevenLabs API key is saved"))?;
+        self.compose_with(&key.key, request)
+            .await
+            .map_err(|error| key.tag(error))
+    }
+
+    async fn compose_with(
+        &self,
+        key: &str,
+        request: &MusicRequest,
+    ) -> Result<Billed<Media>, ProviderError> {
         let length = Self::length_ms(request.duration_ms);
         let response = self
             .client
             .post(format!("{}/v1/music", self.base_url))
             .query(&[("output_format", Self::OUTPUT_FORMAT)])
-            .header("xi-api-key", &key)
+            .header("xi-api-key", key)
             .json(&serde_json::json!({
                 "prompt": prompt(&request.mood),
                 "music_length_ms": length,
@@ -122,7 +132,7 @@ impl ElevenLabsMusic {
             .await
             .map_err(|_| ProviderError::retryable("ElevenLabs broke off its answer"))?;
         if !status.is_success() {
-            return Err(refusal("the music", status, &bytes, &key));
+            return Err(refusal("the music", status, &bytes, key));
         }
         if bytes.is_empty() {
             return Err(ProviderError::retryable(

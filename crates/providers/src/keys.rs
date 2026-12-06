@@ -71,7 +71,7 @@ impl Provider {
     }
 
     /// Its name in messages to the Operator ("fal.ai: saldo akun ... habis").
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Provider::Anthropic => "Anthropic",
             Provider::Fal => "fal.ai",
@@ -98,14 +98,56 @@ impl Provider {
     }
 }
 
+/// A saved Provider Account's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProviderAccountId(i64);
+
+impl ProviderAccountId {
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl From<i64> for ProviderAccountId {
+    fn from(id: i64) -> Self {
+        Self(id)
+    }
+}
+
 /// The Provider Account every call to a provider uses: one named, saved
 /// set of credentials, the provider's active one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveAccount {
-    /// Studio's account id.
-    pub id: i64,
+    pub id: ProviderAccountId,
     /// The Operator's name for it, e.g. `Utama` or `Kantor`.
     pub label: String,
+}
+
+/// A provider's key as one call reads it: the active account's key and
+/// which account that is, read together. The call tags its errors with the
+/// account ([`AccountKey::tag`]), so a usage limit or "Kredit habis" lands
+/// on the account that made the call even when the Operator activated
+/// another one meanwhile. Never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccountKey {
+    pub key: String,
+    /// `None` when the store keeps no accounts (stand-ins, tests).
+    pub account: Option<ProviderAccountId>,
+}
+
+impl AccountKey {
+    /// `error`, marked as made with this key's account.
+    pub fn tag(&self, error: crate::ProviderError) -> crate::ProviderError {
+        error.on_account(self.account)
+    }
+}
+
+impl std::fmt::Debug for AccountKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountKey")
+            .field("account", &self.account)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a provider said about a key.

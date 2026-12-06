@@ -12,11 +12,11 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::keys::{ProviderEndpoints, reason, redact};
+use crate::keys::{AccountKey, ProviderEndpoints, reason, redact};
 use crate::{KeyStore, Media, Provider, ProviderError};
 
 /// The provider's name in errors.
-pub(crate) const NAME: &str = "Google Gemini";
+pub(crate) const NAME: &str = Provider::Google.name();
 
 /// The API revision the request and response shapes follow, as Google's
 /// image-generation examples send it.
@@ -65,21 +65,35 @@ impl Interactions {
         }
     }
 
-    /// The active Google account's key.
-    async fn key(&self) -> Result<String, ProviderError> {
+    /// The active Google account's key, read once per generation: every
+    /// request of the generation uses it, and its errors name its account.
+    pub async fn key(&self) -> Result<AccountKey, ProviderError> {
         self.keys
-            .api_key(Provider::Google)
+            .account_key(Provider::Google)
             .await?
             .ok_or_else(|| ProviderError::fatal(format!("no {NAME} API key is saved")))
     }
 
-    /// Runs one interaction with `body` and returns its answer.
-    pub async fn create(&self, body: &Value) -> Result<Interaction, ProviderError> {
-        let key = self.key().await?;
+    /// Runs one interaction with `body` and `key`, and returns its answer.
+    pub async fn create(
+        &self,
+        key: &AccountKey,
+        body: &Value,
+    ) -> Result<Interaction, ProviderError> {
+        self.post_interaction(&key.key, body)
+            .await
+            .map_err(|error| key.tag(error))
+    }
+
+    async fn post_interaction(
+        &self,
+        key: &str,
+        body: &Value,
+    ) -> Result<Interaction, ProviderError> {
         let response = self
             .client
             .post(format!("{}/v1beta/interactions", self.base))
-            .header("x-goog-api-key", &key)
+            .header("x-goog-api-key", key)
             .header("Api-Revision", API_REVISION)
             .json(body)
             .send()
@@ -89,7 +103,7 @@ impl Interactions {
         let text = response.text().await.unwrap_or_default();
         if !status.is_success() {
             let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            return Err(refusal(status, &json, &key));
+            return Err(refusal(status, &json, key));
         }
         serde_json::from_str(&text).map_err(|_| {
             ProviderError::retryable(format!("{NAME} answered with an unexpected body"))
@@ -105,6 +119,19 @@ impl Interactions {
     /// `deadline`, is a retryable error: the next attempt asks again.
     pub async fn download_file(
         &self,
+        key: &AccountKey,
+        uri: &str,
+        interval: Duration,
+        deadline: Duration,
+    ) -> Result<Vec<u8>, ProviderError> {
+        self.fetch_file(&key.key, uri, interval, deadline)
+            .await
+            .map_err(|error| key.tag(error))
+    }
+
+    async fn fetch_file(
+        &self,
+        key: &str,
         uri: &str,
         interval: Duration,
         deadline: Duration,
@@ -112,11 +139,10 @@ impl Interactions {
         let id = file_id(uri).ok_or_else(|| {
             ProviderError::retryable(format!("{NAME} answered with an unreadable file uri"))
         })?;
-        let key = self.key().await?;
         let started = tokio::time::Instant::now();
         loop {
             let file: File = self
-                .get(&format!("{}/v1beta/files/{id}", self.base), &key)
+                .get(&format!("{}/v1beta/files/{id}", self.base), key)
                 .await
                 .and_then(|response| {
                     serde_json::from_slice(&response).map_err(|_| {
@@ -143,7 +169,7 @@ impl Interactions {
         }
         self.get(
             &format!("{}/v1beta/files/{id}:download?alt=media", self.base),
-            &key,
+            key,
         )
         .await
     }
@@ -197,12 +223,20 @@ struct FileError {
     message: String,
 }
 
-/// Google's refusal with `status` and error `body`: out of credit (a
-/// depleted prepaid balance, 402 `payment_required`, or a spend cap, 429
-/// `RESOURCE_EXHAUSTED`) is [`out_of_credit`]; other rate limits (the
-/// per-minute `rate_limit_exceeded`, the daily `quota_exceeded`) and
-/// outages are retryable; anything else (401 bad key, 403 no permission,
-/// 400 invalid request) is fatal.
+/// Words in a 429's message that mean the account's money ran out, not a
+/// rate limit.
+const CREDIT_WORDS: [&str; 4] = ["spend cap", "billing", "prepay", "credit"];
+
+/// Google's refusal with `status` and error `body`:
+///
+/// - out of credit ([`out_of_credit`]): 402 or the `payment_required`
+///   code (a depleted prepaid balance), and a 429 whose message says spend
+///   cap, billing, prepay or credit;
+/// - retryable: every other 429 (Google's standard error format reports
+///   every 429, rate limits included, as `RESOURCE_EXHAUSTED`), and
+///   outages;
+/// - fatal: anything else (401 bad key, 403 no permission, 400 invalid
+///   request).
 fn refusal(status: StatusCode, body: &Value, key: &str) -> ProviderError {
     let reason = redact(&reason(status, body), key);
     let code = |pointer: &str| {
@@ -210,10 +244,18 @@ fn refusal(status: StatusCode, body: &Value, key: &str) -> ProviderError {
             .and_then(Value::as_str)
             .map(str::to_ascii_lowercase)
     };
-    let codes = [code("/error/code"), code("/error/status")];
-    let has_code = |wanted: &str| codes.iter().flatten().any(|code| code == wanted);
-    let spend_cap = status == StatusCode::TOO_MANY_REQUESTS && has_code("resource_exhausted");
-    if status == StatusCode::PAYMENT_REQUIRED || has_code("payment_required") || spend_cap {
+    let payment_required = [code("/error/code"), code("/error/status")]
+        .iter()
+        .flatten()
+        .any(|code| code == "payment_required");
+    let message = body
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let spent = status == StatusCode::TOO_MANY_REQUESTS
+        && CREDIT_WORDS.iter().any(|word| message.contains(word));
+    if status == StatusCode::PAYMENT_REQUIRED || payment_required || spent {
         return out_of_credit(&reason);
     }
     ProviderError::from_status(status, format!("{NAME}: {reason}"))
@@ -350,8 +392,19 @@ impl Interaction {
         })
     }
 
+    /// The error for an answer without a `kind` (`image`, `video`):
+    /// retryable, quoting what the model said instead.
+    pub fn missing(&self, kind: &str) -> ProviderError {
+        let said = self.text();
+        ProviderError::retryable(if said.is_empty() {
+            format!("{NAME}: the interaction returned no {kind}")
+        } else {
+            format!("{NAME}: the interaction returned no {kind}: {said}")
+        })
+    }
+
     /// What the model said instead, for an error message.
-    pub fn text(&self) -> String {
+    fn text(&self) -> String {
         self.model_output()
             .filter_map(|block| block.text.as_deref())
             .collect::<Vec<_>>()

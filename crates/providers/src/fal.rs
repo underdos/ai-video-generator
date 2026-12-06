@@ -72,7 +72,7 @@ impl FalQueue {
     ) -> Result<T, ProviderError> {
         let key = self
             .keys
-            .api_key(Provider::Fal)
+            .account_key(Provider::Fal)
             .await?
             .ok_or_else(|| ProviderError::fatal("no fal.ai API key is saved"))?;
         if !valid_model_id(model_id) {
@@ -80,7 +80,21 @@ impl FalQueue {
                 "fal.ai: {model_id:?} is not a model id"
             )));
         }
-        let call = Call { key };
+        let account = key.account;
+        let call = Call { key: key.key };
+        self.run_job(&call, model_id, body, what)
+            .await
+            .map_err(|error| error.on_account(account))
+    }
+
+    /// Submits the job, waits for it, and fetches its result.
+    async fn run_job<T: DeserializeOwned>(
+        &self,
+        call: &Call,
+        model_id: &str,
+        body: &Value,
+        what: &str,
+    ) -> Result<T, ProviderError> {
         let submitted: Submitted = call
             .json(
                 self.client
@@ -205,7 +219,6 @@ fn request_failed(error: &reqwest::Error) -> ProviderError {
     ProviderError::retryable(reason)
 }
 
-/// `9:16` for 1080×1920.
 /// `media` inline as a `data:` URI, the way fal.ai takes an input image.
 pub(crate) fn data_uri(media: &crate::Media) -> String {
     use base64::Engine as _;
@@ -218,14 +231,6 @@ pub(crate) fn data_uri(media: &crate::Media) -> String {
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&media.bytes)
     )
-}
-
-pub(crate) fn aspect_ratio(width: u32, height: u32) -> String {
-    fn gcd(a: u32, b: u32) -> u32 {
-        if b == 0 { a } else { gcd(b, a % b) }
-    }
-    let divisor = gcd(width, height).max(1);
-    format!("{}:{}", width / divisor, height / divisor)
 }
 
 /// Lower-case letters, digits, `-`, `_`, `.`, and `/` between segments.

@@ -27,9 +27,9 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::{VideoGenerator, VideoRequest};
-use crate::fal::aspect_ratio;
 use crate::google::{Delivered, Interactions, NAME, image_part};
 use crate::keys::ProviderEndpoints;
+use crate::media::aspect_ratio;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// Omni Flash, the only Google video model a Niche can choose.
@@ -148,25 +148,18 @@ impl GoogleVideo {
             body["store"] = json!(true);
         }
         body["response_format"] = response_format;
-        let interaction = self.interactions.create(&body).await?;
+        let key = self.interactions.key().await?;
+        let interaction = self.interactions.create(&key, &body).await?;
         let (bytes, mime_type) = match interaction.delivered("video")? {
             Some(Delivered::Inline(output)) => (output.bytes, output.mime_type),
             Some(Delivered::Uri { uri, mime_type }) => {
                 let bytes = self
                     .interactions
-                    .download_file(&uri, self.poll_interval, self.poll_deadline)
+                    .download_file(&key, &uri, self.poll_interval, self.poll_deadline)
                     .await?;
                 (bytes, mime_type)
             }
-            None => {
-                let said = interaction.text();
-                let message = if said.is_empty() {
-                    format!("{NAME}: the interaction returned no video")
-                } else {
-                    format!("{NAME}: the interaction returned no video: {said}")
-                };
-                return Err(ProviderError::retryable(message));
-            }
+            None => return Err(key.tag(interaction.missing("video"))),
         };
         Ok(Billed::new(
             Media {

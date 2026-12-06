@@ -12,7 +12,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use providers::image::{GoogleImages, ImageGenerator, ImageRequest};
 use providers::keys::{BoxFuture, ProviderEndpoints};
-use providers::{Cost, KeyStore, Media, Provider, ProviderError};
+use providers::{AccountKey, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -273,6 +273,72 @@ async fn a_spend_cap_is_out_of_credit_and_not_retried() {
         error.message,
         "Google Gemini: 429 Too Many Requests: Your project has exceeded its spend cap."
     );
+}
+
+#[tokio::test]
+async fn a_spend_cap_in_googles_standard_error_format_is_out_of_credit() {
+    let error = refusal(
+        429,
+        include_str!("recorded/google/resource_exhausted_spend_cap.json"),
+    )
+    .await;
+
+    assert!(!error.retryable, "{error:?}");
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_resource_exhausted_rate_limit_is_retried_not_out_of_credit() {
+    // Google's standard error format reports every 429, rate limits
+    // included, as RESOURCE_EXHAUSTED.
+    let error = refusal(
+        429,
+        include_str!("recorded/google/resource_exhausted_rate_limit.json"),
+    )
+    .await;
+
+    assert!(error.retryable, "{error:?}");
+    assert_eq!(error.out_of_credit, None, "{error:?}");
+}
+
+#[tokio::test]
+async fn an_out_of_credit_refusal_names_the_account_whose_key_was_used() {
+    struct AccountKeys;
+    impl KeyStore for AccountKeys {
+        fn api_key(
+            &self,
+            _provider: Provider,
+        ) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+            unreachable!("the adapter reads the key with its account")
+        }
+        fn account_key(
+            &self,
+            provider: Provider,
+        ) -> BoxFuture<'_, Result<Option<AccountKey>, ProviderError>> {
+            assert_eq!(provider, Provider::Google);
+            Box::pin(std::future::ready(Ok(Some(AccountKey {
+                key: KEY.into(),
+                account: Some(ProviderAccountId::from(7)),
+            }))))
+        }
+    }
+    let server = MockServer::start().await;
+    mount_interaction(
+        &server,
+        recorded(402, include_str!("recorded/google/payment_required.json")),
+    )
+    .await;
+
+    let error = GoogleImages::new(
+        &ProviderEndpoints::all_at(&server.uri()),
+        Arc::new(AccountKeys),
+    )
+    .generate(&still_request("gemini-3.1-flash-image@1K"))
+    .await
+    .unwrap_err();
+
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
+    assert_eq!(error.account, Some(ProviderAccountId::from(7)));
 }
 
 #[tokio::test]

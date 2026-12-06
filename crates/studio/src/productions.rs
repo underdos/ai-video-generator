@@ -452,15 +452,15 @@ impl Studio {
 
     /// The Production `id`, if it exists.
     pub async fn production(&self, id: ProductionId) -> Result<Option<Production>, Error> {
-        let row = sqlx::query(
+        let row = sqlx::query(&format!(
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
              p.step, p.error, p.created_at, p.updated_at, p.narrator_voice_id, \
-             p.narrator_voice_name, p.claude_limit_until, p.out_of_credit_provider, \
-             p.out_of_credit_account, p.out_of_credit_message, p.out_of_credit_scene \
+             p.narrator_voice_name, p.claude_limit_until, {} \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
-        )
+            crate::out_of_credit::COLUMNS
+        ))
         .bind(id.0)
         .fetch_optional(&self.pool)
         .await?;

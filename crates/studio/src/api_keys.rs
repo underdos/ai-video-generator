@@ -9,7 +9,8 @@
 //! accounts.
 
 use providers::claude::TokenCheck;
-use providers::keys::{ActiveAccount, Credentials, KeyCheck, Provider, valid_region};
+pub use providers::keys::ProviderAccountId;
+use providers::keys::{AccountKey, ActiveAccount, Credentials, KeyCheck, Provider, valid_region};
 use time::OffsetDateTime;
 
 use crate::{Error, Studio};
@@ -95,6 +96,7 @@ impl std::fmt::Debug for ApiKey {
 
 /// A decrypted key with what was saved next to it.
 struct Stored {
+    account: ProviderAccountId,
     key: ApiKey,
     quota_used_percent: Option<u8>,
     region: Option<String>,
@@ -352,6 +354,7 @@ impl Studio {
         };
         let (account, key) = self.open_account(row).await?;
         Ok(key.map(|key| Stored {
+            account: account.id,
             key,
             quota_used_percent: account.quota_used_percent,
             region: account.region,
@@ -372,22 +375,6 @@ pub const MAIN_ACCOUNT_LABEL: &str = "Utama";
 
 /// The longest account label, in characters.
 pub const ACCOUNT_LABEL_MAX_CHARS: usize = 40;
-
-/// A saved Provider Account's id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ProviderAccountId(i64);
-
-impl ProviderAccountId {
-    pub fn get(self) -> i64 {
-        self.0
-    }
-}
-
-impl From<i64> for ProviderAccountId {
-    fn from(id: i64) -> Self {
-        Self(id)
-    }
-}
 
 /// One named, saved set of credentials for a provider, as the Operator
 /// sees it (spec #54, US 1). The key itself is never shown.
@@ -552,7 +539,10 @@ impl Studio {
         .bind(provider.slug())
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(id, label)| ActiveAccount { id, label }))
+        Ok(row.map(|(id, label)| ActiveAccount {
+            id: ProviderAccountId::from(id),
+            label,
+        }))
     }
 
     /// Saves a new account `label` for `provider` after the provider
@@ -623,7 +613,7 @@ impl Studio {
         }
 
         Ok(ProviderAccount {
-            id: ProviderAccountId(id),
+            id: ProviderAccountId::from(id),
             provider,
             label: label.to_owned(),
             active: !has_active,
@@ -652,11 +642,11 @@ impl Studio {
              WHERE provider = $1 AND active AND id <> $2",
         )
         .bind(provider.slug())
-        .bind(id.0)
+        .bind(id.get())
         .execute(&mut *tx)
         .await?;
         let activated = sqlx::query("UPDATE provider_accounts SET active = true WHERE id = $1")
-            .bind(id.0)
+            .bind(id.get())
             .execute(&mut *tx)
             .await?;
         if activated.rows_affected() == 0 {
@@ -665,7 +655,7 @@ impl Studio {
         tx.commit().await?;
         tracing::info!(
             provider = provider.slug(),
-            account = id.0,
+            account = id.get(),
             "Provider Account activated"
         );
         if provider == Provider::Telegram {
@@ -691,13 +681,13 @@ impl Studio {
         let checked = self.check_key(provider, key, region).await?;
         let (nonce, ciphertext) = self
             .master_key()?
-            .seal(&sealed_for(provider, id.0), &checked.key);
+            .seal(&sealed_for(provider, id.get()), &checked.key);
         let updated = sqlx::query(
             "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, legacy_seal = false, \
              quota_used_percent = $4, region = $5, check_result = 'valid', checked_at = $6, \
              usage_limit_until = $7 WHERE id = $1",
         )
-        .bind(id.0)
+        .bind(id.get())
         .bind(nonce)
         .bind(ciphertext)
         .bind(checked.quota_used_percent.map(i16::from))
@@ -711,7 +701,7 @@ impl Studio {
         }
         tracing::info!(
             provider = provider.slug(),
-            account = id.0,
+            account = id.get(),
             "Provider Account key replaced"
         );
         let account = self.provider_account(id).await?;
@@ -732,7 +722,7 @@ impl Studio {
     ) -> Result<ProviderAccount, ProviderAccountError> {
         let label = valid_label(label)?;
         let renamed = sqlx::query("UPDATE provider_accounts SET label = $2 WHERE id = $1")
-            .bind(id.0)
+            .bind(id.get())
             .bind(label)
             .execute(&self.pool)
             .await
@@ -758,7 +748,7 @@ impl Studio {
                              WHERE o.provider = a.provider AND o.id <> a.id) \
              FROM provider_accounts a WHERE id = $1",
         )
-        .bind(id.0)
+        .bind(id.get())
         .fetch_optional(&mut *tx)
         .await?;
         match row {
@@ -769,13 +759,13 @@ impl Studio {
             Some(_) => {}
         }
         sqlx::query("DELETE FROM provider_accounts WHERE id = $1")
-            .bind(id.0)
+            .bind(id.get())
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
         tracing::info!(
             provider = provider.slug(),
-            account = id.0,
+            account = id.get(),
             "Provider Account deleted"
         );
         Ok(())
@@ -788,7 +778,7 @@ impl Studio {
         let row: Option<AccountRow> = sqlx::query_as(&format!(
             "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE id = $1"
         ))
-        .bind(id.0)
+        .bind(id.get())
         .fetch_optional(&self.pool)
         .await?;
         let row = row.ok_or(ProviderAccountError::NotFound)?;
@@ -801,7 +791,7 @@ impl Studio {
     ) -> Result<Provider, ProviderAccountError> {
         let slug: Option<String> =
             sqlx::query_scalar("SELECT provider FROM provider_accounts WHERE id = $1")
-                .bind(id.0)
+                .bind(id.get())
                 .fetch_optional(&self.pool)
                 .await?;
         let slug = slug.ok_or(ProviderAccountError::NotFound)?;
@@ -858,7 +848,7 @@ impl Studio {
             ),
         }
         let account = ProviderAccount {
-            id: ProviderAccountId(id),
+            id: ProviderAccountId::from(id),
             provider,
             label,
             active,
@@ -986,6 +976,26 @@ impl providers::KeyStore for StoredKeys {
                 .api_key(provider)
                 .await
                 .map(|key| key.map(|key| key.0))
+                .map_err(|error| {
+                    providers::ProviderError::retryable(format!("API key unavailable: {error}"))
+                })
+        })
+    }
+
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> providers::BoxFuture<'_, Result<Option<AccountKey>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0
+                .stored_key(provider)
+                .await
+                .map(|stored| {
+                    stored.map(|stored| AccountKey {
+                        key: stored.key.0,
+                        account: Some(stored.account),
+                    })
+                })
                 .map_err(|error| {
                     providers::ProviderError::retryable(format!("API key unavailable: {error}"))
                 })

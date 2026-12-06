@@ -1,21 +1,27 @@
 //! "Kredit habis" (spec #54, US 23–25): a provider refused a paid call
-//! because the active account has no credit left. The pipeline stops the
-//! Production at that step with no automatic retry, recording the
-//! provider, the active account's label, the provider's message, and the
-//! Scene the step was making. Coba lagi ([`Studio::retry_production`])
-//! goes on from there with whichever account is active then. Nothing
-//! switches account or provider on its own.
+//! because the account the call used has no credit left. The pipeline stops
+//! the Production at that step with no automatic retry, recording the
+//! provider, that account's label, the provider's message, and the Scene
+//! the step was making. Coba lagi ([`Studio::retry_production`]) goes on
+//! from there with whichever account is active then. A regeneration at the
+//! Storyboard Gate that runs out of credit is reported at the Gate instead
+//! (`pipeline::regenerate_now`). Nothing switches account or provider on
+//! its own.
+//!
+//! This module is the only one that reads or writes the
+//! `productions.out_of_credit_*` columns.
 
+use providers::ProviderError;
 use sqlx::{PgConnection, Row};
 
 use crate::{Error, ProductionId, Provider, Studio};
 
-/// Why a Production stopped for lack of credit.
+/// Why a Production stopped for lack of credit, as it is read back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutOfCredit {
     pub provider: Provider,
-    /// The label of the provider's active account when it stopped; `None`
-    /// when the provider had no account.
+    /// The label of the account the refused call used; `None` when the
+    /// provider had no account (or it was deleted since).
     pub account: Option<String>,
     /// The provider's own message, e.g. `403 Forbidden: User is locked.`
     pub message: String,
@@ -25,39 +31,62 @@ pub struct OutOfCredit {
     pub scenes: u32,
 }
 
-impl OutOfCredit {
-    /// The failure's reason, as the step, the activity log and Telegram
-    /// show it: `Kredit habis · fal.ai, akun “Pribadi”: 403 Forbidden: …`.
+/// A provider's refusal for lack of credit, as it is recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CreditStop {
+    pub provider: Provider,
+    pub account: Option<String>,
+    pub message: String,
+    pub scene: Option<u32>,
+}
+
+impl CreditStop {
+    /// The failure's reason, as the step, the activity log, the Storyboard
+    /// Gate and Telegram show it: `Kredit habis · fal.ai, akun “Pribadi”:
+    /// 403 Forbidden: …`.
     pub fn reason(&self) -> String {
+        let provider = self.provider.name();
         match &self.account {
             Some(account) => format!(
-                "Kredit habis · {}, akun “{account}”: {}",
-                self.provider.name(),
+                "Kredit habis · {provider}, akun “{account}”: {}",
                 self.message
             ),
-            None => format!("Kredit habis · {}: {}", self.provider.name(), self.message),
+            None => format!("Kredit habis · {provider}: {}", self.message),
         }
     }
 }
 
 impl Studio {
-    /// What to record when `provider` refused for lack of credit with
-    /// `message` while the step was making `scene`.
-    pub(crate) async fn out_of_credit(
+    /// The stop to record when `error` is a refusal for lack of credit
+    /// while the step was making `scene`; `None` for any other error. It
+    /// names the account the call used, or the provider's active account
+    /// when the adapter did not say (stand-ins).
+    pub(crate) async fn credit_stop(
         &self,
-        provider: Provider,
-        message: &str,
+        error: &ProviderError,
         scene: Option<u32>,
-    ) -> Result<OutOfCredit, Error> {
-        let account = self.active_account(provider).await?;
-        Ok(OutOfCredit {
+    ) -> Result<Option<CreditStop>, Error> {
+        let Some(provider) = error.out_of_credit else {
+            return Ok(None);
+        };
+        let account = match error.account {
+            Some(id) => {
+                sqlx::query_scalar("SELECT label FROM provider_accounts WHERE id = $1")
+                    .bind(id.get())
+                    .fetch_optional(&self.pool)
+                    .await?
+            }
+            None => self
+                .active_account(provider)
+                .await?
+                .map(|account| account.label),
+        };
+        Ok(Some(CreditStop {
             provider,
-            account: account.map(|account| account.label),
-            message: provider_message(provider, message).to_owned(),
+            account,
+            message: provider_message(provider, &error.message).to_owned(),
             scene,
-            // Filled in when the Production is read.
-            scenes: 0,
-        })
+        }))
     }
 }
 
@@ -72,8 +101,36 @@ fn provider_message(provider: Provider, message: &str) -> &str {
         .unwrap_or(message)
 }
 
+/// Records why the Production `id` failed for lack of credit, or, with
+/// `None`, that it did not (Coba lagi, a failure for another reason).
+pub(crate) async fn record(
+    conn: &mut PgConnection,
+    id: ProductionId,
+    stop: Option<&CreditStop>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE productions SET out_of_credit_provider = $2, out_of_credit_account = $3, \
+         out_of_credit_message = $4, out_of_credit_scene = $5 WHERE id = $1",
+    )
+    .bind(id.get())
+    .bind(stop.map(|stop| stop.provider.slug()))
+    .bind(stop.and_then(|stop| stop.account.as_deref()))
+    .bind(stop.map(|stop| stop.message.as_str()))
+    .bind(
+        stop.and_then(|stop| stop.scene)
+            .map(|scene| i32::try_from(scene).unwrap_or(i32::MAX)),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The columns [`read`] needs, for a `SELECT` of `productions p`.
+pub(crate) const COLUMNS: &str = "p.out_of_credit_provider, p.out_of_credit_account, \
+     p.out_of_credit_message, p.out_of_credit_scene";
+
 /// The Production `id`'s stop for lack of credit, from its row (which
-/// selected the `out_of_credit_*` columns), while it is failed for it.
+/// selected [`COLUMNS`]), while it is failed for it.
 pub(crate) async fn read(
     conn: &mut PgConnection,
     id: ProductionId,

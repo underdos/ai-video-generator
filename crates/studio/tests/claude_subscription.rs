@@ -560,6 +560,77 @@ async fn activating_another_subscription_account_resumes_productions_waiting_on_
 }
 
 #[tokio::test]
+async fn a_usage_limit_after_switching_accounts_mid_call_lands_on_the_account_the_call_used() {
+    let writer = StandInWriter::new();
+    let mut harness = studio_with(Providers {
+        writer: Arc::new(writer.clone()),
+        ..Providers::stand_ins()
+    })
+    .await;
+    with_checker(&mut harness, &StandInTokenChecker::new());
+    let (harness, telegram) = linked(harness).await;
+    let Harness { studio, clock, .. } = &harness;
+    let pribadi = add_token(studio, "Pribadi", TOKEN).await;
+    let kantor = add_token(studio, "Kantor", OFFICE_TOKEN).await;
+    let resets_at = clock.now() + time::Duration::hours(4);
+    // The call reads Pribadi's token; the Operator activates Kantor before
+    // it comes back at the usage limit.
+    writer.script().fail_next(
+        1,
+        ProviderError::usage_limit(
+            "Claude subscription usage limit reached: You've hit your session limit",
+            resets_at,
+        )
+        .on_account(Some(pribadi.id)),
+    );
+    let id = start(studio).await;
+    studio.activate_provider_account(kantor.id).await.unwrap();
+
+    studio.work_until_idle().await.unwrap();
+
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(
+        settings.accounts[0].status,
+        ClaudeTokenStatus::LimitReached { until: resets_at },
+        "the limit lands on Pribadi"
+    );
+    assert!(
+        matches!(settings.accounts[1].status, ClaudeTokenStatus::Valid { .. }),
+        "Kantor stays usable: {:?}",
+        settings.accounts[1]
+    );
+    assert_eq!(settings.account.as_deref(), Some("Kantor"));
+    assert!(matches!(settings.status, ClaudeTokenStatus::Valid { .. }));
+    // Kantor is active and usable, so the Production goes on with it.
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(production.claude_paused_until, None);
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Story),
+        "at the Story Gate"
+    );
+    let activity = studio.production_activity(id).await.unwrap();
+    assert!(
+        activity
+            .iter()
+            .any(|event| event.message.contains("“Pribadi” habis")
+                && event.message.contains("“Kantor”")),
+        "{activity:?}"
+    );
+    studio.deliver_notifications().await.unwrap();
+    assert_eq!(limit_titles(&telegram), 0, "nothing waits for a reset");
+
+    // Pribadi, activated again, is at its limit: nothing resumes, and the
+    // next Claude call pauses until the reset.
+    studio.activate_provider_account(pribadi.id).await.unwrap();
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(
+        settings.status,
+        ClaudeTokenStatus::LimitReached { until: resets_at }
+    );
+}
+
+#[tokio::test]
 async fn replacing_the_active_token_with_one_that_works_resumes_waiting_productions() {
     let writer = StandInWriter::new();
     let mut harness = studio_with(Providers {

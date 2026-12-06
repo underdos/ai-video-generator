@@ -15,23 +15,33 @@ use providers::stand_in::StandInImages;
 use providers::telegram::{Chat, StandInTelegram};
 use providers::{Cost, Provider, ProviderError, Providers};
 use studio::{
-    Capability, ChatLink, MasterKey, OutOfCredit, ProductionId, ProductionStatus, StartProduction,
-    Step, StepState, Studio,
+    Capability, ChatLink, MasterKey, OutOfCredit, ProductionId, ProductionStatus, ProviderAccount,
+    StartProduction, Step, StepState, Studio,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol yang tak pernah pulang";
 const LOCKED: &str = "fal.ai: 403 Forbidden: User is locked. Reason: Exhausted balance.";
 
 /// Studio with stand-in images that pass `made` stills and then refuse
-/// for lack of credit, a fal.ai account "Pribadi", and a linked Telegram
-/// chat.
+/// for lack of credit with the key of fal.ai account "Pribadi", the only
+/// one, and a linked Telegram chat.
 async fn setup(made: u32) -> (Harness, StandInImages, StandInTelegram) {
+    let (harness, images, telegram, pribadi) = studio_with_pribadi().await;
+    images.script().pass_next(made);
+    images.script().fail_next(1, locked(&pribadi));
+    (harness, images, telegram)
+}
+
+/// fal.ai's refusal of a call made with `account`'s key.
+fn locked(account: &ProviderAccount) -> ProviderError {
+    ProviderError::out_of_credit(Provider::Fal, LOCKED).on_account(Some(account.id))
+}
+
+/// Studio with stand-in images charging 3 cents a still, a fal.ai account
+/// "Pribadi", and a linked Telegram chat.
+async fn studio_with_pribadi() -> (Harness, StandInImages, StandInTelegram, ProviderAccount) {
     let images = StandInImages::new();
     images.script().charge(Cost::from_cents(3));
-    images.script().pass_next(made);
-    images
-        .script()
-        .fail_next(1, ProviderError::out_of_credit(Provider::Fal, LOCKED));
     let mut harness = studio_with(Providers {
         images: Arc::new(images.clone()),
         ..Providers::stand_ins()
@@ -45,7 +55,7 @@ async fn setup(made: u32) -> (Harness, StandInImages, StandInTelegram) {
         .with_key_validator(StandInKeyValidator::new())
         .with_telegram(Arc::new(telegram.clone()));
     let studio = &harness.studio;
-    studio
+    let pribadi = studio
         .add_provider_account(Provider::Fal, "Pribadi", "fal-pribadi-3f9a1c0d", None)
         .await
         .unwrap();
@@ -59,7 +69,14 @@ async fn setup(made: u32) -> (Harness, StandInImages, StandInTelegram) {
         studio.link_telegram_chat(&chat, &code).await.unwrap(),
         ChatLink::Linked
     );
-    (harness, images, telegram)
+    (harness, images, telegram, pribadi)
+}
+
+async fn add_kantor(studio: &Studio) -> ProviderAccount {
+    studio
+        .add_provider_account(Provider::Fal, "Kantor", "fal-kantor-8b7d6e5f", None)
+        .await
+        .unwrap()
 }
 
 async fn start(studio: &Studio) -> ProductionId {
@@ -149,10 +166,7 @@ async fn retry_after_activating_another_account_goes_on_from_the_same_scene() {
     common::work_through_gates(studio, id).await;
     assert_eq!(image_charges(studio, id).await.len(), 1);
 
-    let kantor = studio
-        .add_provider_account(Provider::Fal, "Kantor", "fal-kantor-8b7d6e5f", None)
-        .await
-        .unwrap();
+    let kantor = add_kantor(studio).await;
     studio.activate_provider_account(kantor.id).await.unwrap();
     studio.retry_production(id).await.expect("retried");
 
@@ -172,4 +186,83 @@ async fn retry_after_activating_another_account_goes_on_from_the_same_scene() {
     let charges = image_charges(studio, id).await;
     assert_eq!(charges.len(), scenes);
     assert_eq!(charges[..2], ["Scene 1 · still", "Scene 2 · still"]);
+}
+
+#[tokio::test]
+async fn out_of_credit_names_the_account_the_call_used_after_a_switch_mid_call() {
+    let (harness, images, _telegram) = setup(1).await;
+    let studio = &harness.studio;
+    let id = start(studio).await;
+    // Scene 2's call reads Pribadi's key; the Operator activates Kantor
+    // before fal.ai's refusal comes back.
+    let kantor = add_kantor(studio).await;
+    studio.activate_provider_account(kantor.id).await.unwrap();
+
+    common::work_through_gates(studio, id).await;
+
+    assert_eq!(images.script().calls(), 2);
+    let stopped = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(stopped.status, ProductionStatus::Failed);
+    let stop = stopped.out_of_credit.expect("Kredit habis");
+    assert_eq!(stop.account.as_deref(), Some("Pribadi"));
+    assert_eq!(
+        stopped.error.as_deref(),
+        Some(
+            "Kredit habis · fal.ai, akun “Pribadi”: \
+             403 Forbidden: User is locked. Reason: Exhausted balance."
+        )
+    );
+}
+
+#[tokio::test]
+async fn out_of_credit_while_regenerating_at_the_storyboard_gate_is_reported_there() {
+    let (harness, images, telegram, pribadi) = studio_with_pribadi().await;
+    let studio = &harness.studio;
+    let id = start(studio).await;
+    common::work_to_storyboard_gate(studio, id).await;
+    let before = studio.storyboard(id).await.unwrap().unwrap();
+    let target = before.scenes[1].clone();
+    images.script().fail_next(1, locked(&pribadi));
+
+    studio.regenerate_still(id, target.id, None).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    let reason = "Kredit habis · fal.ai, akun “Pribadi”: \
+                  403 Forbidden: User is locked. Reason: Exhausted balance.";
+    let after = studio.storyboard(id).await.unwrap().unwrap();
+    assert!(!after.scenes[1].regenerating);
+    assert_eq!(after.scenes[1].still, target.still, "the old still stays");
+    assert_eq!(after.scenes[1].regenerate_error.as_deref(), Some(reason));
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Storyboard),
+        "still at the Storyboard Gate"
+    );
+    let activity = studio.production_activity(id).await.unwrap();
+    assert!(activity[0].message.contains(reason), "{activity:?}");
+
+    studio.deliver_notifications().await.unwrap();
+    studio.deliver_notifications().await.unwrap();
+    let sent = telegram.sent();
+    let out_of_credit: Vec<_> = sent
+        .iter()
+        .filter(|sent| sent.message.title == "⛔ Kredit habis")
+        .collect();
+    assert_eq!(out_of_credit.len(), 1, "{sent:#?}");
+    assert!(
+        out_of_credit[0].message.lines[1].contains(reason),
+        "{:?}",
+        out_of_credit[0].message
+    );
+
+    // After switching account, the Operator regenerates again.
+    let kantor = add_kantor(studio).await;
+    studio.activate_provider_account(kantor.id).await.unwrap();
+    studio.regenerate_still(id, target.id, None).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+
+    let again = studio.storyboard(id).await.unwrap().unwrap();
+    assert_eq!(again.scenes[1].regenerate_error, None);
+    assert_ne!(again.scenes[1].still, target.still, "a new still");
 }

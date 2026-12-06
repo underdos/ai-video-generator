@@ -52,14 +52,11 @@ impl Studio {
         .bind(step.slug())
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE productions SET error = NULL, out_of_credit_provider = NULL, \
-             out_of_credit_account = NULL, out_of_credit_message = NULL, \
-             out_of_credit_scene = NULL WHERE id = $1",
-        )
-        .bind(id.get())
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE productions SET error = NULL WHERE id = $1")
+            .bind(id.get())
+            .execute(&mut *tx)
+            .await?;
+        crate::out_of_credit::record(&mut tx, id, None).await?;
         let message = format!("Dicoba lagi dari {} oleh Operator", step.label());
         pipeline::log_event(&mut tx, id, step, &message, now).await?;
         pipeline::queue_production(&mut tx, id, step, now).await?;
