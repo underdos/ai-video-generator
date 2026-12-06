@@ -962,3 +962,20 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `publish_kit_prompt`, `fit_beats`) and `claude/web_search.rs` (`research_system(how)`, `research_prompt(brief,
   report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
 - Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.
+
+## Provider Accounts (from spec #54 ticket #55)
+
+- Migration `0037_provider_accounts.sql` replaced `provider_keys` with `provider_accounts` (several named accounts per
+  provider, one `active`; labels unique per provider ignoring case). Key AAD = `<slug>:<id>`; rows migrated from
+  `provider_keys` have `legacy_seal = true` (AAD = slug) until Studio reads them once and reseals.
+- `check_result` is `'valid'` only; ticket #59 widens `provider_accounts_check_result_check` (e.g. out of credit).
+- Studio (`api_keys.rs`): `provider_accounts(provider)`, `all_provider_accounts()`, `add_provider_account(provider, label,
+  key, region)`, `activate_provider_account(id)`, `replace_provider_account_key(id, key, region)`,
+  `rename_provider_account(id, label)`, `delete_provider_account(id)` → `ProviderAccountError`; `active_account(provider)`
+  → `ActiveAccount{id, label}` (also `KeyStore::active_account`, for error messages). `save_api_key`/`store_key` write the
+  active account's key, or create the active account `MAIN_ACCOUNT_LABEL` ("Utama") when there is none (setup wizard,
+  Telegram, Claude token until #56). Everything that reads a key reads the active account's.
+- Web: `web::api_keys::{list_provider_accounts, provider_accounts, add_/activate_/edit_/delete_provider_account}` →
+  `AccountOutcome`; Settings renders `pages::provider_accounts::ProviderAccountList` (S7-01 `cYlQv`): `ApiKeyRow` with
+  `summary` + `manage` ("Kelola akun") for ≤1 account, the group `Hae3K` otherwise. #56 can reuse `AccountGroup` for Claude.
+- `StandInVoiceCatalog::keys_used()` records the key of each listing (a recording stand-in for "which account was used").

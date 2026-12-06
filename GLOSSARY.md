@@ -159,3 +159,7 @@ _Avoid_: Voice booth, recording step
 **Autopilot**:
 A **Review Gate** setting where the gate approves itself without waiting for the **Operator**. It is set per gate, per **Niche**.
 _Avoid_: Auto mode, mode otomatis
+
+**Provider Account**:
+One named, saved set of credentials (a key, and a region where the provider needs one) for a provider such as fal.ai or the Claude subscription. A provider can hold several; exactly one is active, every call to that provider uses it, and only the **Operator** switches it.
+_Avoid_: Profile, key slot, credential set

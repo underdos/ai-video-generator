@@ -1,13 +1,14 @@
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::api_key_list::ApiKeyList;
+use super::provider_accounts::ProviderAccountList;
 use super::settings_tabs::{SettingsTab, SettingsTabs};
 use crate::components::{Icon, IconName, TopBar};
 
-/// `/pengaturan` · S1-04 Pengaturan · API Keys (`HqoXy`): every provider
-/// key, masked, with replace. Telegram is [`super::SettingsTelegram`],
-/// Password [`super::SettingsPassword`].
+/// `/pengaturan` · S7-01 Pengaturan · API Keys · Multi-akun (`cYlQv`,
+/// before S1-04 `HqoXy`): every provider's Provider Accounts, keys masked.
+/// Telegram is [`super::SettingsTelegram`], Password
+/// [`super::SettingsPassword`].
 #[component]
 pub fn SettingsApiKeys() -> impl IntoView {
     view! {
@@ -22,12 +23,12 @@ pub fn SettingsApiKeys() -> impl IntoView {
             </button>
         </TopBar>
         <main
-            data-pencil-id="HqoXy"
+            data-pencil-id="cYlQv"
             class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
         >
             <SettingsTabs active=SettingsTab::ApiKeys />
-            <div data-pencil-id="N8Vgpe" class="flex w-[820px] max-w-full flex-col gap-[10px]">
-                <ApiKeyList footer=|_| () />
+            <div data-pencil-id="XgXkO" class="flex w-[820px] max-w-full flex-col gap-[10px]">
+                <ProviderAccountList />
             </div>
         </main>
     }
