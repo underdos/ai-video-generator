@@ -21,13 +21,13 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 58 Google provider + Nano Banana 2 <- 55, 57
 - 59 Out of credit <- 55
 - 60 Google Omni Flash <- 58
-- 61 User manual <- 56, 59, 60
+- 61 User manual <- 56, 59 (unblocked from 60)
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f).
+Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7).
 
-In progress: #58. Next: #60 after #58, then #61. When #58 merges, check its Google out-of-credit mapping uses `ProviderError::out_of_credit(Provider::Google, …)` and `Provider::name()` has a Google arm (#59 left that open).
+In progress: #60 and #61 (#61 unblocked from #60 on 2026-12-06: docs only). Then code review.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
@@ -48,4 +48,8 @@ In progress: #58. Next: #60 after #58, then #61. When #58 merges, check its Goog
 - **#59, flag shape:** `out_of_credit` is `Option<Provider>`, so the pipeline knows whose account label to show. Migration 0040 adds `productions.out_of_credit_*` columns; Retry clears them.
 - **#59, "Scene N dari M":** only storyboard stills and visual clips record their Scene; other steps say "lanjut dari langkah X". The adapter name prefix is dropped from the card's message; "Buka API Keys" links to `/pengaturan`.
 - **#59, not done:** accounts aren't marked out of credit, and the dashboard list has no "Kredit habis" badge (not in the ticket). The fal error bodies in tests are written from documented messages, not captured.
+- **#58, 429s:** any 429 coded `RESOURCE_EXHAUSTED` counts as out of credit; `rate_limit_exceeded` and `quota_exceeded` are retried. Google gives `RESOURCE_EXHAUSTED` only in prose, so a plain rate limit labelled that way would be misread.
+- **#58, concurrency:** paid image/video calls take the slots of the Niche model's provider (before: always fal's). Google has its own limit `PROVIDER_CONCURRENCY_GOOGLE` (default 2).
+- **#58, details:** `Api-Revision: 2026-05-20` is sent; the picker hides a provider's group when it has no models of that kind; Google stays on `gemini-3.1-flash-image` (Google now recommends Nano Banana 2.1, which has no 0.5K).
+- **#58, for the live check (#62):** record a real Interactions response (tests follow the SDKs' read path); confirm the key check (`models.list` with the `x-goog-api-key` header) is free and how a restricted key answers.
 - **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.
