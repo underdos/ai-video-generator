@@ -821,3 +821,11 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   come from `NicheStyleEditorData.quality_check_attempt_choices` (`studio::QUALITY_CHECK_ATTEMPTS`).
 - GLOSSARY terms in code: `CharacterKind`, `LineView.character`, `LineRow character`/`character_icon`,
   `ReopenLine.character`; Sound Effect assets are `scene-N/sound-effect-ID.ext`.
+
+## Change password, Keluar, Settings tabs (from #45)
+
+- Pengaturan pages render `pages::settings_tabs::SettingsTabs active=SettingsTab::X`. A new tab (e.g. Claude, S6-01 `h059B`)
+  is one enum variant and one `tab(..)` line there, not a per-page `<Tabs>` row.
+- A server function that needs the caller's session token uses `operator_access::session_cookie::current()`.
+- `studio.change_password(session, current, new, confirmation)` shares the sign-in lockout counter (`check_password` in
+  `studio::operator_access`); `/api/sign_out` (Sidebar `sObkj`) clears the cookie and redirects to `/login`.
