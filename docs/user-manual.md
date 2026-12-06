@@ -19,7 +19,8 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 9. [Akun](#9-akun)
 10. [Claude lewat langganan](#10-claude-lewat-langganan)
 11. [Mode hemat](#11-mode-hemat)
-12. [Daftar istilah](#daftar-istilah)
+12. [Merekam suara sendiri](#12-merekam-suara-sendiri)
+13. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -42,13 +43,14 @@ Anda bisa berhenti di tiga titik untuk memeriksa hasil (**Review Gate**), atau m
 | 2 | Idea Gate | Idea Gate | Anda memilih satu Idea (hanya untuk Idea hasil riset). |
 | 3 | Story | Menulis Story | Claude menulis Story: hook, Scene, dan setiap Line. |
 | 4 | Story Gate | Story Gate | Anda menyetujui, mengedit, meminta revisi, atau menolak Story. |
-| 5 | Voices | Suara | Setiap Line disuarakan. Panjang tiap Scene mengikuti panjang suaranya. |
-| 6 | Storyboard | Storyboard | Character Reference dan satu still per Scene dibuat. |
-| 7 | Storyboard Gate | Storyboard Gate | Anda memeriksa still dan suara tiap Scene, lalu menyetujui. |
-| 8 | Visuals | Visual Scene | Tiap Scene dibuat menjadi Motion Clip atau Animated Still, dengan Quality Check. |
-| 9 | Music + Sound Effects | Background Music | Background Music dan Sound Effect dibuat. |
-| 10 | Assembly | Penggabungan | Visual, suara, musik, Sound Effect, dan Captions digabung menjadi Final Video. |
-| 11 | Publish Kit | Publish Kit | Judul, deskripsi, hashtag, dan pilihan thumbnail dibuat. |
+| 5 | Recording Gate | Rekaman | Hanya kalau ada Line bersuara **Suara saya**: Anda merekam Line itu sendiri (lihat [bagian 12](#12-merekam-suara-sendiri)). Tanpa Line seperti itu, langkah ini langsung lewat. |
+| 6 | Voices | Suara | Setiap Line lain disuarakan. Panjang tiap Scene mengikuti panjang suaranya. |
+| 7 | Storyboard | Storyboard | Character Reference dan satu still per Scene dibuat. |
+| 8 | Storyboard Gate | Storyboard Gate | Anda memeriksa still dan suara tiap Scene, lalu menyetujui. |
+| 9 | Visuals | Visual Scene | Tiap Scene dibuat menjadi Motion Clip atau Animated Still, dengan Quality Check. |
+| 10 | Music + Sound Effects | Background Music | Background Music dan Sound Effect dibuat. |
+| 11 | Assembly | Penggabungan | Visual, suara, musik, Sound Effect, dan Captions digabung menjadi Final Video. |
+| 12 | Publish Kit | Publish Kit | Judul, deskripsi, hashtag, dan pilihan thumbnail dibuat. |
 
 Paling banyak **2 Production berjalan bersamaan**. Production berikutnya menunggu giliran dengan status **Antre**.
 Production yang sedang menunggu di Review Gate tidak memakai giliran.
@@ -92,7 +94,7 @@ Anda sendiri, jadi setiap provider butuh API key.
 |---|---|---|---|
 | **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check, hanya kalau backend Claude = **API key** | Tidak | console.anthropic.com, menu API Keys |
 | **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
-| **ElevenLabs** | Suara, musik, sound effect | Ya | elevenlabs.io, menu API Keys di akun Anda |
+| **ElevenLabs** | Suara, musik, sound effect, dan penyelarasan kata untuk suara yang Anda rekam sendiri | Ya | elevenlabs.io, menu API Keys di akun Anda |
 | **Azure Speech** | Suara gratis (tier F0, 500 ribu karakter per bulan) | Tidak | portal.azure.com: buat resource **Speech** dengan pricing tier **Free F0**, lalu buka **Keys and Endpoint** |
 | **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
 
@@ -214,10 +216,11 @@ Niche yang tampil:
 |---|---|
 | **ElevenLabs · Berbayar** | Suara di akun ElevenLabs Anda. Kalau kosong, tambahkan suara dari Voice Library ke akun ElevenLabs Anda dulu. |
 | **Azure Speech · Gratis F0** | Suara neural Azure. Untuk Bahasa Indonesia saat ini hanya ada dua: **Gadis** (perempuan) dan **Ardi** (laki-laki). |
+| **Suara saya · Rekaman** | **Suara saya (rekaman)**: suara Anda sendiri. Anda merekam setiap Line Narrator di Recording Gate, dan Production berhenti di sana sampai semuanya terekam. Lihat [bagian 12](#12-merekam-suara-sendiri). |
 
 Penyedia yang key-nya belum disimpan bertanda "Belum tersedia · simpan key … dulu". Klik tombol putar untuk mendengar
-contoh suara. Contoh suara Azure dibuat saat pertama kali diputar, jadi butuh beberapa detik. Penyedia ikut tersimpan
-bersama suaranya, jadi Niche yang berbeda boleh memakai penyedia yang berbeda.
+contoh suara (Suara saya tidak punya contoh suara). Contoh suara Azure dibuat saat pertama kali diputar, jadi butuh
+beberapa detik. Penyedia ikut tersimpan bersama suaranya, jadi Niche yang berbeda boleh memakai penyedia yang berbeda.
 
 Suara Azure punya durasi per kata seperti ElevenLabs, jadi panjang Scene, toleransi durasi ±10%, dan Captions bekerja
 sama persis. Biayanya $0 selama masih dalam kuota gratis (lihat [bagian 11](#11-mode-hemat)).
@@ -260,7 +263,9 @@ Setiap gate bisa diatur **Manual** (Production berhenti dan menunggu Anda) atau 
 | **Story Gate** | Anda me-review, mengedit, atau meminta revisi Story. | Story disetujui otomatis hanya kalau tidak melanggar Content Rules dan semua klaim faktual punya sumber. Kalau tidak, Production tetap menunggu Anda. |
 | **Storyboard Gate** | Anda memeriksa still per Scene sebelum visual mahal dibuat. | Storyboard disetujui otomatis, juga kalau ada Scene yang di-Downgrade. Disarankan tetap Manual untuk Niche yang memakai Motion Clip. |
 
-Autopilot tetap berhenti untuk keputusan biaya dan untuk jeda Quality Check.
+Autopilot tetap berhenti untuk keputusan biaya dan untuk jeda Quality Check. **Recording Gate** tidak ada di tab ini:
+gate itu hanya muncul kalau ada Line bersuara **Suara saya**, dan selalu menunggu Anda karena hanya Anda yang bisa
+merekam suara Anda (lihat [bagian 12](#12-merekam-suara-sendiri)).
 
 **Riset & Cadangan Ide**
 
@@ -279,8 +284,10 @@ lain dibuat baru oleh penulis untuk setiap Story. Character tidak di-lip-sync.
 2. Isi **Nama** (misalnya "Mbah Sarmi").
 3. Isi **Penampilan (untuk Character Reference)**: usia, wajah, rambut, pakaian, ciri khas.
 4. Isi **Peran & sifat**: perannya di setiap cerita dan cara bicaranya.
-5. Pilih **Suara**. Daftarnya dikelompokkan per penyedia (ElevenLabs dan Azure Speech), sama seperti Suara Narator.
-   Setiap Recurring Character di satu Niche harus punya suara yang berbeda.
+5. Pilih **Suara**. Daftarnya dikelompokkan per penyedia (ElevenLabs, Azure Speech, dan Suara saya), sama seperti Suara
+   Narator. Setiap Recurring Character di satu Niche harus punya suara yang berbeda, jadi hanya satu Recurring Character
+   yang bisa memakai **Suara saya**. Line Character itu Anda rekam sendiri (lihat
+   [bagian 12](#12-merekam-suara-sendiri)).
 6. Klik **Simpan Character**.
 
 Setelah disimpan, studio membuat **Character Reference** (gambar acuan) dengan fal.ai. Ini memakan biaya kecil. Gambar ini
@@ -293,9 +300,10 @@ Untuk menghapus, pilih Character, klik **Hapus**, lalu **Ya, hapus Character**.
 
 Penulis memakai Recurring Character kalau nama tokoh di Story sama dengan namanya. Character baru di sebuah Story
 otomatis mendapat suara yang berbeda dari Narrator dan dari Character lain, dari penyedia yang sama dengan Suara Narator
-Niche (Azure kalau Narrator memakai Azure, selain itu ElevenLabs). Kalau Character lebih banyak dari suara yang tersedia,
-beberapa Character memakai suara yang sama. Ini mudah terjadi dengan Azure berbahasa Indonesia, yang hanya punya dua
-suara.
+Niche (Azure kalau Narrator memakai Azure, selain itu ElevenLabs). Character baru tidak pernah mendapat **Suara saya**;
+kalau Narrator memakai Suara saya, Character baru mendapat suara ElevenLabs. Kalau Character lebih banyak dari suara
+yang tersedia, beberapa Character memakai suara yang sama. Ini mudah terjadi dengan Azure berbahasa Indonesia, yang
+hanya punya dua suara.
 
 ### 3.5 Tab Jadwal (`/niche/<nomor>/jadwal`)
 
@@ -321,6 +329,8 @@ berjalan, sesuai pengaturan Review Gate:
 Yang perlu diketahui:
 
 - Production terjadwal selalu dimulai dengan riset tren, memakai Format dan Video Budget default Niche.
+- Kalau Narrator atau sebuah Recurring Character Niche memakai **Suara saya**, Production terjadwal selalu berhenti di
+  Recording Gate setelah Story disetujui, meski semua gate di Autopilot.
 - Menyimpan Schedule tidak menjalankan jadwal yang jamnya sudah lewat.
 - Kalau server mati beberapa waktu, setelah hidup lagi hanya jadwal terakhir yang terlewat yang dijalankan. Jadwal lain
   yang terlewat tidak dikejar.
@@ -369,7 +379,7 @@ Production adalah pembuatan satu Final Video dari satu Idea.
    | **Aspect ratio** | **9:16 Vertikal** atau **16:9 Horizontal**. |
    | **Durasi target** | 15 detik sampai 3 menit. |
    | **Video Budget (USD)** | Video Budget untuk Production ini saja. |
-   | **Suara Narator** | Suara Narrator untuk Production ini saja, dari ElevenLabs atau Azure Speech. **Default Niche** memakai suara Niche. |
+   | **Suara Narator** | Suara Narrator untuk Production ini saja, dari ElevenLabs, Azure Speech, atau **Suara saya** (Anda rekam sendiri). **Default Niche** memakai suara Niche. |
 
    Klik **Selesai**. Pengaturan Niche tidak berubah.
 5. (Opsional) Nyalakan **Dry Run** untuk mencoba tanpa biaya (lihat di bawah).
@@ -395,7 +405,7 @@ Halaman **Produksi** (`/`) menampilkan:
 |---|---|
 | **Antre** | Menunggu giliran (sudah ada 2 Production berjalan). |
 | **Berjalan** | Sedang dikerjakan. |
-| **Idea Gate**, **Story Gate**, **Storyboard Gate** | Menunggu jawaban Anda di gate itu. |
+| **Idea Gate**, **Story Gate**, **Recording Gate**, **Storyboard Gate** | Menunggu jawaban Anda di gate itu. Di Recording Gate, Production menunggu rekaman suara Anda. |
 | **Selesai** | Final Video siap. |
 | **Gagal** | Berhenti karena error. Bisa dicoba lagi. |
 | **Ditolak** | Anda menolak semua Idea atau menolak Story. |
@@ -421,6 +431,7 @@ Saat ada yang perlu Anda kerjakan, halaman ini menampilkan tombolnya:
 | **Buka Idea Gate** | Saat menunggu di Idea Gate. |
 | **Buka Story Gate** | Saat menunggu di Story Gate. |
 | **Lihat revisi Story** | Saat Story sedang direvisi. |
+| **Buka Recording Gate** | Saat menunggu rekaman suara Anda di Recording Gate. |
 | **Buka Storyboard Gate** | Saat menunggu di Storyboard Gate. |
 | **Buka Final Video & Publish Kit** | Saat Production selesai. |
 
@@ -475,12 +486,14 @@ Keputusan:
 
 | Tindakan | Hasilnya |
 |---|---|
-| **Setujui & lanjut ke Suara** | Semua Line langsung disuarakan. |
+| **Setujui & lanjut ke Suara** | Semua Line langsung disuarakan. Kalau ada Line bersuara **Suara saya**, Production berhenti dulu di Recording Gate sampai Anda merekamnya (lihat [bagian 12](#12-merekam-suara-sendiri)). |
 | **Minta revisi** + **Minta Revisi** | Tulis apa yang perlu diubah (misalnya "Hook-nya kurang nendang"), lalu klik **Minta Revisi**. Claude menulis ulang, biasanya kurang dari 30 detik. Halaman diperbarui sendiri. Klik **Batalkan** di kotak "Feedback terkirim" untuk membatalkan revisi. |
 | **Tolak** | Production berhenti dengan status Ditolak, tanpa biaya tambahan. |
 
 Setelah disetujui, studio menyuarakan setiap Line. Kalau total durasi suara meleset lebih dari ±10% dari target, Story
 dipendekkan atau dipanjangkan otomatis (paling banyak 2 kali) dan hanya Line yang berubah yang disuarakan ulang.
+Penyesuaian ini tidak dilakukan kalau Story punya Line **Suara saya**, karena menulis ulang Story akan membuang rekaman
+Anda. Durasinya Anda periksa sendiri di Recording Gate.
 
 ### 4.6 Storyboard Gate (`/produksi/<nomor>/storyboard`)
 
@@ -595,6 +608,10 @@ Saat batas tercapai:
 
 Panggilan yang sudah berjalan tetap diselesaikan, jadi total bulan ini bisa sedikit melewati batas.
 
+Production yang ditahan setelah Story Gate berhenti di langkah **Rekaman**, juga kalau tidak punya Line Suara saya.
+Take yang Anda simpan di Recording Gate saat batas sudah tercapai tetap dipakai, tetapi tidak diselaraskan dan diberi
+tanda **Timing perkiraan** (lihat [bagian 12.7](#127-arti-timing-perkiraan)).
+
 Bulan dihitung dalam UTC, jadi bulan baru dimulai jam 07:00 WIB tanggal 1.
 
 ### 5.5 Halaman Pengeluaran (`/pengeluaran`)
@@ -654,14 +671,14 @@ Untuk perbaikan kecil, Anda tidak perlu membuat Production baru. Klik **Buka ula
 |---|---|
 | **Ganti Background Music** | Musik baru dibuat (atau diambil dari library, sesuai pengaturan Niche). |
 | **Ulangi visual Scene** | Pilih **Scene**, isi **Arahan**. Visual Scene itu dibuat ulang. |
-| **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. |
+| **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. Line bersuara **Suara saya** tidak disuarakan TTS: Production kembali ke Recording Gate dan Anda merekam ulang Line itu saja, tanpa biaya suara. |
 | **Ubah gaya Captions** | Pilih **Gaya Captions**. Gratis. Tidak tersedia kalau Niche tidak memakai Captions. |
 
 Biaya tiap perubahan tampil di sampingnya. Klik **Gabungkan ulang · $…** di kanan atas.
 
 Hanya bagian yang berubah yang dibuat dan ditagih ulang. Suara, still, dan Motion Clip lain dipakai ulang tanpa biaya.
-Production yang dibuka ulang melewati semua Review Gate dengan sendirinya. Kalau Quality Check aktif, Scene yang diubah
-diperiksa lagi.
+Production yang dibuka ulang melewati semua Review Gate dengan sendirinya, kecuali Recording Gate saat ada Line Suara
+saya yang harus direkam ulang. Kalau Quality Check aktif, Scene yang diubah diperiksa lagi.
 
 ### 6.4 Working Files dan masa simpannya
 
@@ -702,7 +719,7 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 
 | Pilihan | Isi pesan |
 |---|---|
-| **Review Gate menunggu** | Production menunggu di Idea, Story, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
+| **Review Gate menunggu** | Production menunggu di Idea, Story, Recording, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Untuk Recording Gate, pesannya "🎙️ Naskah siap direkam", dengan jumlah Line yang menunggu rekaman Anda. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
 | **Final Video siap** | Dengan tombol **Unduh MP4** dan **Publish Kit**. |
 | **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. |
 | **Batas pengeluaran** | Saat 80% dan 100% Monthly Spending Limit. |
@@ -723,13 +740,14 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 
 | Tombol | Hasilnya |
 |---|---|
-| **✓ Setujui** | Story disetujui. Production lanjut ke Suara. |
+| **✓ Setujui** | Story disetujui. Production lanjut ke Suara, atau ke Recording Gate kalau ada Line Suara saya. |
 | **Minta revisi** | Bot meminta feedback. Balas dengan feedback Anda, atau kirim `/batal` untuk membatalkan. |
 | **Tolak** | Story ditolak, Production berhenti. |
 | **Buka di web ↗** | Membuka Story Gate di browser. |
 
-**Storyboard Gate**, keputusan biaya, dan jeda Quality Check hanya bisa dijawab di web. Pesannya berisi tombol **Buka
-Storyboard di web ↗** atau **Putuskan di web ↗**.
+**Recording Gate**, **Storyboard Gate**, keputusan biaya, dan jeda Quality Check hanya bisa dijawab di web. Pesannya
+berisi tombol **Buka Recording Gate ↗**, **Buka Storyboard di web ↗**, atau **Putuskan di web ↗**. Link Recording Gate
+bisa langsung dibuka di browser ponsel untuk merekam dari sana (lihat [bagian 12.5](#125-merekam-dari-ponsel)).
 
 Kalau gate sudah dijawab di web, tombol di pesan lama tidak berlaku lagi. Bot akan membalas bahwa gate sudah dijawab.
 
@@ -831,6 +849,10 @@ Keys**.
 | Gagal dengan "no Claude subscription token is saved" | Backend **Langganan** dipilih, tetapi token belum disimpan. Isi di **Pengaturan → Claude**, atau pilih **API key**. |
 | Gagal dengan "the Claude Code CLI is not installed" | CLI `claude` tidak ditemukan di server. Image Docker sudah memuatnya, jadi ini biasanya hanya terjadi saat studio dijalankan tanpa Docker: atur `CLAUDE_BIN` (lihat [Panduan Setup](setup.md#4-pengaturan-opsional)), atau pilih **API key**. |
 | Gagal dengan "Claude declined to write this" | Claude menolak menulis isi ini. Ubah Idea atau arahannya, lalu coba lagi. |
+
+### 8.11 Masalah merekam suara
+
+Pesan saat merekam atau meng-upload take, dan artinya, ada di [bagian 12.9](#129-kalau-ada-masalah).
 
 ---
 
@@ -1092,6 +1114,7 @@ Background Music.
 Simpan key Azure Speech di **Pengaturan → API Keys** (lihat [bagian 2.2](#22-memasukkan-api-key-provider)), lalu pilih
 suara dari kelompok **Azure Speech · Gratis F0** sebagai **Suara Narator** Niche. Character baru otomatis ikut memakai
 suara Azure. Suara Azure dihitung $0.
+Alternatif lain yang hampir gratis adalah merekam suara sendiri (lihat [bagian 12](#12-merekam-suara-sendiri)).
 
 Tier gratis F0 memberi **500.000 karakter per bulan**, kira-kira 400–500 voiceover satu menit. Setiap kali suara dibuat
 ulang, kuotanya ikut terpakai: penyesuaian durasi otomatis (sampai 2 kali) dan **Edit satu Line** saat Buka ulang.
@@ -1120,6 +1143,231 @@ Yang dikorbankan: saat kuota paket habis, Production dijeda sampai kuota di-rese
 Dengan semua pengaturan di atas, biaya yang tersisa hampir hanya dari fal.ai: satu still per Scene, still yang dibuat
 ulang, dan Character Reference. Production yang hanya memakai Narrator biasanya habis beberapa sen saja. Lihat
 rinciannya di **Total biaya** di halaman Final Video dan di halaman **Pengeluaran**.
+
+---
+
+## 12. Merekam suara sendiri
+
+Selain suara ElevenLabs dan Azure, Narrator atau satu Recurring Character bisa memakai suara Anda sendiri. Line yang
+diucapkan dengan **Suara saya** disebut **Recorded Line**. Setelah Story disetujui, Production berhenti di **Recording
+Gate** sampai Anda merekam setiap Recorded Line. Line lain tetap disuarakan TTS seperti biasa.
+
+Rekaman Anda (**take**) diperlakukan sama seperti suara TTS: Scene mengikuti panjangnya, Background Music dikecilkan
+saat Anda bicara, dan Captions mengikuti setiap kata.
+
+### 12.1 Memilih "Suara saya"
+
+Di setiap daftar suara ada kelompok **Suara saya · Rekaman** dengan satu pilihan, **Suara saya (rekaman)**. Pilih di:
+
+| Tempat | Siapa yang memakai suara Anda |
+|---|---|
+| Niche → **Gaya & Suara** → **Suara Narator** | Narrator di setiap Production Niche itu. |
+| **Produksi Baru** → **Ubah** Format → **Suara Narator** | Narrator di Production ini saja. |
+| Niche → **Characters** → **Suara** | Satu Recurring Character. Karena setiap Recurring Character harus punya suara berbeda, hanya satu yang bisa memakai Suara saya. |
+
+Character baru yang ditulis Claude untuk sebuah Story tidak pernah mendapat Suara saya. Jadi Anda bisa, misalnya,
+menjadi Narrator sementara para Character disuarakan ElevenLabs atau Azure.
+
+Suara saya tidak punya contoh suara untuk diputar. Tidak ada biaya TTS untuk Recorded Line; yang ditagih hanya
+penyelarasan kata, sekitar $0.20 per jam audio (lihat [bagian 12.7](#127-arti-timing-perkiraan)).
+
+Karena Recording Gate selalu menunggu Anda, Production dengan Suara saya tidak bisa berjalan sendiri dari awal sampai
+akhir, juga kalau semua Review Gate di Autopilot atau Production dimulai oleh Schedule.
+
+### 12.2 Recording Gate (`/produksi/<nomor>/rekaman`)
+
+Setelah Story disetujui, langkah **Rekaman** di pipeline berjalan. Kalau Story tidak punya Recorded Line, langkah ini
+langsung lewat. Kalau punya, Production berstatus **Recording Gate** dan menunggu. Anda diberi tahu lewat:
+
+- tombol **Buka Recording Gate** di halaman Production;
+- pesan Telegram "🎙️ Naskah siap direkam", dengan tombol **Buka Recording Gate ↗** (kalau notifikasi **Review Gate
+  menunggu** aktif).
+
+Production yang menunggu di sini tidak memakai giliran (paling banyak 2 Production berjalan bersamaan).
+
+Naskah di Recording Gate sudah final dan tidak bisa diedit lagi. Kalau ada Line yang ingin diubah, ubah sebelum
+menyetujui Story di Story Gate.
+
+**Isi halaman**
+
+- **Kepala Story**: judul, rasio, perkiraan durasi dari target (misalnya "≈ 0:52 dari 1:00"), jumlah Scene, dan
+  Narrator.
+- **Line untuk direkam**: semua Line Story secara berurutan, dengan nomor, pembicara, dan teksnya. Kolom kanan
+  menunjukkan statusnya:
+
+  | Tanda | Artinya |
+  |---|---|
+  | **Berikutnya** | Recorded Line pertama yang belum punya take. |
+  | **Belum** | Recorded Line yang belum punya take. |
+  | Pemutar audio | Take yang sudah tersimpan. Klik putar untuk mendengarnya. Bisa diberi tanda **Timing perkiraan**. |
+  | "TTS setelah Lanjut" | Line ini disuarakan TTS (badge berisi nama suaranya) setelah Anda klik Lanjut. Tidak perlu direkam. |
+
+  Klik teks sebuah Recorded Line untuk membukanya di teleprompter, misalnya untuk merekam ulang.
+- **Total durasi**: "X dtk / target Y dtk", dengan badge **Dalam ±10%** atau **Di luar ±10%**. Take dihitung sesuai
+  panjang aslinya. Line TTS yang belum disuarakan diperkirakan dari jumlah katanya. Ada jeda 150 ms di antara Line.
+- **Rekam suara Anda**: badge **Menunggu rekaman Anda** atau **Semua Line terekam**, dan meter **Terekam** (misalnya
+  "2 / 5 Line").
+
+**Tindakan**
+
+| Tindakan | Hasilnya |
+|---|---|
+| **Mulai merekam · Line N** (atau **Lanjut merekam · Line N**) | Membuka teleprompter di Recorded Line pertama yang belum punya take. |
+| **Lanjut ke Suara** | Aktif setelah semua Recorded Line punya take. Recording Gate selesai, Line lain disuarakan TTS, lalu Production lanjut ke Storyboard. |
+
+**Durasi tidak disesuaikan otomatis.** Production tanpa Suara saya memendekkan atau memanjangkan Story sendiri kalau
+durasinya meleset lebih dari ±10%. Dengan Recorded Line, hal ini tidak dilakukan, karena menulis ulang Story akan
+membuang take Anda. Kalau totalnya **Di luar ±10%**, rekam ulang beberapa Line dengan tempo lebih cepat atau lebih
+lambat, atau lanjut saja. Final Video kemudian sedikit lebih panjang atau lebih pendek dari target.
+
+### 12.3 Teleprompter (`/produksi/<nomor>/rekaman/<line>`)
+
+Teleprompter menampilkan satu Recorded Line per layar:
+
+- di atas: "Line N dari M · Suara saya" dengan garis kemajuan, dan link ke Recorded Line sebelum dan sesudahnya (di
+  ujung daftar, link **Daftar Line** kembali ke Recording Gate);
+- Scene tempat Line itu berada beserta deskripsi visualnya;
+- Line sebelum dan sesudahnya dengan huruf redup, agar Anda tahu konteksnya;
+- nama pembicara dan teks Line dengan huruf besar;
+- **Catatan pembawaan** dari Claude, misalnya "pelan, berbisik, jeda sebelum kata terakhir" (bisa diubah di Story Gate,
+  lihat [bagian 4.5](#45-story-gate-produksinomorstory)).
+
+Di samping (di ponsel: di bawah) ada perekam dengan status (**Siap merekam**, **Meminta izin mikrofon…**, **REC ·
+merekam**, **Menyimpan take…**), pengukur waktu, **Target ± X dtk** (perkiraan panjang Line ini), dan bar **Durasi**
+yang terisi saat Anda merekam.
+
+**Merekam satu Line**
+
+1. Klik tombol bulat besar, atau tekan **Spasi**.
+2. Pertama kali, browser meminta izin memakai mikrofon. Pilih **Izinkan** (Allow).
+3. Saat badge **REC · merekam** muncul, baca Line-nya.
+4. Klik tombol itu lagi, atau tekan **Spasi**, untuk berhenti.
+5. Take langsung di-upload dan disimpan. Muncul pesan "Take 1 tersimpan · 4.6 dtk".
+6. Dengarkan di kotak **Take sebelumnya**. Kalau kurang pas, klik **Rekam ulang**. Take terbaru selalu menggantikan yang
+   lama; badge "Take N · X dtk" menunjukkan sudah berapa kali Line ini direkam.
+7. Klik **Pakai take ini · Line berikutnya** untuk pindah ke Recorded Line berikutnya. Di Line terakhir tombolnya
+   **Pakai take ini · kembali ke daftar**. Tombol ini aktif setelah Line punya take.
+
+Yang perlu diketahui:
+
+- Pindah ke Line lain saat sedang merekam membatalkan rekaman itu. Rekaman yang dibatalkan tidak disimpan.
+- **Spasi** tidak bekerja saat kursor ada di tombol atau kolom isian. Klik bagian kosong halaman dulu.
+- Setiap take dirapikan otomatis: dijadikan mono, hening di awal dan akhir dipotong (disisakan 0,1 detik), dan
+  volumenya disamakan dengan suara TTS. Anda tidak perlu mengeditnya sendiri. Hening dan suara di tengah Line tidak
+  diubah.
+- Setelah Recording Gate dilewati, teleprompter menampilkan "Recording Gate sudah dilewati" dan take tidak bisa diganti
+  lagi di sini (lihat [bagian 12.8](#128-mengubah-line-yang-sudah-direkam)).
+
+### 12.4 Tips mikrofon
+
+- **Ruangan tenang.** Matikan kipas, AC, dan TV. Ruangan dengan kasur, gorden, atau lemari baju bergema lebih sedikit
+  dibanding kamar mandi atau ruangan kosong. Studio hanya memotong hening yang benar-benar sunyi; dengung ruangan yang
+  cukup keras tidak terpotong dan ikut dikeraskan saat volume disamakan.
+- **Mikrofon yang lebih baik.** Headset, mikrofon USB, atau mikrofon ponsel biasanya lebih jernih daripada mikrofon
+  bawaan laptop. Kalau ada beberapa mikrofon, pilih yang benar di pengaturan situs browser atau di pengaturan suara
+  sistem.
+- **Jarak tetap.** Bicara sekitar sejengkal (15–20 cm) dari mikrofon, sedikit dari samping agar bunyi "p" dan "b" tidak
+  meletup. Pakai jarak, posisi, dan ruangan yang sama untuk semua Line, supaya suaranya terdengar menyatu. Penyamaan
+  volume tidak mengubah warna suara.
+- **Jangan terlalu keras.** Suara yang pecah (clipping) tidak bisa diperbaiki. Rekam satu Line percobaan dan dengarkan
+  dengan headphone sebelum merekam semuanya.
+- **Beri jeda.** Tunggu sampai badge **REC · merekam** muncul, ambil napas, baru bicara. Jeda di awal dan akhir dipotong
+  otomatis.
+- **Baca persis seperti naskah.** Studio mencocokkan rekaman dengan teks Line untuk menentukan waktu setiap kata. Kata
+  yang dilewati, ditambah, atau diganti membuat take diberi tanda **Timing perkiraan**. Captions selalu menampilkan teks
+  naskah, bukan apa yang Anda ucapkan.
+- **Ikuti Catatan pembawaan dan Target.** Target adalah perkiraan panjang Line pada kecepatan narasi biasa. Bar
+  **Durasi** membantu Anda menjaga tempo.
+- **Rekam sekali duduk.** Suara bisa berubah di hari lain atau setelah lama bicara. Siapkan air minum.
+
+### 12.5 Merekam dari ponsel
+
+Mikrofon ponsel sering lebih bagus daripada mikrofon laptop, dan Anda bisa merekam di ruangan yang lebih tenang.
+
+1. Buka alamat studio di browser ponsel (Chrome di Android, Safari di iPhone) lewat **HTTPS**, lalu masuk dengan
+   password Operator. Sesi di browser itu bertahan 30 hari. Cara termudah: buka pesan Telegram "🎙️ Naskah siap direkam"
+   dan ketuk **Buka Recording Gate ↗**.
+2. Ketuk **Mulai merekam · Line N**.
+3. Ketuk tombol bulat besar untuk mulai dan berhenti. Izinkan mikrofon saat browser bertanya.
+4. Di layar ponsel, perekam ada di bawah teks Line. Gulir sampai teks dan tombol sama-sama terlihat sebelum mulai.
+5. Biarkan layar tetap menyala dan jangan berpindah aplikasi saat merekam; browser ponsel bisa menghentikan mikrofon.
+
+Take dari ponsel langsung muncul di Recording Gate yang terbuka di laptop, tanpa perlu refresh. Jadi Anda bisa merekam
+di ponsel lalu mengklik **Lanjut ke Suara** di laptop.
+
+Perekaman di browser butuh HTTPS. Kalau studio dibuka lewat `http://` dengan alamat IP, browser tidak mengizinkan
+mikrofon dan muncul pesan "Browser ini tidak bisa merekam di halaman ini". Pakai alamat HTTPS studio, atau upload file
+(lihat 12.6).
+
+### 12.6 Upload dari aplikasi lain
+
+Anda juga bisa merekam dengan aplikasi lain, misalnya perekam suara di ponsel atau Audacity di laptop, lalu meng-upload
+hasilnya:
+
+1. Buka teleprompter Line itu (klik teksnya di Recording Gate).
+2. Klik **Upload file** di kotak **Take sebelumnya**, lalu pilih file-nya.
+3. File diproses seperti take yang direkam di browser: dirapikan, diselaraskan, dan menggantikan take sebelumnya.
+
+Ketentuannya:
+
+- Format: MP3, WAV, M4A, WebM, OGG, atau FLAC. Studio mengenali format dari isi file, bukan dari namanya.
+- Ukuran paling besar **20 MB**. WAV cepat besar (sekitar 10 MB per menit untuk stereo 48 kHz); kalau terlalu besar,
+  ekspor sebagai MP3 atau M4A.
+- Satu file untuk satu Line. Kalau Anda merekam banyak Line dalam satu file, potong dulu per Line di aplikasinya.
+- Dari ponsel, file bisa langsung dipilih di browser ponsel lewat **Upload file**, tanpa memindahkannya ke laptop.
+
+### 12.7 Arti "Timing perkiraan"
+
+Captions butuh waktu setiap kata. Suara TTS sudah membawanya, tetapi rekaman Anda tidak. Karena itu setiap take dikirim
+bersama teks Line ke layanan penyelarasan kata (ElevenLabs Forced Alignment, memakai key ElevenLabs Anda) untuk
+menemukan kapan setiap kata diucapkan.
+
+Kalau penyelarasan berhasil dan hasilnya meyakinkan, waktu itulah yang dipakai. Kalau tidak, studio membagi panjang take
+ke setiap kata menurut jumlah hurufnya, dan take diberi badge **Timing perkiraan**: di daftar Line Recording Gate, di
+teleprompter, dan di pesan "Take N tersimpan · X dtk · timing perkiraan". Arahkan kursor ke badge untuk melihat
+penjelasannya.
+
+Ini terjadi kalau:
+
+- kata yang Anda ucapkan tidak cocok dengan naskah (ada yang dilewati, ditambah, atau diganti), atau ucapannya kurang
+  jelas;
+- ElevenLabs tidak bisa dihubungi atau menolak permintaan;
+- Monthly Spending Limit sudah tercapai saat take disimpan.
+
+Akibatnya hanya pada waktu Captions: kata bisa muncul sedikit terlalu cepat atau terlalu lambat. Suaranya sendiri tidak
+berubah. Kalau Niche tidak memakai Captions, tanda ini bisa diabaikan. Take dengan Timing perkiraan tetap dihitung
+terekam, jadi **Lanjut ke Suara** tetap bisa diklik.
+
+Untuk memperbaikinya, klik **Rekam ulang** dan baca persis seperti naskah. Setiap take baru diselaraskan lagi.
+
+**Biaya**: penyelarasan ditagih sekitar $0.20 per jam audio, dihitung per detik. Line 10 detik kira-kira $0.0006.
+Penyelarasan tetap ditagih kalau hasilnya kurang meyakinkan, dan setiap rekam ulang ditagih lagi. Biaya ini tercatat
+sebagai **Penyelarasan take** di **Total biaya** Production dan di bawah ElevenLabs di halaman **Pengeluaran**. Dry Run
+tidak memanggil ElevenLabs dan tidak ditagih.
+
+### 12.8 Mengubah Line yang sudah direkam
+
+- **Sebelum Lanjut ke Suara**: buka teleprompter Line itu dan klik **Rekam ulang** atau **Upload file**. Teks Line tidak
+  bisa diubah di sini.
+- **Setelah Final Video jadi**: klik **Buka ulang** di halaman Final Video, pilih **Edit satu Line**, lalu Line Suara
+  saya itu, dan isi **Teks baru** (lihat [bagian 6.3](#63-membuka-ulang-final-video-produksinomorbuka-ulang)). Production
+  kembali ke Recording Gate, dan hanya Line itu yang perlu direkam ulang. Tidak ada biaya suara, hanya biaya
+  penyelarasan yang sangat kecil. Setelah Anda klik **Lanjut ke Suara**, Final Video digabung ulang.
+
+### 12.9 Kalau ada masalah
+
+| Pesan atau gejala | Artinya dan solusinya |
+|---|---|
+| "Izin mikrofon ditolak. Buka pengaturan situs di browser, izinkan Mikrofon, lalu tekan rekam lagi." | Anda (atau browser) menolak izin mikrofon. Klik ikon gembok di samping alamat studio, ubah **Mikrofon** menjadi Izinkan, lalu rekam lagi. |
+| "Tidak ada mikrofon yang terdeteksi. Sambungkan mikrofon, lalu coba lagi." | Browser tidak menemukan mikrofon. Sambungkan mikrofon atau headset, lalu coba lagi. |
+| "Browser ini tidak bisa merekam di halaman ini. Perekaman butuh HTTPS dan browser yang mendukung MediaRecorder. Anda tetap bisa upload file." | Studio dibuka tanpa HTTPS, atau browsernya terlalu lama. Buka lewat alamat HTTPS dengan browser terbaru, atau upload file. |
+| "Take ini tidak berisi suara. Periksa mikrofon." | Rekaman sunyi sama sekali, biasanya karena mikrofon yang salah terpilih atau di-mute. Take tidak disimpan. |
+| "File lebih dari 20 MB." | Ekspor ulang sebagai MP3 atau M4A, atau potong per Line. |
+| "File ini bukan audio yang didukung (MP3, WAV, M4A, WebM, OGG, FLAC)." | Simpan ulang file dalam salah satu format itu. |
+| "Produksi ini tidak lagi menunggu di Recording Gate." | Recording Gate sudah dilewati atau Production dibatalkan. Take tidak bisa diganti lagi; pakai **Buka ulang** setelah Final Video jadi. |
+| "Take tidak bisa disimpan. Coba lagi." | Ada masalah di server saat menyimpan. Coba lagi; kalau terus terjadi, lihat log server. |
+| Badge **Di luar ±10%** | Total durasi meleset dari target. Rekam ulang dengan tempo lain, atau lanjut saja (lihat 12.2). |
+| Badge **Timing perkiraan** | Lihat [bagian 12.7](#127-arti-timing-perkiraan). |
 
 ---
 
@@ -1157,8 +1405,11 @@ rinciannya di **Total biaya** di halaman Final Video dan di halaman **Pengeluara
 | **Background Music** | Musik di bawah Final Video, otomatis dikecilkan saat Line diucapkan. |
 | **Sound Effect** | Suara pendek bukan ucapan yang terikat pada momen tertentu dalam Scene. |
 | **Captions** | Teks ucapan per kata yang dibakar ke Final Video, mengikuti waktu suara. |
+| **Recorded Line** | Line yang diucapkan dengan suara Operator sendiri (**Suara saya**), bukan suara TTS. Operator merekam atau meng-upload take-nya di Recording Gate; take terakhir yang dipakai. |
+| **Recording Gate** | Jeda tepat setelah Story disetujui, hanya untuk Production yang punya Recorded Line. Operator merekam setiap Recorded Line sebelum Line lain disuarakan. Autopilot tidak pernah melewatinya. |
+| **Take** | Satu rekaman sebuah Recorded Line, direkam di browser atau di-upload dari aplikasi lain. |
 | **Format** | Rasio (9:16 atau 16:9) dan durasi target sebuah video. |
 | **Final Video** | File video jadi, dengan visual, suara, dan Background Music yang sudah digabung. |
 | **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
-| **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. |
+| **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. Recording Gate juga ditampilkan bersama Review Gate, tetapi tidak bisa di-Autopilot. |
 | **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |
