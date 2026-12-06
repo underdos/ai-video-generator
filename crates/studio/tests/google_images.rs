@@ -204,13 +204,6 @@ async fn the_model_picker_offers_nano_banana_2_under_google_gemini_with_its_esti
             ),
         ]
     );
-    assert!(
-        choices
-            .video
-            .iter()
-            .all(|group| group.provider != MediaProvider::Google),
-        "no Google video models yet, so no empty group"
-    );
 
     studio
         .save_api_key(Provider::Google, "AIzaSyD-test-0123456789abcdefXk2Q")

@@ -1036,4 +1036,10 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, 429 `RESOURCE_EXHAUSTED`) is made only by `providers::google::out_of_credit` (`ProviderError::out_of_credit(Provider::Google, ..)`).
 - Google model ids are `google:<model>@<variant>`, e.g. `google:gemini-3.1-flash-image@0.5K`. The adapter refuses unknown models or variants before calling.
 - Paid image and video calls take the concurrency slot of the Niche's model provider: `NicheStyle::image_provider()` / `video_provider()`. Don't hard-code `Provider::Fal`.
-- `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind. Google has no video group until #60.
+- `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind.
+
+## Omni Flash Motion Clips (from spec #54, #60)
+
+- `providers::video::GoogleVideo` (`google:gemini-omni-1.2-flash@360p` / `@720p`): asks for the requested length rounded up and clamped to 3–15 s, prices $0.023 / $0.07 per second asked for, and `longest_clip` is 15 s. `GoogleVideo::with_polling(interval, deadline)` speeds up tests.
+- `providers::google`: `Interactions::with_timeout`, `Interaction::delivered(kind)` (→ `Delivered::Inline | Uri`), and `Interactions::download_file(uri, ..)` (files.get until ACTIVE, then `:download?alt=media`). These always go to the configured base, never to the uri's host.
+- Studio tests that need Google prices in the Video Budget estimate wrap `StandInVideo` (see `studio/tests/google_video.rs` `OmniStandIn`). `StandInVideo` always bills fal.ai and quotes its script cost per clip.

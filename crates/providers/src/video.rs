@@ -1,7 +1,7 @@
-//! Video generation (fal.ai, model chosen per Niche): Motion Clips, each
+//! Video generation (model chosen per Niche): Motion Clips, each
 //! made from a first frame (the Scene's still) and a prompt.
 //!
-//! Video models make clips of a few fixed lengths, so a request says how
+//! Video models make clips of a few lengths, so a request says how
 //! long the clip should play at least and the adapter asks for the
 //! shortest length that covers it (or the model's longest). The Compositor
 //! trims what is too long, and a Scene longer than the longest clip takes
@@ -10,12 +10,14 @@
 //!
 //! A Niche's model id names its provider ([`crate::media_model::ModelId`]).
 //! [`VideoRouter`] sends each request to that provider's adapter;
-//! [`FalVideo`] is the fal.ai adapter; `stand_in::StandInVideo` is the
-//! scriptable stand-in.
+//! [`FalVideo`] is the fal.ai adapter, [`GoogleVideo`] the Google Gemini
+//! one; `stand_in::StandInVideo` is the scriptable stand-in.
 
 mod fal;
+mod google;
 
 pub use fal::FalVideo;
+pub use google::GoogleVideo;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -153,7 +155,6 @@ pub fn list_price(model: &str, duration: Duration) -> Option<Cost> {
     let id = ModelId::parse(model)?;
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), duration)),
-        // Google Motion Clips (Omni Flash) come with their own slice.
-        MediaProvider::Google => None,
+        MediaProvider::Google => Some(google::list_price(id.name(), duration)),
     }
 }

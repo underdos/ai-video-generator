@@ -1,6 +1,6 @@
 # Gemini API for stills and Motion Clips (Nano Banana 2, Omni Flash)
 
-Research note, read 2026-12-06 from Google's own docs at `aistudio.google.com/docs` (the `ai.google.dev/gemini-api/docs` URLs redirect there). Nothing was run against a paid key. Items marked *unverified* must be checked by the adapter ticket before they go into code. Ticket #58 (Nano Banana 2 adapter) re-read the docs on 2026-12-06 and settled the image items; see "Verified for the image adapter (#58)" below. The live check (#62) confirms them against a real key.
+Research note, read 2026-12-06 from Google's own docs at `aistudio.google.com/docs` (the `ai.google.dev/gemini-api/docs` URLs redirect there). Nothing was run against a paid key. Items marked *unverified* must be checked by the adapter ticket before they go into code. Ticket #58 (Nano Banana 2 adapter) re-read the docs on 2026-12-06 and settled the image items; see "Verified for the image adapter (#58)" below. Ticket #60 (Omni Flash adapter) settled the video items the same day; see "Verified for the video adapter (#60)". The live check (#62) confirms them against a real key.
 
 ## Why Google
 
@@ -76,7 +76,7 @@ Api-Revision: 2026-05-20
 - `duration`: "any whole second from 3 to 15 seconds", default 10s. Over 15 s is an invalid-argument error. So a clip can be asked for at exactly the Scene's length, rounded up, with a minimum of 3 s.
 - `resolution`: 360p, 720p (default), 1080p (upscaled), 4k (upscaled).
 - The model always generates audio. The Compositor discards it, as it does for fal clips.
-- Response: `steps[].content[]` with `type: "video"`, `mime_type: "video/mp4"` and base64 `data`. *Unverified*: videos over 4 MB may come back as `delivery: "uri"` instead, fetched with `GET /v1beta/files/{id}` until ACTIVE and then `.../files/{id}:download?alt=media`. The adapter must handle both.
+- Response: `steps[].content[]` with `type: "video"`, `mime_type: "video/mp4"` and base64 `data`. `uri` delivery has to be asked for (`response_format.delivery: "uri"`); see #60's findings below.
 - Rate limits: Free "Not supported"; Tier 1 is 8 RPM and 40 RPD.
 
 ### Key check and errors [E1, K1]
@@ -102,6 +102,22 @@ Re-read on 2026-12-06 from [I1], [M1], [IA1], [E1], [K1], [ML1], [R1] and [B1]. 
   - Failed requests are not billed ("request still counts against quota", tokens "Not billed").
 - **Model.** The image-generation page now says "Recommended for all new projects to use Nano Banana 2.1" (`gemini-nano-banana-2.1`) and calls `gemini-3.1-flash-image` the "previous-generation high-efficiency workhorse model". The adapter stays on `gemini-3.1-flash-image` as the spec says, because 0.5K exists only there. Prices are unchanged from [P1]: 0.5K $0.045 ("747 tokens"), 1K $0.067.
 
+## Verified for the video adapter (#60)
+
+Re-read on 2026-12-06 from [V1], [IA1], [IR1], [F1], [FR1] and [P1]. Neither page shows a last-updated date. The Omni and pricing pages were partly read through a page summary; items from a summary are marked. What the adapter (`providers::video::GoogleVideo`, with `providers::google`) does with each:
+
+- **Model.** "Effective December 3, 2026, all API requests to `gemini-omni-1.1-flash` automatically route to `gemini-omni-1.2-flash`". The adapter sends `gemini-omni-1.2-flash` and refuses anything else.
+- **Request.** Image-to-video puts the image part first, then the text ("Put your image first for single-image prompts"). The image part is `{"type": "image", "data": <base64>, "mime_type": ...}`. `generation_config.video_config.task: "image_to_video"` exists, but the page says "Always try natural-language prompting without `task` first", so the adapter leaves it out. The Interactions reference types `response_format` as "`ResponseFormat` or `ResponseFormat` `array`". The adapter sends one object, as the video examples do.
+- **`response_format` fields.** `type: "video"`. `aspect_ratio` is "9:16" or "16:9" ("Landscape (16:9) is the default"), taken from the frame. `duration` is `"3s" to "15s" (default: "10s")`, and over 15 s is an invalid-argument error. (First/last-frame interpolation and extension are limited to 3–10 s; we use neither.) The adapter asks for the requested length rounded up to a whole second, clamped to 3–15 s. `resolution` is "360p", "720p", "1080p" or "4k", and "The default resolution is 720p". The adapter always names 360p or 720p.
+- **Response (inline).** Verbatim from the video page: `"steps": [ ..., { "type": "model_output", "content": [ { "type": "video", "mime_type": "video/mp4", "data": "AAAAIGZ0eXBpc29t..." } ] } ], "id": "v1_...", "status": "completed", "model": "gemini-omni-1.2-flash", "object": "interaction"`. "The convenience field `interaction.output_video` is SDK-only." The call is synchronous: the create response holds the clip. The docs give no generation time, so the adapter allows 10 minutes per call.
+- **Inline or `uri`.** Inline base64 is the default. URI delivery happens only when asked for: "Use the `delivery="uri"` parameter in `response_format` to retrieve generated videos that are larger than 4MB." The best-practices list says "For videos larger than 4MB (>720p when available), use `delivery="uri"`" and "Service-hosted URI delivery requires `store=true`". The overview says the default is already `store=true`. The adapter asks 360p clips inline. A 360p clip of up to 15 s should stay under 4 MB, but no bitrate is documented. It asks 720p clips with `delivery: "uri"` and `store: true`, because a 15 s 720p clip may pass 4 MB. It reads whichever form comes back.
+- **`uri` form.** The example's `uri` is `https://generativelanguage.googleapis.com/v1beta/files/...:download?alt=media`. The SDK examples disagree on extracting the id (`split("/")[-1]`, `"files/abc-123" -> "abc-123"`, regex `files\/([a-zA-Z0-9]+)`). The adapter takes the segment after `files/`, up to `:` or `?`. "The `uri` field is only guaranteed to be present in the initial creation response", so it is read from there.
+- **Files.** files.get is `GET /v1beta/files/{file}`. Its `state` is one of `STATE_UNSPECIFIED`, `PROCESSING` ("cannot be used for inference yet"), `ACTIVE` or `FAILED`, and `error` is a Status. The Omni examples poll every 5 s until `ACTIVE`, then `GET /v1beta/files/$FILE_ID:download?alt=media`. The Files reference lists no download method, so that path comes only from the Omni example. Files are "automatically deleted after 48 hours". The adapter polls every 5 s, for up to 5 minutes, then downloads. It sends both calls to the configured Gemini base with the `x-goog-api-key` header (the docs show both `?key=` and the header), never to the host in the `uri`. `FAILED`, or no `ACTIVE` by the deadline, is retryable. A refusal on these calls goes through the same mapping as the interaction, so 402 is out of credit.
+- **Audio.** "The model generates a video with audio based on your text description." Nothing turns it off. The Compositor discards it.
+- **Prices** (pricing page, through a summary): 360p $0.023/s ("1,931 tokens per second"), 720p ≈$0.07/s ("5,792 tokens per second of 720p video"). No free, batch or flex price. The adapter bills $0.023 or $0.07 for each second asked for, so a 5 s clip costs $0.115 or $0.35.
+- **`Api-Revision`.** No Omni or video example sends it. The shared client sends `2026-05-20` on every interaction, as for images. Not verified for video. #62 should check it.
+- *Still unverified:* the real `uri` response and File bodies (field names are from the reference; the test bodies are written from them), the size of real 360p and 720p clips, whether `store: true` is truly needed for URI delivery, and the generation time.
+
 ## Not usable
 
 - **Google Antigravity**: its image tool (Nano Banana 2) is internal, for UI mockups only. Its terms forbid "repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend" [A1].
@@ -122,6 +138,9 @@ Re-read on 2026-12-06 from [I1], [M1], [IA1], [E1], [K1], [ML1], [R1] and [B1]. 
 - [K1] https://aistudio.google.com/docs/api-key
 - [IA1] https://aistudio.google.com/docs/interactions
 - [ML1] https://aistudio.google.com/api-reference/models/list-models
+- [IR1] https://aistudio.google.com/api-reference/interactions-api/create-interaction
+- [F1] https://aistudio.google.com/docs/files
+- [FR1] the Files API reference (files.get, File resource), linked from [F1]
 - [R1] https://aistudio.google.com/docs/rate-limits
 - [A1] https://antigravity.google/terms
 - [AL1] https://www.alibabacloud.com/help/en/model-studio/token-plan-permissions-and-usage

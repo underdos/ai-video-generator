@@ -1,0 +1,13 @@
+{
+  "id": "v1_ChdpbnRlcmFjdGlvbi1vbW5pLXRleHQtb25seQ",
+  "model": "gemini-omni-1.2-flash",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "model_output",
+      "content": [
+        {"type": "text", "text": "I can't animate that image."}
+      ]
+    }
+  ]
+}

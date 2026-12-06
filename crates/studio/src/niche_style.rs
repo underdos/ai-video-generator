@@ -256,7 +256,7 @@ impl VideoModel {
 
 /// The video models the editor offers, grouped by provider, the default
 /// first. Clip lengths come from the provider adapter, not from here.
-pub const VIDEO_MODELS: [VideoModel; 4] = [
+pub const VIDEO_MODELS: [VideoModel; 6] = [
     VideoModel {
         id: "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
         name: "Seedance 1.0 Pro Fast",
@@ -280,6 +280,18 @@ pub const VIDEO_MODELS: [VideoModel; 4] = [
         name: "Hailuo 02 Standard",
         note: "Klip 6 atau 10 detik",
         provider: MediaProvider::Fal,
+    },
+    VideoModel {
+        id: "google:gemini-omni-1.2-flash@360p",
+        name: "Omni Flash 360p",
+        note: "Klip 3–15 detik sepanjang Scene · di-upscale ke 1080×1920",
+        provider: MediaProvider::Google,
+    },
+    VideoModel {
+        id: "google:gemini-omni-1.2-flash@720p",
+        name: "Omni Flash 720p",
+        note: "Klip 3–15 detik sepanjang Scene · kualitas lebih tinggi",
+        provider: MediaProvider::Google,
     },
 ];
 

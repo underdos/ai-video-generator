@@ -288,6 +288,51 @@ async fn the_image_picker_offers_nano_banana_2_under_google_gemini() {
 }
 
 #[tokio::test]
+async fn the_video_picker_offers_omni_flash_under_google_gemini() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    let id = horror(&studio).await;
+    studio
+        .add_provider_account(
+            Provider::Google,
+            "Pribadi",
+            "AIzaSyD-test-0123456789abcdefXk2Q",
+            None,
+        )
+        .await
+        .unwrap();
+
+    let page = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    let video_picker = page
+        .body
+        .split(r#"name="video_model""#)
+        .nth(1)
+        .and_then(|rest| rest.split("</select>").next())
+        .unwrap_or_else(|| panic!("a video picker: {}", page.body));
+    assert!(
+        video_picker.contains("Google Gemini · akun aktif: Pribadi"),
+        "{video_picker}"
+    );
+    for option in [
+        r#"value="google:gemini-omni-1.2-flash@360p""#,
+        "Omni Flash 360p · ≈$0.12/klip 5 dtk",
+        r#"value="google:gemini-omni-1.2-flash@720p""#,
+        "Omni Flash 720p · ≈$0.35/klip 5 dtk",
+    ] {
+        assert!(video_picker.contains(option), "{option}: {video_picker}");
+    }
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
 async fn narrator_voices_are_listed_from_elevenlabs_with_a_preview() {
     let elevenlabs = MockServer::start().await;
     Mock::given(method("GET"))

@@ -30,7 +30,7 @@ use providers::research::youtube::YouTubeTrends;
 use providers::sound_effects::ElevenLabsSoundEffects;
 use providers::speech::{AzureSpeech, ElevenLabsSpeech};
 use providers::telegram::HttpTelegram;
-use providers::video::{FalVideo, VideoRouter};
+use providers::video::{FalVideo, GoogleVideo, VideoRouter};
 use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog};
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
@@ -130,13 +130,23 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
                     )),
                 ),
         ),
-        video: Arc::new(VideoRouter::new().with(
-            MediaProvider::Fal,
-            Arc::new(FalVideo::new(
-                &config.provider_endpoints,
-                studio.key_store(),
-            )),
-        )),
+        video: Arc::new(
+            VideoRouter::new()
+                .with(
+                    MediaProvider::Fal,
+                    Arc::new(FalVideo::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
+                )
+                .with(
+                    MediaProvider::Google,
+                    Arc::new(GoogleVideo::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
+                ),
+        ),
         quality: Arc::new(claude.clone()),
         music: Arc::new(ElevenLabsMusic::new(
             &config.provider_endpoints.elevenlabs,

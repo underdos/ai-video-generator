@@ -1,0 +1,9 @@
+{
+  "name": "files/omniclip720p01",
+  "mimeType": "video/mp4",
+  "sizeBytes": "6815744",
+  "state": "ACTIVE",
+  "source": "GENERATED",
+  "uri": "https://generativelanguage.googleapis.com/v1beta/files/omniclip720p01",
+  "downloadUri": "https://generativelanguage.googleapis.com/v1beta/files/omniclip720p01:download?alt=media"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "v1_ChdpbnRlcmFjdGlvbi1vbW5pLWZsYXNoLWlubGluZQ",
+  "model": "gemini-omni-1.2-flash",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "model_output",
+      "content": [
+        {"type": "video", "mime_type": "video/mp4", "data": "AAAAGGZ0eXBtcDQyb21uaS1mbGFzaC1jbGlw"}
+      ]
+    }
+  ]
+}
