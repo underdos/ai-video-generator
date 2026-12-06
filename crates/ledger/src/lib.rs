@@ -32,6 +32,10 @@ pub struct Charge {
     /// The pipeline step that made the call (its slug).
     pub step: String,
     pub cost: Cost,
+    /// What the call would have cost at API prices when it was paid
+    /// another way (the Claude subscription's `total_cost_usd`, ADR-0007).
+    /// Shown as information; never counted as spending.
+    pub estimate: Option<Cost>,
     /// What was bought, for the Operator, e.g. `Scene 3 · still`.
     pub note: String,
 }
@@ -51,7 +55,8 @@ pub async fn record(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO spending (production_id, niche_id, provider, capability, step, \
-         cost_micros, note, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         cost_micros, note, recorded_at, estimate_micros) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(charge.production_id)
     .bind(charge.niche_id)
@@ -61,6 +66,7 @@ pub async fn record(
     .bind(charge.cost.micros())
     .bind(&charge.note)
     .bind(at)
+    .bind(charge.estimate.map(Cost::micros))
     .execute(conn)
     .await?;
     Ok(())
@@ -186,12 +192,33 @@ impl Ledger {
     pub async fn production_entries(&self, production_id: i64) -> Result<Vec<Entry>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT production_id, niche_id, provider, capability, step, cost_micros, note, \
-             recorded_at FROM spending WHERE production_id = $1 ORDER BY id",
+             recorded_at, estimate_micros FROM spending WHERE production_id = $1 ORDER BY id",
         )
         .bind(production_id)
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(entry_from_row).collect()
+    }
+
+    /// What the calls paid another way between `from` and `until` would
+    /// have cost at API prices (the sum of their estimates). Information
+    /// only: it is not spending.
+    pub async fn estimates_between(
+        &self,
+        provider: Provider,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> Result<Cost, sqlx::Error> {
+        let micros: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(estimate_micros), 0)::BIGINT FROM spending \
+             WHERE provider = $1 AND recorded_at >= $2 AND recorded_at < $3",
+        )
+        .bind(provider.slug())
+        .bind(from)
+        .bind(until)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Cost::from_micros(micros))
     }
 
     /// The total charged to the Production `production_id`.
@@ -355,6 +382,9 @@ fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<Entry, sqlx::Error> {
             })?,
             step: row.try_get("step")?,
             cost: Cost::from_micros(row.try_get("cost_micros")?),
+            estimate: row
+                .try_get::<Option<i64>, _>("estimate_micros")?
+                .map(Cost::from_micros),
             note: row.try_get("note")?,
         },
         recorded_at: row.try_get("recorded_at")?,

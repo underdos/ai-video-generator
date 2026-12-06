@@ -114,7 +114,7 @@ impl Studio {
         if key.is_empty() {
             return Err(SaveApiKeyError::Empty);
         }
-        let master_key = self.master_key()?;
+        self.master_key()?;
 
         let quota_used_percent = match self.key_validator.check(provider, key).await {
             KeyCheck::Valid { quota_used_percent } => quota_used_percent,
@@ -128,7 +128,29 @@ impl Studio {
             }
         };
 
-        let (nonce, ciphertext) = master_key.seal(provider.slug(), key);
+        self.store_key(provider, key, quota_used_percent).await?;
+        if provider == Provider::Telegram {
+            self.telegram_bot_changed().await?;
+        }
+
+        Ok(ApiKeyStatus {
+            provider,
+            state: ApiKeyState::Saved {
+                masked: mask(key),
+                quota_used_percent,
+            },
+        })
+    }
+
+    /// Seals `key` under the master key and saves it as `provider`'s,
+    /// replacing any previous one (ADR-0005).
+    pub(crate) async fn store_key(
+        &self,
+        provider: Provider,
+        key: &str,
+        quota_used_percent: Option<u8>,
+    ) -> Result<(), Error> {
+        let (nonce, ciphertext) = self.master_key()?.seal(provider.slug(), key);
         sqlx::query(
             "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at) \
              VALUES ($1, $2, $3, $4, $5) \
@@ -144,17 +166,7 @@ impl Studio {
         .execute(&self.pool)
         .await?;
         tracing::info!(provider = provider.slug(), "API key saved");
-        if provider == Provider::Telegram {
-            self.telegram_bot_changed().await?;
-        }
-
-        Ok(ApiKeyStatus {
-            provider,
-            state: ApiKeyState::Saved {
-                masked: mask(key),
-                quota_used_percent,
-            },
-        })
+        Ok(())
     }
 
     /// The decrypted key for `provider`, for its adapter. `None` when no key
@@ -196,7 +208,7 @@ impl Studio {
 
 /// `••••••••` plus the last four characters; short keys show no suffix, so
 /// a mask never reveals a third of the key or more.
-fn mask(key: &str) -> String {
+pub(crate) fn mask(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     if chars.len() < 12 {
         return MASK.to_owned();
@@ -221,6 +233,17 @@ impl providers::KeyStore for StoredKeys {
                 .map_err(|error| {
                     providers::ProviderError::retryable(format!("API key unavailable: {error}"))
                 })
+        })
+    }
+
+    fn claude_backend(
+        &self,
+    ) -> providers::BoxFuture<'_, Result<providers::claude::ClaudeBackend, providers::ProviderError>>
+    {
+        Box::pin(async move {
+            self.0.claude_backend().await.map_err(|error| {
+                providers::ProviderError::retryable(format!("Claude backend unavailable: {error}"))
+            })
         })
     }
 }

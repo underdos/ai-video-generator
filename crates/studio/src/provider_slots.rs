@@ -39,7 +39,8 @@ impl ProviderConcurrency {
     /// Telegram bot spends nothing).
     pub fn limit(&self, provider: Provider) -> Option<usize> {
         match provider {
-            Provider::Anthropic => Some(self.anthropic),
+            // Claude calls take Anthropic's slots on either backend.
+            Provider::Anthropic | Provider::ClaudeSubscription => Some(self.anthropic),
             Provider::Fal => Some(self.fal),
             Provider::ElevenLabs => Some(self.elevenlabs),
             Provider::YouTube => Some(self.youtube),

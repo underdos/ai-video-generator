@@ -1185,3 +1185,62 @@ impl SoundEffects for Unavailable {
         unavailable("sound effects")
     }
 }
+
+/// Stands in for the Claude Code CLI's token check: answers as scripted
+/// ([`crate::claude::TokenCheck::Valid`] until told otherwise) and records
+/// the tokens it was asked about. Clones share state.
+#[derive(Clone)]
+pub struct StandInTokenChecker(Arc<Mutex<(crate::claude::TokenCheck, Vec<String>)>>);
+
+impl Default for StandInTokenChecker {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new((
+            crate::claude::TokenCheck::Valid,
+            Vec::new(),
+        ))))
+    }
+}
+
+impl StandInTokenChecker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every check from now on answers `answer`.
+    pub fn answer(&self, answer: crate::claude::TokenCheck) {
+        self.lock().0 = answer;
+    }
+
+    /// The tokens checked so far, in order.
+    pub fn checked(&self) -> Vec<String> {
+        self.lock().1.clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, (crate::claude::TokenCheck, Vec<String>)> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl crate::claude::TokenChecker for StandInTokenChecker {
+    fn check_token<'a>(&'a self, token: &'a str) -> BoxFuture<'a, crate::claude::TokenCheck> {
+        let mut state = self.lock();
+        state.1.push(token.to_owned());
+        let answer = state.0.clone();
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+/// No Claude Code CLI to check a token with (Studio's default until the app
+/// plugs in the real one).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoTokenChecker;
+
+impl crate::claude::TokenChecker for NoTokenChecker {
+    fn check_token<'a>(&'a self, _token: &'a str) -> BoxFuture<'a, crate::claude::TokenCheck> {
+        Box::pin(std::future::ready(crate::claude::TokenCheck::Unavailable {
+            reason: "the Claude Code CLI is not configured".into(),
+        }))
+    }
+}
