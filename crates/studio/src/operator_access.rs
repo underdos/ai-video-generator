@@ -70,6 +70,15 @@ impl From<sqlx::Error> for SignInError {
     }
 }
 
+/// What a password reset removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PasswordReset {
+    /// Whether an Operator password existed and was deleted.
+    pub password_cleared: bool,
+    /// How many browser sessions were signed out.
+    pub sessions_ended: u64,
+}
+
 /// The secret that identifies a signed-in browser session. Only its hash is
 /// stored, so it can be shown to the browser once and never recovered.
 #[derive(Clone, PartialEq, Eq)]
@@ -214,6 +223,30 @@ impl Studio {
         .bind(self.clock.now())
         .fetch_one(&self.pool)
         .await?)
+    }
+}
+
+impl Studio {
+    /// Forgotten password (`reset-password` command): deletes the Operator
+    /// password, its sign-in lockout, and every session in one transaction,
+    /// so the setup wizard asks for a new password on the next visit.
+    pub async fn reset_password(&self) -> Result<PasswordReset, Error> {
+        let mut tx = self.pool.begin().await?;
+        let sessions_ended = sqlx::query("DELETE FROM operator_sessions")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let password_cleared = sqlx::query("DELETE FROM operator")
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            > 0;
+        tx.commit().await?;
+        tracing::warn!(sessions_ended, "Operator password reset; setup wizard open");
+        Ok(PasswordReset {
+            password_cleared,
+            sessions_ended,
+        })
     }
 }
 

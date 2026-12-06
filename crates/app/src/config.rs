@@ -23,15 +23,34 @@ enum Command {
     Serve,
     /// Run the Production worker.
     Work,
+    /// Forgotten password: delete the Operator password and every session,
+    /// so the setup wizard at /setup asks for a new one. Needs only
+    /// DATABASE_URL.
+    ResetPassword {
+        /// Don't ask for confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// What the binary was asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Run a role until stopped.
+    Run(Role),
+    /// Run the `reset-password` command once and exit.
+    ResetPassword { yes: bool },
 }
 
 impl Cli {
-    /// The role to run: `serve`, `work`, or both when no subcommand is given.
-    pub fn role(&self) -> Role {
+    /// The action asked for: a role (`serve`, `work`, or both when no
+    /// subcommand is given) or a one-off command.
+    pub fn action(&self) -> Action {
         match self.command {
-            None => Role::All,
-            Some(Command::Serve) => Role::Serve,
-            Some(Command::Work) => Role::Work,
+            None => Action::Run(Role::All),
+            Some(Command::Serve) => Action::Run(Role::Serve),
+            Some(Command::Work) => Action::Run(Role::Work),
+            Some(Command::ResetPassword { yes }) => Action::ResetPassword { yes },
         }
     }
 }

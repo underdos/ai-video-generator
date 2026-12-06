@@ -12,6 +12,7 @@ mod access;
 mod config;
 mod http;
 mod live;
+pub mod reset_password;
 mod ticker;
 mod worker;
 
@@ -33,7 +34,7 @@ use studio::{AssetStore, Studio};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-pub use config::{Cli, Config, Role};
+pub use config::{Action, Cli, Config, Role};
 
 /// A started app. Drop it or call [`Running::shutdown`] to stop it.
 pub struct Running {

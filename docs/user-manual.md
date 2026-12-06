@@ -766,8 +766,15 @@ baru dari Idea yang sama.
 
 ### 8.8 Lupa password
 
-Studio tidak punya tombol reset password. Password hanya bisa di-reset dari server: lihat bagian "Lupa password Operator"
-di [Panduan Setup](setup.md#7-lupa-password-operator). Reset ini tidak menghapus API key, Niche, atau video.
+Studio tidak punya tombol reset password. Password di-reset dari server dengan satu perintah di container `app`:
+
+```sh
+docker compose exec app ai-video-generator reset-password
+```
+
+Ketik `ya` saat ditanya. Perintah ini menghapus password dan mengeluarkan semua sesi, lalu halaman `/setup` meminta
+password baru: buat segera. Reset ini tidak menghapus API key, Niche, atau video. Langkah lengkapnya ada di bagian
+"Lupa password Operator" di [Panduan Setup](setup.md#7-lupa-password-operator).
 
 Kalau login terkunci karena terlalu banyak password salah, tunggu 15 menit lalu coba lagi.
 

@@ -78,8 +78,8 @@ pub use niches::{
     SaveNicheError, StoryBeat, UnsupportedAspectRatio, Usd, default_story_template,
 };
 pub use operator_access::{
-    CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, SESSION_LIFETIME,
-    SessionToken, SetupState, SignInError,
+    CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH, PasswordReset,
+    SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{

@@ -821,3 +821,12 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   come from `NicheStyleEditorData.quality_check_attempt_choices` (`studio::QUALITY_CHECK_ATTEMPTS`).
 - GLOSSARY terms in code: `CharacterKind`, `LineView.character`, `LineRow character`/`character_icon`,
   `ReopenLine.character`; Sound Effect assets are `scene-N/sound-effect-ID.ext`.
+
+## One-off CLI commands (from spec #41 ticket #42)
+
+- `app::Cli::action()` → `Action::Run(Role)` or a one-off command (`Action::ResetPassword { yes }`); `Cli::role()` is
+  gone. A new one-off command = `Command` variant + `Action` variant + a `pub mod` in `crates/app/src/` with
+  `run(.., input: impl BufRead, output: impl Write)`; `main.rs` sends its logs to stderr and reads only the env it needs
+  (`reset-password` needs only `DATABASE_URL`, not `MASTER_KEY`). Test it through the binary
+  (`env!("CARGO_BIN_EXE_ai-video-generator")`, see `app/tests/reset_password.rs`).
+- `Studio::reset_password()` → `PasswordReset { password_cleared, sessions_ended }`.

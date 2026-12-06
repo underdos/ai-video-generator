@@ -286,24 +286,24 @@ Kalau volume `appdata` dibuat oleh `docker run` sebelum container `app` pernah j
 
 ## 7. Lupa password Operator
 
-Tidak ada reset lewat email (tidak ada akun lain). Reset dari server: hapus password lama dan semua sesi, lalu buat
-password baru di halaman setup.
+Tidak ada reset lewat email (tidak ada akun lain). Reset dari server dengan perintah `reset-password` di container
+`app`: perintah ini menghapus password lama dan semua sesi yang sedang masuk, lalu setup wizard terbuka lagi.
 
 ```sh
 cd /opt/ai-video-generator
-docker compose exec db psql -U postgres -d ai_video_generator \
-  -c 'DELETE FROM operator_sessions; DELETE FROM operator;'
+docker compose exec app ai-video-generator reset-password
 ```
 
-Segera buka `https://<domain-anda>` dan buat password baru: sampai itu dilakukan, siapa pun yang membuka studio bisa
-membuatnya. API key, Niche, dan video tidak terpengaruh.
+Perintah ini bertanya dulu; ketik `ya` lalu Enter untuk lanjut (jawaban lain membatalkan). Untuk skrip, tambahkan
+`--yes` agar tidak bertanya. Setelah selesai, perintah menulis berapa sesi yang diakhiri dan bahwa `/setup` terbuka
+lagi. Kalau database tidak bisa dihubungi, perintah berhenti dengan pesan galat dan kode keluar bukan nol, dan password
+tidak diubah: pastikan container `db` jalan (`docker compose ps`) lalu ulangi.
 
-Kalau login terkunci karena terlalu banyak percobaan salah, tunggu 15 menit, atau buka kuncinya:
+Segera buka `https://<domain-anda>/setup` dan buat password baru: sampai itu dilakukan, siapa pun yang membuka studio
+bisa membuatnya. API key, Niche, dan video tidak terpengaruh.
 
-```sh
-docker compose exec db psql -U postgres -d ai_video_generator \
-  -c 'UPDATE operator SET failed_sign_ins = 0, locked_until = NULL;'
-```
+Kalau login terkunci karena terlalu banyak percobaan salah, cukup tunggu 15 menit. `reset-password` juga membuka
+kunci itu, karena kunci disimpan bersama password.
 
 ## 8. Log dan pemecahan masalah
 
