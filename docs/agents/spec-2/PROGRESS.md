@@ -27,7 +27,7 @@
 ## Status
 Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94).
 
-Next: #49 is running alone; #50 follows it.
+Next: #49 (build) and #51 part 1 (docs, every chapter except "Merekam suara sendiri") are running in parallel. #50 follows #49, then #51 part 2.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
