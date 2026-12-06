@@ -27,7 +27,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 ## Status
 Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c), #60 (6aab32f).
 
-All tickets merged (#55–#61). Code review fixes merged (5f211aa). Left: mark PR #63 ready (retarget to main once #53 merges), deploy when the Operator says so, and the Operator's live check #62.
+All tickets merged (#55–#61). Code review fixes merged (5f211aa). PR #63 is ready and targets main, and all CI checks pass. Deployed 2026-12-07 as image `0.3.0-spec54` (817bbaf). Migrations 0037–0041 ran, existing keys became "Utama" accounts, and the Horror Niche moved to `fal:` model ids. Rollback: image `0.2.1-pre-spec54` plus `/opt/ai-video-generator/backups/pre-spec54-20261207.sql.gz`, restored together. Left: the Operator's live check #62.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
