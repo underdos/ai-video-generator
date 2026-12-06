@@ -27,7 +27,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 ## Status
 Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c), #60 (6aab32f).
 
-All tickets merged. In progress: code review of the integration branch, then one fix-up implementer.
+All tickets merged (#55–#61). Code review done 2026-12-06; findings and the keep list are in the scratchpad file review-54.md, being fixed by one implementer. Then: mark PR #63 ready (retarget to main once #53 merges), deploy, and hand #62 to the Operator.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
