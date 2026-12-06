@@ -37,8 +37,8 @@ use live::on_production_change;
 use pages::{
     EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates, EditNicheSchedule,
     EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList,
-    NotFound, ProductionDetail, Productions, Reopen, SettingsApiKeys, SettingsTelegram,
-    SetupApiKeys, SetupPassword, Spending, StoryGate, StoryboardGate,
+    NotFound, ProductionDetail, Productions, Reopen, SettingsApiKeys, SettingsPassword,
+    SettingsTelegram, SetupApiKeys, SetupPassword, Spending, StoryGate, StoryboardGate,
 };
 use spending::load_spending_meter;
 
@@ -101,6 +101,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("niche/:id/musik") view=EditNicheMusic />
                     <Route path=path!("pengaturan") view=SettingsApiKeys />
                     <Route path=path!("pengaturan/telegram") view=SettingsTelegram />
+                    <Route path=path!("pengaturan/password") view=SettingsPassword />
                     <Route path=path!("pengeluaran") view=Spending />
                     <Route path=path!("cadangan-ide") view=IdeaBacklog />
                 </ParentRoute>

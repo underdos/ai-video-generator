@@ -3,10 +3,11 @@ use std::time::Duration;
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::settings_tabs::{SettingsTab, SettingsTabs};
 use crate::api_keys::KeyProvider;
 use crate::components::{
-    Alert, AlertTone, ApiKeyRow, Button, ButtonKind, ButtonSize, Icon, IconName, Tab, Tabs,
-    ToastHost, ToggleRow, TopBar,
+    Alert, AlertTone, ApiKeyRow, Button, ButtonKind, ButtonSize, Icon, IconName, ToastHost,
+    ToggleRow, TopBar,
 };
 use crate::telegram::{
     NotificationForm, SaveTelegramNotifications, SendTelegramTest, TelegramView,
@@ -38,11 +39,7 @@ pub fn SettingsTelegram() -> impl IntoView {
             data-pencil-id="F9ZTFP"
             class="flex flex-1 flex-col gap-[var(--space-5)] overflow-y-auto p-[var(--space-6)]"
         >
-            <Tabs label="Pengaturan">
-                <Tab label="API Keys" href="/pengaturan".to_owned() />
-                <Tab label="Telegram" active=true />
-                <Tab label="Password" />
-            </Tabs>
+            <SettingsTabs active=SettingsTab::Telegram />
             <Suspense fallback=|| {
                 view! {
                     <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">

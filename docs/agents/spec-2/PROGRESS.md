@@ -25,7 +25,10 @@
 #43 is the Operator's task: an Azure Speech F0 key and a `claude setup-token` token. Everything except #42 and #45 waits on it.
 
 ## Status
-Merged: none yet.
+Merged: #45 (fe532d0).
 
 ## Decisions made by implementers, for the user to review
-(none yet)
+- **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
+- **#45, check order:** the new password's length and confirmation are checked before the current password, so a form mistake doesn't use up a lockout attempt.
+- **#45, Settings tabs:** the tab row is now one shared component. The Claude tab is left for #46.
+- **#45, untested in a browser:** the Password page and the Keluar control were not tried in a real browser.
