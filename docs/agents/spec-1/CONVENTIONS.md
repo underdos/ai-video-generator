@@ -996,6 +996,24 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
 - Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>` ("fal.ai · akun aktif: Kantor").
 
+## Claude tokens as accounts (from spec #54 ticket #56)
+
+- Claude subscription tokens are Provider Accounts of `Provider::ClaudeSubscription`; `save_claude_token` and
+  `/api/claude/token` are gone. Add/activate/replace/rename/delete with the #55 account commands (web: the
+  `api_keys` account server fns with `KeyProvider::ClaudeSubscription`). `check_key` routes that provider to
+  `Studio::with_claude_token_checker`, so a token at its limit is saved with `usage_limit_until`.
+- Migration `0039_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
+  field), dropped `claude_settings.token_checked_at/limit_until`. `pause_for_claude_limit` records the limit on the
+  active account (`claude_settings::record_limit`, returns its label for the activity note).
+- `ClaudeSettings` gained `account` (active label) and `accounts: Vec<ClaudeAccount{.., status}>`; `status` is the
+  active account's.
+- Activating a Claude account, or replacing the active one's token, whose own limit isn't in the future resumes every
+  running Production with `claude_limit_until` (`pipeline::resume_claude_waits`: `resume_after_claude_limit` +
+  activity note + `Queue::run_now(kind, payload @>, now)`, which pulls deferred jobs forward and notifies workers).
+- Web: `pages::provider_accounts::{AccountFields, DeleteConfirm, Open, form_errors}` are `pub(crate)` and reused by
+  the Claude tab (`TokenAccounts` `buW4q`, alert `EifVc`); `KeyProvider::secret_noun()` / `account_secret_label()`
+  word the forms ("token" vs "API key").
+
 ## Google Gemini (from spec #54, #58)
 
 - `Provider::Google` (slug `google`, in `Provider::ALL`), `MediaProvider::Google`, `ProviderEndpoints.google`, `ProviderConcurrency.google` (`PROVIDER_CONCURRENCY_GOOGLE`, default 2).

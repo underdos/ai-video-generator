@@ -25,9 +25,9 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Merged: #55 (7a677fa), #57 (769e03f).
+Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6).
 
-In progress: #56 and #58 (implementers in their own worktrees). Next: #59.
+In progress: #58 and #59 (implementers in their own worktrees). Next: #60 after #58, then #61.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
@@ -41,4 +41,8 @@ In progress: #56 and #58 (implementers in their own worktrees). Next: #59.
 - **#57, Seedance 1.0 Pro Fast:** sent as 720p 9:16 explicitly (fal defaults to 1080p); clips 2–12 s; 5 s = $0.108. Its 24 fps comes from fal's 1080p price example, not stated on the page.
 - **#57, picker:** a native `<select>` with provider groups ("FLUX.2 Dev · ≈$0.29/video"), the model note under it, not the two-line custom menu of `TftIX`. The design's stale Kontext/$0.80 text was fixed in place.
 - **#57, ids:** a bare fal endpoint gets `fal:` on save; an unknown prefix fails in the router and is quoted at $0. Hailuo's price was not re-checked.
+- **#56, per-account limit:** the usage limit is stored on each Claude account (migration 0039). Activating an account resumes waiting Productions only if that account isn't at its own limit. Replacing the active account's token with a working one also resumes them.
+- **#56, old path removed:** `save_claude_token` and `/api/claude/token` are gone; tokens use the #55 account commands.
+- **#56, display:** "berlaku s.d." is the date added plus one year; Pro/Max isn't shown (unknown). The mask stays `••••••••Q8vZ` (design: `sk-ant-oat01-••••Q8vZ`). The Telegram usage-limit message doesn't name the account yet; the activity log does.
+- **#56, edge case for review:** a Claude call that started before an account switch and then hits the limit records the limit on the newly active account.
 - **Disk:** a #55 build filled `target/debug/build/app` with 41 GB of test binaries (disk hit 99%). Clean stale test binaries between runs.

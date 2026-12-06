@@ -55,7 +55,7 @@ pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
-pub use claude_settings::{ClaudeSettings, ClaudeTokenStatus, SaveClaudeTokenError, wib_clock};
+pub use claude_settings::{ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, wib_clock};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};

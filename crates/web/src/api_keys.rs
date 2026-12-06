@@ -122,6 +122,24 @@ impl KeyProvider {
         }
     }
 
+    /// What the Operator pastes for an account, in a sentence: `API key`,
+    /// or `token` for the Claude subscription and the Telegram bot.
+    pub fn secret_noun(self) -> &'static str {
+        match self {
+            KeyProvider::Telegram | KeyProvider::ClaudeSubscription => "token",
+            _ => "API key",
+        }
+    }
+
+    /// The secret field's label in an account form.
+    pub fn account_secret_label(self) -> &'static str {
+        match self {
+            KeyProvider::Telegram => "Token bot",
+            KeyProvider::ClaudeSubscription => "Token langganan",
+            _ => "API key",
+        }
+    }
+
     /// The key field's (visually hidden) label.
     pub fn field_label(self) -> &'static str {
         match self {

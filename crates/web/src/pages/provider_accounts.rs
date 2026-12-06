@@ -55,7 +55,7 @@ pub fn ProviderAccountList() -> impl IntoView {
 /// Which form, if any, is open in a provider's account group (one at a
 /// time).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Open {
+pub(crate) enum Open {
     Nothing,
     Add,
     Edit(i64),
@@ -194,7 +194,7 @@ fn AccountGroup(
                     }
                     .into_any(),
                     Open::Delete(deleting) if deleting == id => view! {
-                        <DeleteConfirm account delete provider open />
+                        <DeleteConfirm id label=account.label delete provider open />
                     }
                     .into_any(),
                     _ => view! { <AccountRow account activate provider open problem /> }.into_any(),
@@ -376,18 +376,22 @@ fn AccountRow(
 
 /// Asks before an account is deleted.
 #[component]
-fn DeleteConfirm(
-    account: AccountView,
+pub(crate) fn DeleteConfirm(
+    id: i64,
+    label: String,
     delete: ServerAction<DeleteProviderAccount>,
     provider: KeyProvider,
     open: RwSignal<Open>,
 ) -> impl IntoView {
-    let id = account.id;
     let pending = delete.pending();
     view! {
         <div class="flex w-full items-center gap-[12px] rounded-[var(--radius-md)] border border-[color:color-mix(in_srgb,var(--danger)_33%,transparent)] bg-[var(--danger-soft)] px-[12px] py-[10px]">
             <p class="min-w-0 flex-1 text-[length:var(--text-sm)] text-[color:var(--text-primary)]">
-                {format!("Hapus akun {}? Key-nya dihapus dari studio.", account.label)}
+                {format!(
+                    "Hapus akun {}? {}-nya dihapus dari studio.",
+                    label,
+                    capitalized(provider.secret_noun()),
+                )}
             </p>
             <Button
                 kind=ButtonKind::Danger
@@ -408,13 +412,13 @@ fn DeleteConfirm(
 
 /// The field errors of an account form, from the command's outcome.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct FormErrors {
+pub(crate) struct FormErrors {
     label: Option<String>,
     key: Option<String>,
     region: Option<String>,
 }
 
-fn form_errors(
+pub(crate) fn form_errors(
     provider: KeyProvider,
     outcome: Option<Result<AccountOutcome, ServerFnError>>,
 ) -> FormErrors {
@@ -433,21 +437,26 @@ fn form_errors(
             ));
         }
         Some(Ok(AccountOutcome::Empty)) => {
-            errors.key = Some("Tempel API key terlebih dahulu.".into());
+            errors.key = Some(format!(
+                "Tempel {} terlebih dahulu.",
+                provider.secret_noun()
+            ));
         }
         Some(Ok(AccountOutcome::Region)) => {
             errors.region = Some("Isi region, mis. southeastasia.".into());
         }
         Some(Ok(AccountOutcome::Rejected { reason })) => {
             errors.key = Some(format!(
-                "{} menolak key ini ({reason}). Tidak ada yang disimpan.",
-                provider.name()
+                "{} menolak {} ini ({reason}). Tidak ada yang disimpan.",
+                provider.name(),
+                provider.secret_noun()
             ));
         }
         Some(Ok(AccountOutcome::Unavailable { reason })) => {
             errors.key = Some(format!(
-                "{} tidak bisa dihubungi ({reason}). Key belum disimpan, coba lagi.",
-                provider.name()
+                "{} tidak bisa dihubungi ({reason}). {} belum disimpan, coba lagi.",
+                provider.name(),
+                capitalized(provider.secret_noun())
             ));
         }
         Some(Ok(AccountOutcome::SingleAccount)) => {
@@ -560,7 +569,7 @@ fn EditAccountForm(
 
 /// The inside of an account form (`XOxke`): title, fields, actions.
 #[component]
-fn AccountFields(
+pub(crate) fn AccountFields(
     provider: KeyProvider,
     title: String,
     label: RwSignal<String>,
@@ -620,7 +629,7 @@ fn AccountFields(
                     })}
                 <div class="min-w-[200px] flex-1">
                     <Input
-                        label="API key"
+                        label=provider.account_secret_label()
                         name="key"
                         id=key_id
                         input_type="password"
@@ -658,4 +667,13 @@ fn AccountFields(
             </div>
         </div>
     }
+}
+
+/// `token` → `Token`.
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
