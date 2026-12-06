@@ -69,6 +69,7 @@ pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -
                     MAX_REFERENCE_UPLOAD_BYTES + 64 * 1024,
                 )),
         )
+        .route(web::niche_style::VOICE_PREVIEW_ROUTE, get(voice_preview))
         .route(web::live::LIVE_PATH, get(live::events))
         .leptos_routes_with_context(&state, routes, provide_studio, move || {
             web::shell(leptos.clone())
@@ -127,6 +128,18 @@ async fn character_reference(
 ) -> Response {
     let path = studio.character_reference_file(id.into()).await;
     serve_file(path, request, "a Character Reference").await
+}
+
+/// `GET /media/voices/{voice}/preview`: a sample of a voice whose provider
+/// has none of its own (Azure Speech), made on first request. 404 for
+/// other voices or when the provider cannot make one now.
+async fn voice_preview(
+    State(studio): State<Studio>,
+    Path(voice): Path<String>,
+    request: Request,
+) -> Response {
+    let path = studio.voice_preview(&voice).await;
+    serve_file(path, request, "a voice preview").await
 }
 
 /// Serves the file Studio found at `path` (with range requests); 404 when

@@ -3,6 +3,9 @@
 //! for that provider. Voices are stored with their provider
 //! ([`VoiceId`]: `elevenlabs:<id>`, `azure:<name>`, `operator`).
 
+use std::path::PathBuf;
+
+use providers::speech::SpeechRequest;
 use providers::voices::{Voice, VoiceCatalog, VoiceId, VoiceListError, VoiceProvider};
 
 use crate::{Error, Language, Studio};
@@ -106,6 +109,82 @@ impl Studio {
             VoiceProvider::Operator => return None,
         };
         Some((key_provider, catalog))
+    }
+}
+
+impl Studio {
+    /// A short sample of the voice `id`, for a voice whose provider has no
+    /// samples of its own (Azure Speech, US 12). Made once with the real
+    /// speech provider, at no cost on Azure's free tier, and kept under
+    /// `<data>/voice-previews/`. `None` for other providers, an unknown
+    /// voice name, or when the provider cannot voice it now.
+    pub async fn voice_preview(&self, id: &str) -> Result<Option<PathBuf>, Error> {
+        let Some(voice) = VoiceId::parse(id) else {
+            return Ok(None);
+        };
+        let name = voice.name();
+        let plain = !name.is_empty()
+            && name.len() <= 80
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if voice.provider() != VoiceProvider::Azure || !plain {
+            return Ok(None);
+        }
+        let path = self
+            .assets
+            .root()
+            .join("voice-previews")
+            .join(voice.provider().slug())
+            .join(format!("{name}.mp3"));
+        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Ok(Some(path));
+        }
+        let (language, text) = preview_text(name);
+        let request = SpeechRequest {
+            text,
+            voice: name.to_owned(),
+            language: language.to_owned(),
+        };
+        let slot = self.provider_slots.take(crate::Provider::AzureSpeech).await;
+        let voiced = self.providers.azure_speech.speak(&request).await;
+        drop(slot);
+        let voiced = match voiced {
+            Ok(billed) => billed.value,
+            Err(error) => {
+                tracing::warn!(%error, voice = id, "voice preview could not be made");
+                return Ok(None);
+            }
+        };
+        let write = async {
+            self.assets.prepare(&path).await?;
+            let partial = path.with_extension("partial");
+            tokio::fs::write(&partial, &voiced.audio.bytes).await?;
+            tokio::fs::rename(&partial, &path).await
+        };
+        write
+            .await
+            .map_err(|error| Error::Internal(format!("voice preview not written: {error}")))?;
+        Ok(Some(path))
+    }
+}
+
+/// The language and sentence a voice previews itself with: `id-ID-GadisNeural`
+/// says "Halo, saya Gadis. …".
+fn preview_text(name: &str) -> (&'static str, String) {
+    let speaker = name
+        .splitn(3, '-')
+        .nth(2)
+        .unwrap_or(name)
+        .trim_end_matches("Neural");
+    if name.starts_with("en-") {
+        (
+            "en",
+            format!("Hi, I'm {speaker}. This is how I sound telling your story."),
+        )
+    } else {
+        (
+            "id",
+            format!("Halo, saya {speaker}. Beginilah suara saya membawakan cerita Anda."),
+        )
     }
 }
 

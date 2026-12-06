@@ -838,3 +838,26 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   (`reset-password` needs only `DATABASE_URL`, not `MASTER_KEY`). Test it through the binary
   (`env!("CARGO_BIN_EXE_ai-video-generator")`, see `app/tests/reset_password.rs`).
 - `Studio::reset_password()` → `PasswordReset { password_cleared, sessions_ended }`.
+
+## Voice providers, Azure Speech (from spec #41 ticket #47)
+
+- Stored voice ids carry their provider: `providers::voices::VoiceId` (`elevenlabs:<id>`, `azure:<voice name>`,
+  `operator`); `VoiceId::parse` reads a bare id as ElevenLabs. Every save path stores `VoiceId::to_string()` (studio
+  `narrator_voices::qualified`, `niche_style::qualified_narrator`); migration 0032 qualified the old rows. A
+  `SpeechRequest.voice` carries the raw provider id (`VoiceId::name()`), never the qualified one.
+- `Providers.azure_speech` (`AzureSpeech`, stand-in `StandInSpeech::azure()`, billed to `Provider::AzureSpeech` at $0);
+  pick a voice's adapter with `providers.speech_for(VoiceProvider)` and its key with `VoiceProvider::key_provider()`.
+  New `Providers { .. }` literals in tests need `azure_speech`.
+- Keys with a region: `Provider::needs_region()`, `keys::Credentials { key, region }`, `KeyValidator::check_credentials`,
+  `KeyStore::region`; `provider_keys.region` holds it in clear (only the key is encrypted). Studio saves with
+  `save_api_key_in_region` and reads `credentials(provider)`; web `ApiKeyRow` shows the region input when
+  `KeyProvider::needs_region()`.
+- `VoiceCatalog::voices(&Credentials, language)`. Pickers use `studio.voice_choices(language)` →
+  `Vec<VoiceGroup { provider, state: Listed | NoApiKey | Failed }>` (web `niche_style::list_voice_choices` →
+  `VoiceGroupView`, `voice_option_groups` for a `<Select groups=..>` with `OptionGroup`s). Azure has no samples:
+  `studio.voice_preview(id)` makes one with the real adapter, caches it at `<data>/voice-previews/azure/<name>.mp3`,
+  served at `VOICE_PREVIEW_ROUTE`; play such URLs with `AudioPlayer on_demand=true` (preload none).
+- Azure refusals: 429 retryable, 403 fatal, both name the free quota (`speech::azure` `FREE_QUOTA`); the adapter also
+  keeps F0's 20 requests per 60 s window, on top of `ProviderConcurrency.azure` (`PROVIDER_CONCURRENCY_AZURE`, default 1).
+- Migration tests: `TestDb::migrated_before("<migration description>")` gives a database just before that migration;
+  run the rest with `db::migrate`. The WebSocket mock for Azure is in `providers/tests/azure_speech.rs`.

@@ -144,15 +144,98 @@ pub struct VoiceOption {
     pub preview_url: Option<String>,
 }
 
+/// Who speaks a voice; mirrors `studio::VoiceProvider` (the Operator's
+/// own voice is not offered yet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoiceProviderKind {
+    ElevenLabs,
+    Azure,
+}
+
+impl VoiceProviderKind {
+    /// The group heading in pickers.
+    pub fn title(self) -> &'static str {
+        match self {
+            VoiceProviderKind::ElevenLabs => "ElevenLabs",
+            VoiceProviderKind::Azure => "Azure Speech",
+        }
+    }
+
+    /// What its voices cost, shown next to the heading.
+    pub fn price(self) -> &'static str {
+        match self {
+            VoiceProviderKind::ElevenLabs => "Berbayar",
+            VoiceProviderKind::Azure => "Gratis F0",
+        }
+    }
+}
+
+/// One provider's voices in a picker (S6-04 `NzsmP`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum NarratorVoicesOutcome {
+pub struct VoiceGroupView {
+    pub provider: VoiceProviderKind,
+    pub state: VoiceGroupState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoiceGroupState {
     Listed(Vec<VoiceOption>),
-    /// No ElevenLabs API key is saved yet.
+    /// No key is saved for the provider: shown as unavailable, with a link
+    /// to Settings.
     NoApiKey,
-    /// ElevenLabs refused or could not be reached.
+    /// The provider refused or could not be reached.
     Failed {
         retryable: bool,
     },
+}
+
+impl VoiceGroupView {
+    /// The group's voices; none while it is unavailable.
+    pub fn voices(&self) -> &[VoiceOption] {
+        match &self.state {
+            VoiceGroupState::Listed(voices) => voices,
+            _ => &[],
+        }
+    }
+
+    /// Why the group has no voices to offer, if it has none for a reason.
+    pub fn unavailable(&self) -> Option<String> {
+        let name = self.provider.title();
+        match self.state {
+            VoiceGroupState::Listed(_) => None,
+            VoiceGroupState::NoApiKey => Some(format!("{name}: simpan key-nya di Pengaturan")),
+            VoiceGroupState::Failed { retryable: true } => {
+                Some(format!("{name} sedang tidak bisa dihubungi"))
+            }
+            VoiceGroupState::Failed { retryable: false } => Some(format!(
+                "{name} menolak permintaan; periksa key-nya di Pengaturan"
+            )),
+        }
+    }
+}
+
+/// Where a voice without a sample of its own (Azure) is previewed: the
+/// app makes the sample the first time it is played.
+pub const VOICE_PREVIEW_ROUTE: &str = "/media/voices/{voice}/preview";
+
+pub fn voice_preview_url(id: &str) -> String {
+    VOICE_PREVIEW_ROUTE.replace("{voice}", id)
+}
+
+/// Whether `url` is a sample the app makes on first play, so players must
+/// not fetch it before the Operator presses play.
+pub fn made_on_demand(url: &str) -> bool {
+    url.starts_with("/media/voices/")
+}
+
+/// The display name of a stored voice id's provider ("ElevenLabs",
+/// "Azure Speech"), from its prefix.
+pub fn voice_provider_title(id: &str) -> &'static str {
+    if id.starts_with("azure:") {
+        VoiceProviderKind::Azure.title()
+    } else {
+        VoiceProviderKind::ElevenLabs.title()
+    }
 }
 
 /// A field the tab marks as wrong.
@@ -218,33 +301,47 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
     }))
 }
 
-/// Narrator voices from ElevenLabs: `POST /api/niche/voices`.
+/// Voices for `language`, grouped by provider (ElevenLabs, then Azure
+/// Speech): `POST /api/niche/voices`. A provider without a saved key is
+/// listed as unavailable.
 #[server(endpoint = "niche/voices")]
-pub async fn list_narrator_voices(
-    language: String,
-) -> Result<NarratorVoicesOutcome, ServerFnError> {
-    use studio::{Language, NarratorVoicesError};
+pub async fn list_voice_choices(language: String) -> Result<Vec<VoiceGroupView>, ServerFnError> {
+    use studio::{Language, VoiceProvider};
 
     let language = Language::from_code(&language)
         .ok_or_else(|| ServerFnError::new("Bahasa tidak dikenal."))?;
-    match studio()?.narrator_voices(language).await {
-        Ok(voices) => Ok(NarratorVoicesOutcome::Listed(
-            voices
-                .into_iter()
-                .map(|voice| VoiceOption {
-                    id: voice.id,
-                    name: voice.name,
-                    description: voice.description,
-                    preview_url: voice.preview_url,
-                })
-                .collect(),
-        )),
-        Err(NarratorVoicesError::NoApiKey) => Ok(NarratorVoicesOutcome::NoApiKey),
-        Err(NarratorVoicesError::Provider(error)) => Ok(NarratorVoicesOutcome::Failed {
-            retryable: error.is_retryable(),
-        }),
-        Err(NarratorVoicesError::Studio(error)) => Err(internal(error)),
-    }
+    let groups = studio()?.voice_choices(language).await.map_err(internal)?;
+    Ok(groups
+        .into_iter()
+        .filter_map(|group| {
+            let provider = match group.provider {
+                VoiceProvider::ElevenLabs => VoiceProviderKind::ElevenLabs,
+                VoiceProvider::Azure => VoiceProviderKind::Azure,
+                VoiceProvider::Operator => return None,
+            };
+            let state = match group.state {
+                studio::VoiceGroupState::Listed(voices) => VoiceGroupState::Listed(
+                    voices
+                        .into_iter()
+                        .map(|voice| VoiceOption {
+                            preview_url: voice.preview_url.or_else(|| {
+                                (provider == VoiceProviderKind::Azure)
+                                    .then(|| voice_preview_url(&voice.id))
+                            }),
+                            id: voice.id,
+                            name: voice.name,
+                            description: voice.description,
+                        })
+                        .collect(),
+                ),
+                studio::VoiceGroupState::NoApiKey => VoiceGroupState::NoApiKey,
+                studio::VoiceGroupState::Failed { retryable } => {
+                    VoiceGroupState::Failed { retryable }
+                }
+            };
+            Some(VoiceGroupView { provider, state })
+        })
+        .collect())
 }
 
 /// Checks a music folder before it is saved: `POST /api/niche/music-folder`.
@@ -385,4 +482,32 @@ pub(crate) mod convert {
             }
         }
     }
+}
+
+/// Voice groups as [`crate::components::Select`] option groups: each
+/// provider's voices under "ElevenLabs · Berbayar" / "Azure Speech · Gratis
+/// F0"; a provider without voices to offer is a disabled heading saying why.
+pub fn voice_option_groups(
+    groups: &[VoiceGroupView],
+    label: impl Fn(&VoiceOption) -> String,
+) -> Vec<crate::components::OptionGroup> {
+    groups
+        .iter()
+        .map(|group| match group.unavailable() {
+            Some(reason) => crate::components::OptionGroup {
+                label: reason,
+                options: Vec::new(),
+                disabled: true,
+            },
+            None => crate::components::OptionGroup {
+                label: format!("{} · {}", group.provider.title(), group.provider.price()),
+                options: group
+                    .voices()
+                    .iter()
+                    .map(|voice| (voice.id.clone(), label(voice)))
+                    .collect(),
+                disabled: false,
+            },
+        })
+        .collect()
 }

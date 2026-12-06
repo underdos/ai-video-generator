@@ -159,7 +159,7 @@ async fn starting_from_the_modal_reaches_studio() {
     assert_eq!(
         production.narrator_voice,
         Some(studio::NarratorVoice {
-            id: "pNInz6obpgDQGcFmaJgB".into(),
+            id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
             name: "Sari".into(),
         })
     );

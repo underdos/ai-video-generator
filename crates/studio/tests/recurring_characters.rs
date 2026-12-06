@@ -39,7 +39,7 @@ fn mbah_sarmi() -> CharacterSettings {
         name: "Mbah Sarmi".into(),
         look: "Nenek Jawa 70-an, rambut putih disanggul, kebaya cokelat pudar.".into(),
         role: "Membuka setiap cerita dengan bisikan.".into(),
-        voice: voice("voice-ratna", "Ratna"),
+        voice: voice("elevenlabs:voice-ratna", "Ratna"),
     }
 }
 
@@ -72,7 +72,7 @@ async fn a_recurring_character_gets_a_character_reference_paid_to_its_niche() {
     let created = h.studio.recurring_character(id).await.unwrap().unwrap();
     assert_eq!(created.name, "Mbah Sarmi");
     assert_eq!(created.niche, niche);
-    assert_eq!(created.voice, voice("voice-ratna", "Ratna"));
+    assert_eq!(created.voice, voice("elevenlabs:voice-ratna", "Ratna"));
     assert!(created.reference.generating, "made in the background");
     assert_eq!(created.reference.file, None);
 
@@ -176,7 +176,7 @@ async fn a_recurring_character_needs_a_name_a_look_and_its_own_voice() {
     assert_eq!(problems, [CharacterProblem::NameTaken]);
 
     let same_voice = CharacterSettings {
-        voice: voice("voice-ratna", "Ratna"),
+        voice: voice("elevenlabs:voice-ratna", "Ratna"),
         ..pak_darto()
     };
     let Err(CharacterError::Invalid(problems)) =
@@ -217,7 +217,7 @@ async fn editing_a_recurring_character_keeps_its_character_reference() {
             id,
             CharacterSettings {
                 role: "Narator penampakan.".into(),
-                voice: voice("voice-sekar", "Sekar"),
+                voice: voice("elevenlabs:voice-sekar", "Sekar"),
                 ..mbah_sarmi()
             },
         )
@@ -227,7 +227,7 @@ async fn editing_a_recurring_character_keeps_its_character_reference() {
 
     let edited = h.studio.recurring_character(id).await.unwrap().unwrap();
     assert_eq!(edited.role, "Narator penampakan.");
-    assert_eq!(edited.voice, voice("voice-sekar", "Sekar"));
+    assert_eq!(edited.voice, voice("elevenlabs:voice-sekar", "Sekar"));
     assert_eq!(h.studio.character_reference_file(id).await.unwrap(), before);
     assert_eq!(images.requests().len(), 1, "no new reference");
 

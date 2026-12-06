@@ -95,7 +95,7 @@ async fn a_production_can_override_the_niches_narrator_voice() {
     let niche = short_niche(studio).await;
     with_narrator(studio, niche).await;
     let other = NarratorVoice {
-        id: "pNInz6obpgDQGcFmaJgB".into(),
+        id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
         name: "Sari".into(),
     };
 
@@ -118,14 +118,16 @@ async fn a_production_can_override_the_niches_narrator_voice() {
     let spoken = scripted.speech.spoken();
     assert!(!spoken.is_empty());
     assert!(
-        spoken.iter().all(|request| request.voice == other.id),
+        spoken
+            .iter()
+            .all(|request| request.voice == "pNInz6obpgDQGcFmaJgB"),
         "{spoken:?}"
     );
     // The Niche keeps its own Narrator for its other Productions.
     let style = studio.niche(niche).await.unwrap().unwrap().style;
     assert_eq!(
         style.narrator_voice.map(|voice| voice.id),
-        Some(NARRATOR.into())
+        Some(format!("elevenlabs:{NARRATOR}"))
     );
     let next = produce(studio, niche).await;
     assert_eq!(

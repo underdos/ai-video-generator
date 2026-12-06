@@ -397,3 +397,35 @@ async fn the_voice_id_migration_qualifies_every_voice_stored_before_as_elevenlab
         .unwrap();
     assert_eq!(character, "elevenlabs:TX3LPaxmHKxFdv7VOQHJ");
 }
+
+#[tokio::test]
+async fn an_azure_voice_previews_itself_once_and_keeps_the_sample() {
+    let scripted = Scripted::new();
+    let harness = studio_with(scripted.providers()).await;
+    let studio = &harness.studio;
+
+    let sample = studio
+        .voice_preview(GADIS)
+        .await
+        .unwrap()
+        .expect("a sample");
+    assert!(sample.ends_with("voice-previews/azure/id-ID-GadisNeural.mp3"));
+    assert!(!tokio::fs::read(&sample).await.unwrap().is_empty());
+    let again = studio.voice_preview(GADIS).await.unwrap();
+    assert_eq!(again, Some(sample));
+    let spoken = scripted.azure.spoken();
+    assert_eq!(spoken.len(), 1, "made once: {spoken:?}");
+    assert_eq!(spoken[0].voice, "id-ID-GadisNeural");
+    assert!(spoken[0].text.contains("Gadis"), "{spoken:?}");
+
+    // ElevenLabs has samples of its own; odd names are not voiced.
+    for id in [
+        "elevenlabs:pNInz6obpgDQGcFmaJgB",
+        "azure:../etc",
+        "operator",
+    ] {
+        assert_eq!(studio.voice_preview(id).await.unwrap(), None, "{id}");
+    }
+    assert_eq!(scripted.azure.spoken().len(), 1);
+    assert!(scripted.elevenlabs.spoken().is_empty());
+}

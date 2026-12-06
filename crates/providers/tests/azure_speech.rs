@@ -76,6 +76,8 @@ async fn azure(answer: Answer) -> (String, Arc<Mutex<Seen>>) {
     (format!("http://{address}"), seen)
 }
 
+// tungstenite's handshake callback fixes the error type.
+#[allow(clippy::result_large_err)]
 async fn serve(stream: tokio::net::TcpStream, answer: Answer, seen: Arc<Mutex<Seen>>) {
     let check = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
         let mut seen = seen.lock().unwrap();

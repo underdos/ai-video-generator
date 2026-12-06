@@ -286,6 +286,7 @@ async fn the_spending_report_breaks_this_months_spending_down_by_niche_provider_
             (studio::Provider::Anthropic, Cost::from_cents(12)),
             (studio::Provider::Fal, Cost::ZERO),
             (studio::Provider::ElevenLabs, Cost::ZERO),
+            (studio::Provider::AzureSpeech, Cost::ZERO),
             (studio::Provider::YouTube, Cost::ZERO),
         ]
     );

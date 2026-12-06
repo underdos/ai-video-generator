@@ -20,8 +20,8 @@ use studio::{
 };
 
 const IDEA: &str = "Bus hantu jurusan Bekasi: penumpang terakhir yang membayar dengan uang lama.";
-const NARRATOR: &str = "voice-arya";
-const MBAH_SARMI_VOICE: &str = "voice-ratna";
+const NARRATOR: &str = "elevenlabs:voice-arya";
+const MBAH_SARMI_VOICE: &str = "elevenlabs:voice-ratna";
 
 /// Real (not Dry Run) providers: stand-ins the test can script and inspect.
 struct Scripted {
@@ -132,8 +132,8 @@ fn voice_id(member: &CastMember) -> String {
     member.voice.as_ref().expect("a voice").id.clone()
 }
 
-/// The voice each Line was spoken with, by the Line's speaker (`None` for
-/// the Narrator), in Story order.
+/// The voice each Line was spoken with (as stored, with its provider), by
+/// the Line's speaker (`None` for the Narrator), in Story order.
 async fn spoken_by(
     studio: &Studio,
     id: ProductionId,
@@ -143,7 +143,7 @@ async fn spoken_by(
     let voice_of: HashMap<String, String> = speech
         .spoken()
         .into_iter()
-        .map(|request| (request.text, request.voice))
+        .map(|request| (request.text, format!("elevenlabs:{}", request.voice)))
         .collect();
     voicing
         .scenes
@@ -308,7 +308,7 @@ async fn every_line_is_voiced_by_its_speakers_voice_and_recurring_characters_by_
                 name: mbah_sarmi.name.clone(),
                 look: mbah_sarmi.look.clone(),
                 role: mbah_sarmi.role.clone(),
-                voice: Some(voice("voice-lastri", "Lastri")),
+                voice: Some(voice("elevenlabs:voice-lastri", "Lastri")),
             },
         )
         .await
@@ -321,7 +321,10 @@ async fn every_line_is_voiced_by_its_speakers_voice_and_recurring_characters_by_
     let spoken = spoken_by(studio, id, &scripted.speech).await;
     let expected = vec![
         (None, NARRATOR.to_owned()),
-        (Some("Mbah Sarmi".to_owned()), "voice-lastri".to_owned()),
+        (
+            Some("Mbah Sarmi".to_owned()),
+            "elevenlabs:voice-lastri".to_owned(),
+        ),
         (
             Some("Penumpang".to_owned()),
             voice_id(member(&cast, "Penumpang")),
@@ -393,8 +396,8 @@ async fn new_characters_get_voices_that_speak_the_niches_language() {
         vec![
             catalog_voice(NARRATOR, "Arya"),
             catalog_voice(MBAH_SARMI_VOICE, "Ratna"),
-            catalog_voice("voice-sari", "Sari"),
-            catalog_voice("voice-joko", "Joko"),
+            catalog_voice("elevenlabs:voice-sari", "Sari"),
+            catalog_voice("elevenlabs:voice-joko", "Joko"),
         ],
     );
     let studio = harness
@@ -415,10 +418,10 @@ async fn new_characters_get_voices_that_speak_the_niches_language() {
     let cast = cast(&studio, id).await;
     assert_eq!(
         member(&cast, "Penumpang").voice,
-        Some(voice("voice-sari", "Sari"))
+        Some(voice("elevenlabs:voice-sari", "Sari"))
     );
     assert_eq!(
         member(&cast, "Pak Darto").voice,
-        Some(voice("voice-joko", "Joko"))
+        Some(voice("elevenlabs:voice-joko", "Joko"))
     );
 }
