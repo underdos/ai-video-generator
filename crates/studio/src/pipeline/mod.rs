@@ -553,7 +553,15 @@ impl Studio {
         tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
         let mut tx = self.pool.begin().await?;
         let detail = format!("Dijeda · kuota Claude, lanjut pukul {at}");
-        set_step_state(&mut tx, production, step, StepState::Pending, Some(&detail), now).await?;
+        set_step_state(
+            &mut tx,
+            production,
+            step,
+            StepState::Pending,
+            Some(&detail),
+            now,
+        )
+        .await?;
         sqlx::query(
             "UPDATE productions SET claude_limit_until = $2, updated_at = $3 WHERE id = $1",
         )

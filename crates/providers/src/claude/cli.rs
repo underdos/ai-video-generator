@@ -39,8 +39,7 @@ use super::{
 };
 use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{
-    IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource, TrendSourceKind,
-    Trends,
+    IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource, TrendSourceKind, Trends,
 };
 use crate::writer::{
     FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
@@ -835,7 +834,9 @@ fn parse_trends(value: &Value) -> Result<Trends, ProviderError> {
     let signals = value
         .get("signals")
         .and_then(Value::as_array)
-        .ok_or_else(|| ProviderError::retryable("Claude's trend report does not match the schema"))?;
+        .ok_or_else(|| {
+            ProviderError::retryable("Claude's trend report does not match the schema")
+        })?;
     let mut found: Vec<TrendSignal> = Vec::new();
     for signal in signals {
         let text = |field: &str| {
@@ -897,9 +898,13 @@ mod tests {
             number(8..10) as u8,
         )
         .unwrap();
-        date.with_hms(number(11..13) as u8, number(14..16) as u8, number(17..19) as u8)
-            .unwrap()
-            .assume_utc()
+        date.with_hms(
+            number(11..13) as u8,
+            number(14..16) as u8,
+            number(17..19) as u8,
+        )
+        .unwrap()
+        .assume_utc()
     }
 
     #[test]
@@ -940,9 +945,15 @@ mod tests {
     fn leaves_other_time_zones_and_nonsense_unread() {
         let now = at("2026-12-06T10:20:00Z");
         assert_eq!(
-            reset_time("You've hit your session limit \u{b7} resets 3pm (Asia/Jakarta)", now),
+            reset_time(
+                "You've hit your session limit \u{b7} resets 3pm (Asia/Jakarta)",
+                now
+            ),
             None
         );
-        assert_eq!(reset_time("You've hit your monthly spend limit.", now), None);
+        assert_eq!(
+            reset_time("You've hit your monthly spend limit.", now),
+            None
+        );
     }
 }

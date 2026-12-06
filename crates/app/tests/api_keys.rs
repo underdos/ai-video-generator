@@ -52,7 +52,7 @@ async fn creating_the_password_leads_to_the_api_keys_step() {
     }
     assert!(step.body.contains("Belum diisi"));
     assert!(step.body.contains("Tes &amp; Simpan"));
-    assert!(step.body.contains("Selesai — 3 key wajib belum valid"));
+    assert!(step.body.contains("Selesai — 2 key wajib belum valid"));
     assert!(step.body.contains("Backup master key Anda secara terpisah"));
 
     app.shutdown().await;

@@ -209,6 +209,7 @@ pub(crate) mod convert {
             Provider::ElevenLabs => "ElevenLabs · suara & musik",
             Provider::YouTube => "YouTube Data API",
             Provider::Telegram => "Telegram",
+            Provider::ClaudeSubscription => "Claude langganan · $0, estimasi di Pengaturan",
         }
     }
 

@@ -22,6 +22,9 @@ pub enum KeyProvider {
     YouTube,
     /// The Telegram bot token, on its own settings tab.
     Telegram,
+    /// The Claude subscription token, on the Claude settings tab.
+    #[serde(rename = "claude_subscription")]
+    ClaudeSubscription,
 }
 
 impl KeyProvider {
@@ -33,6 +36,7 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::YouTube => "youtube",
             KeyProvider::Telegram => "telegram",
+            KeyProvider::ClaudeSubscription => "claude_subscription",
         }
     }
 
@@ -44,6 +48,7 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::YouTube => "YouTube Data API",
             KeyProvider::Telegram => "Telegram Bot",
+            KeyProvider::ClaudeSubscription => "Claude (langganan)",
         }
     }
 
@@ -55,23 +60,33 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::YouTube => "YouTube",
             KeyProvider::Telegram => "Telegram",
+            KeyProvider::ClaudeSubscription => "Claude",
         }
     }
 
     /// What the studio uses the provider for.
     pub fn usage(self) -> &'static str {
         match self {
-            KeyProvider::Anthropic => "Riset, Story, Publish Kit, Quality Check",
+            KeyProvider::Anthropic => "Dipakai bila backend Claude = API key (lihat tab Claude)",
             KeyProvider::Fal => "Gambar & video generatif",
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::YouTube => "Sinyal tren",
             KeyProvider::Telegram => "Notifikasi & aksi gate",
+            KeyProvider::ClaudeSubscription => "Riset, Story, Publish Kit, Quality Check",
         }
     }
 
     /// Productions cannot run without this key; the wizard waits for it.
     pub fn required(self) -> bool {
-        !matches!(self, KeyProvider::YouTube | KeyProvider::Telegram)
+        // Claude runs on the subscription by default (ADR-0007), so the
+        // Anthropic key is optional too.
+        !matches!(
+            self,
+            KeyProvider::Anthropic
+                | KeyProvider::YouTube
+                | KeyProvider::Telegram
+                | KeyProvider::ClaudeSubscription
+        )
     }
 
     pub fn icon(self) -> IconName {
@@ -81,6 +96,7 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::YouTube => IconName::Youtube,
             KeyProvider::Telegram => IconName::Send,
+            KeyProvider::ClaudeSubscription => IconName::Brain,
         }
     }
 
@@ -92,6 +108,7 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::YouTube => "API key YouTube",
             KeyProvider::Telegram => "Token bot Telegram",
+            KeyProvider::ClaudeSubscription => "Token langganan Claude",
         }
     }
 
@@ -103,6 +120,7 @@ impl KeyProvider {
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::YouTube => "api-key-youtube",
             KeyProvider::Telegram => "api-key-telegram",
+            KeyProvider::ClaudeSubscription => "api-key-claude-subscription",
         }
     }
 }
@@ -116,6 +134,7 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::YouTube => KeyProvider::YouTube,
             studio::Provider::Telegram => KeyProvider::Telegram,
+            studio::Provider::ClaudeSubscription => KeyProvider::ClaudeSubscription,
         }
     }
 }
@@ -129,6 +148,7 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::YouTube => studio::Provider::YouTube,
             KeyProvider::Telegram => studio::Provider::Telegram,
+            KeyProvider::ClaudeSubscription => studio::Provider::ClaudeSubscription,
         }
     }
 }

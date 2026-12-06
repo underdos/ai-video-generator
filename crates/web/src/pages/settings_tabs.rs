@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 
+use crate::claude_settings::CLAUDE_SETTINGS_PATH;
 use crate::components::{Tab, Tabs};
 use crate::operator_access::PASSWORD_SETTINGS_PATH;
 use crate::telegram::TELEGRAM_SETTINGS_PATH;
@@ -10,6 +11,7 @@ pub(crate) enum SettingsTab {
     ApiKeys,
     Telegram,
     Password,
+    Claude,
 }
 
 /// The Pengaturan Tabs row (pen.dev `CSf2S`), with `active` selected.
@@ -27,6 +29,7 @@ pub(crate) fn SettingsTabs(active: SettingsTab) -> impl IntoView {
             {tab(SettingsTab::ApiKeys, "API Keys", "/pengaturan")}
             {tab(SettingsTab::Telegram, "Telegram", TELEGRAM_SETTINGS_PATH)}
             {tab(SettingsTab::Password, "Password", PASSWORD_SETTINGS_PATH)}
+            {tab(SettingsTab::Claude, "Claude", CLAUDE_SETTINGS_PATH)}
         </Tabs>
     }
 }

@@ -111,7 +111,10 @@ async fn a_production_at_the_usage_limit_pauses_until_the_reset_and_resumes_by_i
     );
     assert_eq!(production.error, None);
     let activity = studio.production_activity(id).await.unwrap();
-    assert!(activity[0].message.contains("kuota langganan Claude"), "{activity:?}");
+    assert!(
+        activity[0].message.contains("kuota langganan Claude"),
+        "{activity:?}"
+    );
     assert_eq!(
         studio.claude_settings().await.unwrap().status,
         ClaudeTokenStatus::LimitReached { until: resets_at }
@@ -125,7 +128,12 @@ async fn a_production_at_the_usage_limit_pauses_until_the_reset_and_resumes_by_i
     studio.work_until_idle().await.unwrap();
     assert_eq!(writer.script().calls(), 1);
     assert_eq!(
-        studio.production(id).await.unwrap().unwrap().claude_paused_until,
+        studio
+            .production(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .claude_paused_until,
         Some(resets_at)
     );
 
@@ -134,7 +142,11 @@ async fn a_production_at_the_usage_limit_pauses_until_the_reset_and_resumes_by_i
     studio.work_until_idle().await.unwrap();
 
     let production = studio.production(id).await.unwrap().unwrap();
-    assert_eq!(production.status, ProductionStatus::Waiting, "at the Story Gate");
+    assert_eq!(
+        production.status,
+        ProductionStatus::Waiting,
+        "at the Story Gate"
+    );
     assert_eq!(production.step, Step::Story);
     assert_eq!(production.claude_paused_until, None);
     assert!(
@@ -153,9 +165,10 @@ async fn a_production_at_the_usage_limit_pauses_until_the_reset_and_resumes_by_i
 #[tokio::test]
 async fn subscription_calls_count_zero_and_keep_the_cli_estimate() {
     let writer = StandInWriter::new();
-    writer
-        .script()
-        .bill_as(Provider::ClaudeSubscription, Some(Cost::from_micros(420_000)));
+    writer.script().bill_as(
+        Provider::ClaudeSubscription,
+        Some(Cost::from_micros(420_000)),
+    );
     let providers = Providers {
         writer: Arc::new(writer.clone()),
         ..Providers::stand_ins()
@@ -207,9 +220,15 @@ async fn the_backend_defaults_to_the_subscription_and_can_be_switched() {
         studio.claude_settings().await.unwrap().backend,
         ClaudeBackend::Subscription
     );
-    assert_eq!(keys.claude_backend().await.unwrap(), ClaudeBackend::Subscription);
+    assert_eq!(
+        keys.claude_backend().await.unwrap(),
+        ClaudeBackend::Subscription
+    );
 
-    studio.set_claude_backend(ClaudeBackend::ApiKey).await.unwrap();
+    studio
+        .set_claude_backend(ClaudeBackend::ApiKey)
+        .await
+        .unwrap();
 
     assert_eq!(
         studio.claude_settings().await.unwrap().backend,
@@ -230,7 +249,10 @@ async fn a_subscription_token_is_tested_on_save_stored_encrypted_and_shown_maske
         ClaudeTokenStatus::Missing
     );
 
-    let settings = studio.save_claude_token(&format!("  {TOKEN}\n")).await.unwrap();
+    let settings = studio
+        .save_claude_token(&format!("  {TOKEN}\n"))
+        .await
+        .unwrap();
 
     assert_eq!(checker.checked(), [TOKEN]);
     assert_eq!(settings.token.as_deref(), Some("••••••••Q8vZ"));
@@ -241,7 +263,12 @@ async fn a_subscription_token_is_tested_on_save_stored_encrypted_and_shown_maske
         }
     );
     assert_eq!(
-        studio.key_store().api_key(Provider::ClaudeSubscription).await.unwrap().as_deref(),
+        studio
+            .key_store()
+            .api_key(Provider::ClaudeSubscription)
+            .await
+            .unwrap()
+            .as_deref(),
         Some(TOKEN)
     );
 }
@@ -277,7 +304,10 @@ async fn a_rejected_token_is_not_saved_and_a_limited_one_shows_its_reset() {
     let resets_at = harness.clock.now() + time::Duration::hours(3);
     checker.answer(TokenCheck::LimitReached { resets_at });
     let settings = studio.save_claude_token(TOKEN).await.unwrap();
-    assert!(settings.token.is_some(), "the token works; only the quota is out");
+    assert!(
+        settings.token.is_some(),
+        "the token works; only the quota is out"
+    );
     assert_eq!(
         settings.status,
         ClaudeTokenStatus::LimitReached { until: resets_at }

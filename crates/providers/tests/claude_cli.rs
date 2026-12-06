@@ -95,9 +95,8 @@ impl FakeClaude {
     }
 
     fn cli(&self, token: Option<&'static str>) -> ClaudeCli {
-        ClaudeCli::new(self.program(), keys(token)).with_now(Arc::new(|| {
-            datetime("2026-12-06T10:20:00Z")
-        }))
+        ClaudeCli::new(self.program(), keys(token))
+            .with_now(Arc::new(|| datetime("2026-12-06T10:20:00Z")))
     }
 
     fn ran(&self) -> bool {
@@ -147,9 +146,13 @@ fn datetime(text: &str) -> OffsetDateTime {
         number(8..10) as u8,
     )
     .unwrap();
-    date.with_hms(number(11..13) as u8, number(14..16) as u8, number(17..19) as u8)
-        .unwrap()
-        .assume_utc()
+    date.with_hms(
+        number(11..13) as u8,
+        number(14..16) as u8,
+        number(17..19) as u8,
+    )
+    .unwrap()
+    .assume_utc()
 }
 
 fn recorded(name: &str) -> String {
@@ -220,7 +223,10 @@ async fn a_story_comes_from_structured_output_charged_nothing_with_the_cli_estim
     assert!(!args.contains(&"--bare".to_owned()));
     assert!(!args.contains(&"--allowedTools".to_owned()));
     // The prompt goes on stdin.
-    assert!(fake.read("stdin").contains("Jembatan yang runtuh tiga kali"));
+    assert!(
+        fake.read("stdin")
+            .contains("Jembatan yang runtuh tiga kali")
+    );
 }
 
 #[tokio::test]
@@ -287,7 +293,11 @@ fn anthropic_api_key_never_reaches_the_child() {
 async fn an_answer_without_structured_output_is_a_failure() {
     let fake = FakeClaude::answering(&recorded("no_structured_output.json"));
 
-    let error = fake.cli(Some(TOKEN)).write_story(&brief()).await.unwrap_err();
+    let error = fake
+        .cli(Some(TOKEN))
+        .write_story(&brief())
+        .await
+        .unwrap_err();
 
     assert!(error.message.contains("structured_output"), "{error}");
     assert_eq!(error.usage_limit_until, None);
@@ -297,7 +307,11 @@ async fn an_answer_without_structured_output_is_a_failure() {
 async fn the_usage_limit_reports_when_it_resets() {
     let fake = FakeClaude::answering(&recorded("usage_limit.json"));
 
-    let error = fake.cli(Some(TOKEN)).write_story(&brief()).await.unwrap_err();
+    let error = fake
+        .cli(Some(TOKEN))
+        .write_story(&brief())
+        .await
+        .unwrap_err();
 
     // "resets 3pm (UTC)", read at 10:20 UTC; resumed a minute after.
     assert_eq!(
@@ -313,7 +327,11 @@ async fn a_refused_token_is_a_fatal_error_that_names_settings() {
     for answer in ["auth_failed.json", "not_logged_in.json"] {
         let fake = FakeClaude::answering(&recorded(answer));
 
-        let error = fake.cli(Some(TOKEN)).write_story(&brief()).await.unwrap_err();
+        let error = fake
+            .cli(Some(TOKEN))
+            .write_story(&brief())
+            .await
+            .unwrap_err();
 
         assert!(!error.retryable, "{answer}: {error}");
         assert!(error.message.contains("Settings → Claude"), "{error}");
@@ -402,10 +420,10 @@ async fn the_quality_check_reads_its_frames_from_its_own_directory_only() {
     assert!(billed.value.passed);
     assert_eq!(fake.arg("--tools").as_deref(), Some("Read"));
     assert_eq!(fake.arg("--allowedTools").as_deref(), Some("Read(./**)"));
-    assert_eq!(fake.read("files").lines().collect::<Vec<_>>(), [
-        "frame-1.jpg",
-        "frame-2.jpg"
-    ]);
+    assert_eq!(
+        fake.read("files").lines().collect::<Vec<_>>(),
+        ["frame-1.jpg", "frame-2.jpg"]
+    );
     let stdin = fake.read("stdin");
     assert!(stdin.contains("./frame-1.jpg") && stdin.contains("./frame-2.jpg"));
 }
@@ -428,9 +446,12 @@ async fn the_token_check_tells_valid_rejected_and_limited_apart() {
         check("auth_failed.json").await.0,
         TokenCheck::Rejected { reason } if reason.contains("401")
     ));
-    assert_eq!(check("usage_limit.json").await.0, TokenCheck::LimitReached {
-        resets_at: datetime("2026-12-06T15:01:00Z")
-    });
+    assert_eq!(
+        check("usage_limit.json").await.0,
+        TokenCheck::LimitReached {
+            resets_at: datetime("2026-12-06T15:01:00Z")
+        }
+    );
 }
 
 #[tokio::test]
@@ -450,7 +471,11 @@ async fn the_backend_choice_sends_each_call_to_its_adapter() {
             token: Some(TOKEN),
             backend,
         });
-        ClaudeBackends::new(&endpoints, keys.clone(), ClaudeCli::new(fake.program(), keys))
+        ClaudeBackends::new(
+            &endpoints,
+            keys.clone(),
+            ClaudeCli::new(fake.program(), keys),
+        )
     };
 
     let fake = FakeClaude::answering(&recorded("story_ok.json"));

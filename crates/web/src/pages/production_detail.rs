@@ -12,8 +12,8 @@ use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::productions::{
     BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
-    ProductionView, RetryProduction, SceneThumbView, StepView, load_production, status_label,
-    step_title, storyboard_path,
+    ProductionView, RetryProduction, SceneThumbView, StepView, claude_pause_label, load_production,
+    status_label, step_title, storyboard_path,
 };
 use crate::quality_check::{
     DecideQualityCheck, QualityAnswer, QualityCheckView, QualityChoice, QualityTone,
@@ -942,6 +942,11 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                         >
                             {if production.paused {
                                 view! { <Badge tone=BadgeTone::Danger label="Dijeda · batas" /> }
+                                    .into_any()
+                            } else if let Some(at) = production.claude_paused_until.clone() {
+                                view! {
+                                    <Badge tone=BadgeTone::Warning label=claude_pause_label(&at) />
+                                }
                                     .into_any()
                             } else if production.budget_pause.is_some() {
                                 view! { <Badge tone=BadgeTone::Warning label="Dijeda · biaya" /> }
