@@ -20,8 +20,8 @@ akses penuh, termasuk ke API key yang dipakai untuk membayar provider.
 
 ## 1. Yang dibutuhkan
 
-**Server.** VPS Linux apa saja, tanpa GPU: semua AI berjalan di layanan provider, server hanya mengatur pekerjaan dan
-merangkai video dengan ffmpeg.
+**Server.** VPS Linux apa saja, tanpa GPU: semua AI berjalan di layanan provider, server hanya mengatur pekerjaan,
+merapikan rekaman suara Operator, dan merangkai video dengan ffmpeg.
 
 | | Minimum | Disarankan |
 |---|---|---|
@@ -39,6 +39,9 @@ disk kosong, dan memakan waktu 20–60 menit.
 
 **Port.** 80 dan 443 (TCP), dan 443/UDP untuk HTTP/3, terbuka dari internet.
 
+HTTPS juga dibutuhkan untuk merekam suara sendiri: browser hanya mengizinkan mikrofon di halaman HTTPS (atau
+`localhost`). Lewat `http://<ip-server>`, Operator hanya bisa meng-upload file rekaman.
+
 **Claude.** Langganan Claude Pro atau Max dan sebuah laptop dengan browser, untuk membuat token langganan sekali
 (lihat [langkah 3](#3-langkah-pertama-di-browser)). Atau, sebagai gantinya, API key Anthropic (ditagih per token).
 
@@ -48,7 +51,7 @@ disk kosong, dan memakan waktu 20–60 menit.
 |---|---|---|
 | Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check, hanya bila backend Claude = API key | opsional |
 | fal.ai | gambar dan video (Motion Clip, Animated Still, Character Reference) | ya |
-| ElevenLabs | suara Narrator dan Character, musik, Sound Effect | ya |
+| ElevenLabs | suara Narrator dan Character, musik, Sound Effect, dan penyelarasan kata untuk suara yang direkam Operator sendiri (Forced Alignment, sekitar $0.20 per jam audio) | ya |
 | Azure Speech (key + region) | suara Narrator dan Character gratis (tier F0, 500 ribu karakter/bulan), sebagai pilihan selain ElevenLabs | opsional |
 | YouTube Data API | sinyal tren untuk riset Idea | opsional |
 | Telegram (token bot) | notifikasi dan aksi Review Gate dari Telegram | opsional |
@@ -357,6 +360,8 @@ docker compose exec app curl -fsS http://127.0.0.1:3000/health
 | Production gagal dengan "Azure Speech refused the Line (403)" | Kuota gratis Azure (F0) bulan ini habis. Tunggu bulan berikutnya lalu **Coba lagi**, atau pakai suara ElevenLabs. Pesan "refused the key (401)" berarti key atau region salah. |
 | Production gagal dengan "the Claude Code CLI is not installed" | Hanya tanpa Docker: atur `CLAUDE_BIN` ke path `claude`, atau pilih **API key** di **Pengaturan → Claude**. |
 | Production berstatus **Dijeda · batas** | Monthly Spending Limit tercapai. Naikkan di halaman **Pengeluaran**, atau tunggu bulan berikutnya. |
+| Tombol rekam di teleprompter menampilkan "Browser ini tidak bisa merekam di halaman ini" | Studio dibuka tanpa HTTPS (misalnya `http://<ip-server>`). Buka lewat `https://<domain-anda>`, atau lewat tunnel SSH ke `localhost` (di bawah). Upload file tetap bisa tanpa HTTPS. |
+| Take selalu bertanda **Timing perkiraan** | Penyelarasan kata ElevenLabs gagal: cari `a take could not be aligned` di `docker compose logs app`. Biasanya key ElevenLabs bermasalah atau Monthly Spending Limit tercapai. Suara tetap dipakai; hanya waktu Captions yang diperkirakan (lihat [Panduan Pengguna](user-manual.md#127-arti-timing-perkiraan)). |
 | Disk penuh | Turunkan `WORKING_FILES_RETENTION_DAYS`, atau hapus image lama dengan `docker image prune -a`. |
 
 **Membuka studio tanpa HTTPS publik.** Selama domain atau port belum siap, studio bisa dibuka lewat tunnel SSH. Tambahkan
@@ -368,7 +373,7 @@ ke service `app` di `docker-compose.override.yml`:
 ```
 
 lalu `docker compose up -d`, dan dari komputer Anda jalankan `ssh -L 3000:127.0.0.1:3000 root@<ip-server>` dan buka
-<http://localhost:3000>.
+<http://localhost:3000>. Karena alamatnya `localhost`, browser tetap mengizinkan mikrofon untuk merekam suara sendiri.
 
 ## 9. Menjalankan tanpa Docker (development)
 
