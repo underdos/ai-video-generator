@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd).
 
-Next: #47 and #48 are running in parallel.
+Next: #47 is running; #49 starts once it merges.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -49,3 +49,7 @@ Next: #47 and #48 are running in parallel.
 - **#46, ADR-0007:** it notes that Anthropic's policy says developers "may not collect, store, or intermediate" Claude.ai tokens, and the app stores the token, encrypted. This is part of the risk the Operator accepted.
 - **#46, unverified until #43:** web search and images under subscription auth, `structured_output` with no tools, the `Read(./**)` scoping, the exact usage-limit result, and `--setting-sources ""`.
 - **#46, Docker image:** the CLI 2.1.336 adds about 425 MB. Neither the Docker build nor the Trivy scan of the binary has been run.
+- **#48, note length:** notes over 120 characters are cut at a word with "…", the Operator's edits too. An empty note is stored as none.
+- **#48, content check:** editing only a note still marks the content check "sebelum diedit".
+- **#48, test helpers:** Studio test helpers now give tests direct database access for setup.
+- **#48, flaky test:** `the_publish_kit_is_written_by_sonnet` (CLI adapter) failed once with "file not found" and passed on rerun.
