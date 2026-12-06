@@ -6,3 +6,4 @@
 
 - `ffmpeg` is a required runtime dependency of the worker, even though it is not Rust.
 - Provider quality, pricing, and outages are outside our control. Each provider sits behind a Rust trait so a model can be swapped without touching the pipeline.
+- Partly superseded by [ADR-0007](0007-claude-through-the-subscription-cli.md): Claude can also run through the Operator's subscription with the Claude Code CLI, a second external binary next to `ffmpeg`.

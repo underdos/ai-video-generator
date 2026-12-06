@@ -64,7 +64,8 @@ Nothing below can be done from the repository. Do it once, before merging the fi
   | `SSH_KNOWN_HOSTS` | the VPS host key line(s): `ssh-keyscan -t ed25519 <host>`. Check the fingerprint against the VPS console (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) |
   | `SSH_PORT` | optional, default 22 |
 
-Do **not** add `MASTER_KEY`, `DATABASE_URL`, or any provider API key to GitHub. Provider keys are entered in the studio UI.
+Do **not** add `MASTER_KEY`, `DATABASE_URL`, or any provider API key to GitHub. Provider keys are entered in the studio UI,
+and so is the Claude subscription token (below).
 
 ### 3. The VPS
 
@@ -97,6 +98,15 @@ Any Linux VPS with no GPU. As root:
 
 5. **Back up `app.env` somewhere safe, separately from database backups.** The `MASTER_KEY` in it encrypts the provider
    API keys. Losing it loses no videos, but every API key must be entered again (ADR-0005).
+
+6. **Connect Claude (ADR-0007).** The image ships the Claude Code CLI (`/usr/local/bin/claude`, pinned in the
+   `Dockerfile` with its SHA-256), but never a login: do not run `claude login` on the VPS or in a container. Instead,
+   on a laptop with a browser and Claude Code installed, run `claude setup-token`, sign in with the Claude Pro/Max
+   account, and paste the printed token (valid for one year) into the studio's **Pengaturan → Claude**. The studio
+   tests it with a minimal call, stores it encrypted under `MASTER_KEY`, and hands it to each CLI call as
+   `CLAUDE_CODE_OAUTH_TOKEN`. To bill per token instead, choose **API key** there and fill in the Anthropic row in
+   **Pengaturan → API Keys**. Renew the token before it expires; an expired one fails Productions with "Claude rejected
+   the subscription token".
 
 When `deploy/docker-compose.yml` or `deploy/Caddyfile` change in a release, copy them to the VPS again before approving
 that deploy. The deploy job does not overwrite them, so local edits on the VPS survive.
@@ -136,5 +146,6 @@ Inspect the BuildKit provenance with
 - [ ] `/opt/ai-video-generator`: `docker-compose.yml`, `Caddyfile`, `.env` (DOMAIN), `app.env` (DATABASE_URL,
       MASTER_KEY), `db.env` (POSTGRES_PASSWORD)
 - [ ] `app.env` backed up off the VPS
+- [ ] Claude: a `claude setup-token` token pasted in **Pengaturan → Claude** (or the API key backend chosen)
 - [ ] GHCR: `docker login ghcr.io` on the VPS with a `read:packages` token, or the package made public
 - [ ] (Enterprise Cloud only) `SIGNED_ATTESTATIONS=true` repository variable

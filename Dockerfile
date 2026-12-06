@@ -25,6 +25,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/ai-video-generator /out/ \
  && cp -r target/site /out/site
 
+# The Claude Code CLI for the subscription backend (ADR-0007), pinned to one
+# version and checked against the SHA-256 in that release's manifest
+# (https://downloads.claude.ai/claude-code-releases/<version>/manifest.json,
+# platform linux-x64). To bump it, change both ARGs together. The image never
+# holds a login: the Operator's token arrives per call from Settings → Claude.
+FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS claude
+ARG CLAUDE_CODE_VERSION=2.1.336
+ARG CLAUDE_CODE_SHA256=5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da
+RUN curl -fsSL -o /usr/local/bin/claude \
+      "https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude" \
+ && echo "${CLAUDE_CODE_SHA256}  /usr/local/bin/claude" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/claude
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 # ffmpeg is a runtime dependency of the worker (ADR-0001), with DejaVu Sans for
 # burned-in Captions; curl serves the
@@ -39,6 +52,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /out/ai-video-generator /usr/local/bin/ai-video-generator
 COPY --from=build /out/site /app/site
+COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude
 
 ENV LEPTOS_OUTPUT_NAME=ai-video-generator \
     LEPTOS_SITE_ROOT=/app/site \
@@ -46,6 +60,7 @@ ENV LEPTOS_OUTPUT_NAME=ai-video-generator \
     LEPTOS_SITE_ADDR=0.0.0.0:3000 \
     LEPTOS_ENV=PROD \
     DATA_DIR=/app/data \
+    CLAUDE_BIN=/usr/local/bin/claude \
     RUST_LOG=info
 
 USER app
