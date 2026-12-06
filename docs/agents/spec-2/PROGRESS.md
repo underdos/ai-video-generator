@@ -25,10 +25,16 @@
 #43 is the Operator's task: an Azure Speech F0 key and a `claude setup-token` token. Everything except #42 and #45 waits on it.
 
 ## Status
-Merged: #45 (fe532d0).
+Merged: #45 (fe532d0), #42 (8f23995).
+
+Next: waiting on #43 (Operator credentials). After that, #44 and #46 can start in parallel.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
 - **#45, check order:** the new password's length and confirmation are checked before the current password, so a form mistake doesn't use up a lockout attempt.
 - **#45, Settings tabs:** the tab row is now one shared component. The Claude tab is left for #46.
 - **#45, untested in a browser:** the Password page and the Keluar control were not tried in a real browser.
+- **#42, environment:** `reset-password` needs only `DATABASE_URL`. It doesn't need `MASTER_KEY` and doesn't run migrations.
+- **#42, wording and confirmation:** prompts and errors are in Indonesian; `--help` stays in English. Any answer other than `ya` cancels the reset and exits non-zero.
+- **#42, docs:** the SQL for unlocking a locked login was replaced with "wait 15 minutes, or run `reset-password`". `Cli::role()` is now `Cli::action()`.
+- **#42, untested in Docker:** the command wasn't run through `docker compose exec`, because this machine has no Docker.
