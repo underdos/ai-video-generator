@@ -1,6 +1,6 @@
 //! Image and video model ids carry their provider, like voices do
-//! ([`crate::voices::VoiceId`]): `fal:<endpoint>` (and, from spec #54's
-//! Google slice, `google:<model>[@variant]`). A Niche stores the qualified
+//! ([`crate::voices::VoiceId`]): `fal:<endpoint>` or
+//! `google:<model>[@variant]` (e.g. `google:gemini-3.1-flash-image@0.5K`). A Niche stores the qualified
 //! id; the routing generators ([`crate::image::ImageRouter`],
 //! [`crate::video::VideoRouter`]) send each request to the adapter its
 //! prefix names, with the provider's own model id.
@@ -11,15 +11,18 @@ use crate::Provider;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MediaProvider {
     Fal,
+    /// The Gemini API: Nano Banana 2 stills.
+    Google,
 }
 
 impl MediaProvider {
-    pub const ALL: [MediaProvider; 1] = [MediaProvider::Fal];
+    pub const ALL: [MediaProvider; 2] = [MediaProvider::Fal, MediaProvider::Google];
 
     /// The prefix of a qualified model id.
     pub fn slug(self) -> &'static str {
         match self {
             MediaProvider::Fal => "fal",
+            MediaProvider::Google => "google",
         }
     }
 
@@ -33,6 +36,7 @@ impl MediaProvider {
     pub fn title(self) -> &'static str {
         match self {
             MediaProvider::Fal => "fal.ai",
+            MediaProvider::Google => "Google Gemini",
         }
     }
 
@@ -40,7 +44,15 @@ impl MediaProvider {
     pub fn key_provider(self) -> Provider {
         match self {
             MediaProvider::Fal => Provider::Fal,
+            MediaProvider::Google => Provider::Google,
         }
+    }
+
+    /// Whose key pays for a call with the stored model id `model`: the
+    /// provider its prefix names, fal.ai for an unknown one (such a call
+    /// fails in the router anyway).
+    pub fn key_provider_of(model: &str) -> Provider {
+        ModelId::parse(model).map_or(Provider::Fal, |id| id.provider().key_provider())
     }
 }
 
@@ -105,5 +117,12 @@ mod tests {
             Some(ModelId::fal("fal-ai/flux-pro/v1.1"))
         );
         assert_eq!(ModelId::parse("runware:seedream"), None);
+        let google = ModelId::parse("google:gemini-3.1-flash-image@0.5K").unwrap();
+        assert_eq!(google.provider(), MediaProvider::Google);
+        assert_eq!(google.name(), "gemini-3.1-flash-image@0.5K");
+        assert_eq!(
+            MediaProvider::key_provider_of("google:gemini-3.1-flash-image@1K"),
+            Provider::Google
+        );
     }
 }

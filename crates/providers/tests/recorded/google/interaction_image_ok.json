@@ -1,0 +1,21 @@
+{
+  "id": "v1_ChdpbnRlcmFjdGlvbi1uYW5vLWJhbmFuYS0y",
+  "model": "gemini-3.1-flash-image",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "thought",
+      "summary": [
+        {"type": "image", "mime_type": "image/png", "data": "iVBORw0KGgp0aG91Z2h0LWRyYWZ0"}
+      ]
+    },
+    {
+      "type": "model_output",
+      "content": [
+        {"type": "text", "text": "Here is the foggy old bridge."},
+        {"type": "image", "mime_type": "image/png", "data": "iVBORw0KGgpuYW5vLWJhbmFuYS1zdGlsbA=="}
+      ]
+    }
+  ],
+  "usage": {"total_input_tokens": 41, "total_output_tokens": 1120}
+}

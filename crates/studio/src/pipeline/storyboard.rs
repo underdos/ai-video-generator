@@ -15,7 +15,6 @@ use sqlx::Row;
 use super::gates::{self, Gate};
 use super::references::{self, Reference};
 use super::{StepContext, StepError, StepOutcome};
-use crate::Provider;
 use crate::{AssetKind, Format, Niche};
 
 /// Asset key of every voiced Line on one track, for *Putar semua*.
@@ -53,7 +52,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
                 .map_or(&[][..], |(_, references)| references.as_slice()),
         );
         let billed = ctx
-            .paid(Provider::Fal)
+            .paid(ctx.production.niche.style.image_provider())
             .await?
             .images
             .generate(&request)
@@ -234,7 +233,7 @@ pub(super) async fn regenerate(ctx: &StepContext<'_>, scene: i64) -> Result<(), 
         &references,
     );
     let billed = ctx
-        .paid(Provider::Fal)
+        .paid(ctx.production.niche.style.image_provider())
         .await?
         .images
         .generate(&request)

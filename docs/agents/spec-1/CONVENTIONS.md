@@ -995,3 +995,12 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - fal bills megapixels of 1024×1024 px, rounded up (1080×1920 = 2 MP). Character stills on any fal model go to
   Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
 - Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>` ("fal.ai · akun aktif: Kantor").
+
+## Google Gemini (from spec #54, #58)
+
+- `Provider::Google` (slug `google`, in `Provider::ALL`), `MediaProvider::Google`, `ProviderEndpoints.google`, `ProviderConcurrency.google` (`PROVIDER_CONCURRENCY_GOOGLE`, default 2).
+- `providers::google::Interactions` is the shared client of `POST /v1beta/interactions` (key header, `Api-Revision`, error mapping). `Interaction::output("image" | "video")` decodes the first inline block of the `model_output` steps. #60's video adapter reuses it and adds `uri` delivery.
+- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, 429 `RESOURCE_EXHAUSTED`) is made only by `providers::google::out_of_credit`, so #59 sets its flag there.
+- Google model ids are `google:<model>@<variant>`, e.g. `google:gemini-3.1-flash-image@0.5K`. The adapter refuses unknown models or variants before calling.
+- Paid image and video calls take the concurrency slot of the Niche's model provider: `NicheStyle::image_provider()` / `video_provider()`. Don't hard-code `Provider::Fal`.
+- `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind. Google has no video group until #60.

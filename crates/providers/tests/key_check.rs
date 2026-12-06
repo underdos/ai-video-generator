@@ -390,3 +390,97 @@ fn every_provider_round_trips_through_its_slug() {
     }
     assert_eq!(Provider::from_slug("telegram-or-anything-else"), None);
 }
+
+#[tokio::test]
+async fn google_key_is_valid_when_the_models_list_answers() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .and(query_param("pageSize", "1"))
+        .and(header("x-goog-api-key", KEY))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/google/models_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Google, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Valid {
+            quota_used_percent: None
+        }
+    );
+}
+
+#[tokio::test]
+async fn google_rejection_carries_the_providers_reason() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .respond_with(recorded(
+            401,
+            include_str!("recorded/google/unauthorized.json"),
+        ))
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Google, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Rejected {
+            reason: "401 Unauthorized: The API key is missing, invalid, or expired.".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn google_outage_cannot_verify_the_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .respond_with(recorded(
+            503,
+            include_str!("recorded/google/unavailable.json"),
+        ))
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Google, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Unavailable {
+            reason: "503 Service Unavailable: The model is overloaded. Please try again later."
+                .into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn google_that_does_not_answer_in_time_cannot_verify_the_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .respond_with(
+            recorded(200, include_str!("recorded/google/models_ok.json"))
+                .set_delay(std::time::Duration::from_secs(5)),
+        )
+        .mount(&server)
+        .await;
+    let validator = HttpKeyValidator::new(ProviderEndpoints::all_at(&server.uri()))
+        .with_timeout(std::time::Duration::from_millis(200));
+
+    let result = validator.check(Provider::Google, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Unavailable {
+            reason: "the provider did not answer in time".into()
+        }
+    );
+}

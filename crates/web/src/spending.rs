@@ -206,6 +206,7 @@ pub(crate) mod convert {
         match provider {
             Provider::Anthropic => "Anthropic · riset, Story, QC",
             Provider::Fal => "fal.ai · gambar & video",
+            Provider::Google => "Google Gemini · gambar",
             Provider::ElevenLabs => "ElevenLabs · suara & musik",
             Provider::AzureSpeech => "Azure Speech · suara (gratis F0)",
             Provider::YouTube => "YouTube Data API",

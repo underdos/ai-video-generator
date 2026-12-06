@@ -435,7 +435,7 @@ impl Studio {
             return Ok(());
         };
         let request = reference_request(&niche, &name, &row.try_get::<String, _>("look")?);
-        let slot = self.provider_slots.take(crate::Provider::Fal).await;
+        let slot = self.provider_slots.take(niche.style.image_provider()).await;
         let billed = self.providers.images.generate(&request).await?;
         drop(slot);
 

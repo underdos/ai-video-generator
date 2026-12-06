@@ -38,7 +38,8 @@ pub struct ModelChoices {
 
 impl Studio {
     /// The image and video models a Niche can choose, grouped by provider
-    /// in [`MediaProvider::ALL`] order.
+    /// in [`MediaProvider::ALL`] order. A provider with no models of a
+    /// kind has no group in that picker.
     pub async fn media_model_choices(&self) -> Result<ModelChoices, Error> {
         let mut images = Vec::new();
         let mut video = Vec::new();
@@ -76,6 +77,8 @@ impl Studio {
                     .collect(),
             });
         }
+        images.retain(|group| !group.models.is_empty());
+        video.retain(|group| !group.models.is_empty());
         Ok(ModelChoices { images, video })
     }
 }

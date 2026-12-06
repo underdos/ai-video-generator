@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "authentication",
+    "message": "The API key is missing, invalid, or expired."
+  }
+}

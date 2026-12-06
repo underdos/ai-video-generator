@@ -37,7 +37,6 @@ use providers::{Capability, Cost, Media};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome};
-use crate::Provider;
 use crate::storyboard_gate::VisualKind;
 use crate::{AssetKind, Error, Niche, ProductionId, StoryBeat};
 
@@ -449,7 +448,7 @@ pub(super) async fn make_motion_clip(
             height,
         };
         let billed = ctx
-            .paid(Provider::Fal)
+            .paid(ctx.production.niche.style.video_provider())
             .await?
             .video
             .generate(&request)

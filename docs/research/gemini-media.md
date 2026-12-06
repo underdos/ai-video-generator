@@ -1,6 +1,6 @@
 # Gemini API for stills and Motion Clips (Nano Banana 2, Omni Flash)
 
-Research note, read 2026-12-06 from Google's own docs at `aistudio.google.com/docs` (the `ai.google.dev/gemini-api/docs` URLs redirect there). Nothing was run against a paid key. Items marked *unverified* must be checked by the adapter ticket before they go into code.
+Research note, read 2026-12-06 from Google's own docs at `aistudio.google.com/docs` (the `ai.google.dev/gemini-api/docs` URLs redirect there). Nothing was run against a paid key. Items marked *unverified* must be checked by the adapter ticket before they go into code. Ticket #58 (Nano Banana 2 adapter) re-read the docs on 2026-12-06 and settled the image items; see "Verified for the image adapter (#58)" below. The live check (#62) confirms them against a real key.
 
 ## Why Google
 
@@ -55,7 +55,7 @@ Api-Revision: 2026-05-20
 
 - Reference images are extra `image` parts. Limits: "Up to 4 images of characters to maintain character consistency", up to 10 of objects, 14 in total. Inline data is capped at about 14 MB raw (20 MB request body).
 - `image_size` is `0.5K`, `1K` (default), `2K` or `4K`, uppercase ("Lowercase parameters (e.g., 1k) will be rejected"). 0.5K exists only on `gemini-3.1-flash-image`.
-- *Unverified*: `9:16` in the aspect-ratio list. The examples show 1:1, 5:4 and 16:9, and the model page adds 1:4, 4:1, 1:8 and 8:1. Check the full list on the image-generation page.
+- `9:16` is accepted (verified by #58, see below). At 9:16, 0.5K is 384×688 and 1K is 768×1376.
 - Response: a `steps` array; the step with `type: "model_output"` holds a content block with `type: "image"` and base64 `data`.
 
 ### Motion Clips [V1]
@@ -81,9 +81,26 @@ Api-Revision: 2026-05-20
 
 ### Key check and errors [E1, K1]
 
-- No documented free call was found for checking a key. *Unverified*: `GET /v1beta/models` with the key header. An invalid key is HTTP 401 ("The API key is missing, invalid, or expired"), body `{"error": {"code", "message"}}`.
+- Key check: `GET /v1beta/models` (models.list), see #58's findings below. An invalid key is HTTP 401 ("The API key is missing, invalid, or expired"), body `{"error": {"code", "message"}}`.
 - New keys from 2026-05-28 are "auth keys"; "The Gemini API rejects requests from unrestricted standard keys."
 - Out of credit: prepaid balance at $0 gives **402** `payment_required` ("Your Prepay credit balance is depleted"). A spend cap gives **429** `RESOURCE_EXHAUSTED`. A billing account's monthly tier cap pauses service until the next cycle (no code given). A daily quota is 429 `quota_exceeded`; a per-minute limit is 429 `rate_limit_exceeded`. The docs mix snake_case codes and `RESOURCE_EXHAUSTED`, so match both. A free-tier key calling a paid-only model gets a 429 with no specific code.
+
+## Verified for the image adapter (#58)
+
+Re-read on 2026-12-06 from [I1], [M1], [IA1], [E1], [K1], [ML1], [R1] and [B1]. What the adapter (`providers::image::GoogleImages`, `providers::google`) does with each:
+
+- **9:16.** The image-generation page's aspect-ratio table lists 1:1, 1:4, 1:8, 2:3, 3:2, 3:4, 4:1, 4:3, 4:5, 5:4, 8:1, **9:16**, 16:9 and 21:9 ("Gemini Nano Banana 2.1 and Gemini 3.1 Flash Image add 1:4, 4:1, 1:8, and 8:1"). Its resolution table gives 9:16 as 384×688 at 0.5K ("512px (0.5K) (Gemini 3.1 Flash Image only)") and 768×1376 at 1K. The table was read through a page summary, not copied verbatim. The adapter sends `aspect_ratio` from the frame (`9:16`, or `16:9` for a horizontal Niche). Stills come back smaller than 1080×1920, and the Compositor scales them up like any other still.
+- **Request.** Image settings go in `response_format: {type: "image", aspect_ratio, image_size}`, an object (some Python and JS examples pass a one-element list). `generation_config` holds only `thinking_level`. Input parts are `{"type": "text", "text"}` and `{"type": "image", "mime_type", "data"}`. The image examples send `Api-Revision: 2026-05-20`; the Interactions overview's example doesn't, and the docs don't say it is required. The adapter sends it to pin the shape. `response_format.mime_type` exists (an example asks for `image/jpeg`), but the default output format isn't stated. The adapter doesn't ask for one; it reads the block's `mime_type`, or sniffs the bytes when that is missing.
+- **References.** "Up to 4 images of characters to maintain character consistency", 10 of objects, 14 in total. The adapter sends the first 4 Character References after the text part, in order. Inline input is capped at about 14 MB raw (20 MB body). That figure is from a CLI note, the only limit given.
+- **Response.** *Still unverified:* the docs give no verbatim response JSON, only the SDK path: `interaction.steps`, then `step.type == "model_output"`, then `step.content[]` with `type == "image"` and base64 `data`. Thought steps carry draft images in `step.summary` and are skipped. "The `interactions.create` response only returns model-generated steps." Generated images are only ever shown inline; nothing mentions a URI for images. The adapter's recorded bodies follow that path, so #62 should record a real one.
+- **Key check.** models.list is `GET https://generativelanguage.googleapis.com/v1beta/models` [ML1]. Its only example passes `?key=`; the API-key page uses the `x-goog-api-key` header for other calls. The docs don't say whether models.list is billed. It generates nothing, so it is treated as free. The adapter sends `GET /v1beta/models?pageSize=1` with the header, so the key stays out of URLs and logs. 401 `authentication` ("The API key is missing, invalid, or expired.") and 403 `permission_denied` are Rejected. 5xx, 429 and timeouts are Unavailable. *Still unverified:* which status an unrestricted standard key gets ("The Gemini API rejects requests from unrestricted standard keys", no code given).
+- **Errors.** The error page's format is `{"error": {"code": "<snake_case>", "message"}}`, with no `status` or `details`. Codes: 402 `payment_required` ("Your Prepay credit balance is depleted." "Don't retry: the request won't succeed until credits are added."), 429 `rate_limit_exceeded` (per minute or second), 429 `quota_exceeded` (daily). The spend-based limit appears only in prose on the rate-limits page: "the API returns a `429 RESOURCE_EXHAUSTED` error". A billing account's monthly tier cap "pauses service ... until the start of the next billing cycle", and no status is given. The adapter's mapping, all in `providers::google`:
+  - 402, or `payment_required`, is out of credit (fatal).
+  - 429 whose `error.code` or `error.status` is `RESOURCE_EXHAUSTED` (any case) is out of credit (fatal).
+  - Other 429s (`rate_limit_exceeded`, `quota_exceeded`) and 5xx are retryable.
+  - 400, 401 and 403 are fatal.
+  - Failed requests are not billed ("request still counts against quota", tokens "Not billed").
+- **Model.** The image-generation page now says "Recommended for all new projects to use Nano Banana 2.1" (`gemini-nano-banana-2.1`) and calls `gemini-3.1-flash-image` the "previous-generation high-efficiency workhorse model". The adapter stays on `gemini-3.1-flash-image` as the spec says, because 0.5K exists only there. Prices are unchanged from [P1]: 0.5K $0.045 ("747 tokens"), 1K $0.067.
 
 ## Not usable
 
@@ -103,5 +120,8 @@ Api-Revision: 2026-05-20
 - [V1] https://aistudio.google.com/docs/omni and https://aistudio.google.com/docs/video
 - [E1] https://aistudio.google.com/docs/api-errors and https://aistudio.google.com/docs/rate-limits
 - [K1] https://aistudio.google.com/docs/api-key
+- [IA1] https://aistudio.google.com/docs/interactions
+- [ML1] https://aistudio.google.com/api-reference/models/list-models
+- [R1] https://aistudio.google.com/docs/rate-limits
 - [A1] https://antigravity.google/terms
 - [AL1] https://www.alibabacloud.com/help/en/model-studio/token-plan-permissions-and-usage

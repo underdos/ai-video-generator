@@ -759,6 +759,7 @@ mod convert {
         let who = match provider {
             Provider::Anthropic => "Claude",
             Provider::Fal => "fal.ai",
+            Provider::Google => "Google Gemini",
             Provider::ElevenLabs => "ElevenLabs",
             Provider::AzureSpeech => "Azure Speech",
             Provider::YouTube => "YouTube",

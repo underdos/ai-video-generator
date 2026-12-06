@@ -18,6 +18,8 @@ use crate::components::IconName;
 pub enum KeyProvider {
     Anthropic,
     Fal,
+    /// Google Gemini: Nano Banana 2 stills.
+    Google,
     ElevenLabs,
     /// Azure Speech: a key and the region it works in.
     #[serde(rename = "azure")]
@@ -36,6 +38,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "anthropic",
             KeyProvider::Fal => "fal",
+            KeyProvider::Google => "google",
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::AzureSpeech => "azure",
             KeyProvider::YouTube => "youtube",
@@ -49,6 +52,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Anthropic (Claude)",
             KeyProvider::Fal => "fal.ai",
+            KeyProvider::Google => "Google Gemini",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube Data API",
@@ -62,6 +66,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Anthropic",
             KeyProvider::Fal => "fal.ai",
+            KeyProvider::Google => "Google Gemini",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube",
@@ -75,6 +80,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Dipakai bila backend Claude = API key (lihat tab Claude)",
             KeyProvider::Fal => "Gambar & video generatif",
+            KeyProvider::Google => "Gambar (Nano Banana 2) · kredit Google AI Pro $10/bln",
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
@@ -90,6 +96,7 @@ impl KeyProvider {
         !matches!(
             self,
             KeyProvider::Anthropic
+                | KeyProvider::Google
                 | KeyProvider::YouTube
                 | KeyProvider::Telegram
                 | KeyProvider::ClaudeSubscription
@@ -106,6 +113,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => IconName::Brain,
             KeyProvider::Fal => IconName::Image,
+            KeyProvider::Google => IconName::Sparkles,
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::AzureSpeech => IconName::Mic,
             KeyProvider::YouTube => IconName::Youtube,
@@ -119,6 +127,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "API key Anthropic",
             KeyProvider::Fal => "API key fal.ai",
+            KeyProvider::Google => "API key Google Gemini",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::AzureSpeech => "Key Azure Speech",
             KeyProvider::YouTube => "API key YouTube",
@@ -148,6 +157,11 @@ impl KeyProvider {
                 "account-region-anthropic",
             ),
             KeyProvider::Fal => ("account-label-fal", "account-key-fal", "account-region-fal"),
+            KeyProvider::Google => (
+                "account-label-google",
+                "account-key-google",
+                "account-region-google",
+            ),
             KeyProvider::ElevenLabs => (
                 "account-label-elevenlabs",
                 "account-key-elevenlabs",
@@ -176,11 +190,21 @@ impl KeyProvider {
         }
     }
 
+    /// The new account form's key placeholder: how the provider's keys
+    /// start, where that helps (S7-01 `XOxke`).
+    pub fn key_placeholder(self) -> &'static str {
+        match self {
+            KeyProvider::Google => "AIza…",
+            _ => "Tempel API key…",
+        }
+    }
+
     /// The key field's element id (unique per page).
     pub fn field_id(self) -> &'static str {
         match self {
             KeyProvider::Anthropic => "api-key-anthropic",
             KeyProvider::Fal => "api-key-fal",
+            KeyProvider::Google => "api-key-google",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::AzureSpeech => "api-key-azure",
             KeyProvider::YouTube => "api-key-youtube",
@@ -196,6 +220,7 @@ impl From<studio::Provider> for KeyProvider {
         match provider {
             studio::Provider::Anthropic => KeyProvider::Anthropic,
             studio::Provider::Fal => KeyProvider::Fal,
+            studio::Provider::Google => KeyProvider::Google,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::AzureSpeech => KeyProvider::AzureSpeech,
             studio::Provider::YouTube => KeyProvider::YouTube,
@@ -211,6 +236,7 @@ impl From<KeyProvider> for studio::Provider {
         match provider {
             KeyProvider::Anthropic => studio::Provider::Anthropic,
             KeyProvider::Fal => studio::Provider::Fal,
+            KeyProvider::Google => studio::Provider::Google,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::AzureSpeech => studio::Provider::AzureSpeech,
             KeyProvider::YouTube => studio::Provider::YouTube,

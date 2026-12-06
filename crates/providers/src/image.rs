@@ -3,12 +3,14 @@
 //!
 //! A Niche's model id names its provider ([`crate::media_model::ModelId`]).
 //! [`ImageRouter`] sends each request to that provider's adapter;
-//! [`FalImages`] is the fal.ai adapter; `stand_in::StandInImages` is the
-//! scriptable stand-in.
+//! [`FalImages`] is the fal.ai adapter, [`GoogleImages`] the Google Gemini
+//! one; `stand_in::StandInImages` is the scriptable stand-in.
 
 mod fal;
+mod google;
 
 pub use fal::FalImages;
+pub use google::GoogleImages;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -124,5 +126,6 @@ pub fn list_price(model: &str, width: u32, height: u32, references: usize) -> Op
     let id = ModelId::parse(model)?;
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), width, height, references)),
+        MediaProvider::Google => Some(google::list_price(id.name())),
     }
 }

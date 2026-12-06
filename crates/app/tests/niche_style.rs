@@ -236,6 +236,58 @@ async fn the_model_pickers_name_the_providers_active_account() {
 }
 
 #[tokio::test]
+async fn the_image_picker_offers_nano_banana_2_under_google_gemini() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    let id = horror(&studio).await;
+
+    let without_account = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+    studio
+        .add_provider_account(
+            Provider::Google,
+            "Pribadi",
+            "AIzaSyD-test-0123456789abcdefXk2Q",
+            None,
+        )
+        .await
+        .unwrap();
+    let with_account = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    let google_group = |html: &str| -> String {
+        html.split("<optgroup")
+            .skip(1)
+            .filter_map(|tag| tag.split('>').next())
+            .find(|tag| tag.contains("Google Gemini"))
+            .unwrap_or_else(|| panic!("a Google Gemini group: {html}"))
+            .to_owned()
+    };
+    let disabled = google_group(&without_account.body);
+    assert!(disabled.contains("disabled"), "{disabled}");
+    assert!(
+        disabled.contains("Tambahkan akun di Pengaturan"),
+        "{disabled}"
+    );
+    let enabled = google_group(&with_account.body);
+    assert!(enabled.contains("akun aktif: Pribadi"), "{enabled}");
+    assert!(!enabled.contains("disabled"), "{enabled}");
+    for option in [
+        r#"value="google:gemini-3.1-flash-image@1K""#,
+        r#"value="google:gemini-3.1-flash-image@0.5K""#,
+        "Nano Banana 2 · hemat",
+    ] {
+        assert!(with_account.body.contains(option), "{option}");
+    }
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
 async fn narrator_voices_are_listed_from_elevenlabs_with_a_preview() {
     let elevenlabs = MockServer::start().await;
     Mock::given(method("GET"))

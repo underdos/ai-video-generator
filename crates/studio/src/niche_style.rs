@@ -185,7 +185,7 @@ impl ImageModel {
 
 /// The image models the editor offers, grouped by provider, the default
 /// first.
-pub const IMAGE_MODELS: [ImageModel; 5] = [
+pub const IMAGE_MODELS: [ImageModel; 7] = [
     ImageModel {
         id: "fal:fal-ai/flux-2",
         name: "FLUX.2 Dev",
@@ -215,6 +215,18 @@ pub const IMAGE_MODELS: [ImageModel; 5] = [
         name: "FLUX.1 Schnell",
         note: "Paling murah, kualitas terendah",
         provider: MediaProvider::Fal,
+    },
+    ImageModel {
+        id: "google:gemini-3.1-flash-image@1K",
+        name: "Nano Banana 2",
+        note: "Still & Character dalam satu model · 1K",
+        provider: MediaProvider::Google,
+    },
+    ImageModel {
+        id: "google:gemini-3.1-flash-image@0.5K",
+        name: "Nano Banana 2 · hemat",
+        note: "Resolusi 0.5K, di-upscale ke 1080×1920",
+        provider: MediaProvider::Google,
     },
 ];
 
@@ -300,6 +312,19 @@ pub struct NicheStyle {
     pub video_model: Option<String>,
     /// Whether and how hard each Scene visual is Quality Checked.
     pub quality_check: QualityCheckSettings,
+}
+
+impl NicheStyle {
+    /// Whose key (and concurrency slots) the Niche's stills and Character
+    /// stills use: the provider its image model names.
+    pub fn image_provider(&self) -> crate::Provider {
+        MediaProvider::key_provider_of(&self.image_model)
+    }
+
+    /// Whose key (and concurrency slots) the Niche's Motion Clips use.
+    pub fn video_provider(&self) -> crate::Provider {
+        MediaProvider::key_provider_of(self.video_model.as_deref().unwrap_or_default())
+    }
 }
 
 impl Default for NicheStyle {

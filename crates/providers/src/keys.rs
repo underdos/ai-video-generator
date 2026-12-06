@@ -25,6 +25,8 @@ pub enum Provider {
     Anthropic,
     /// fal.ai: image and video generation.
     Fal,
+    /// Google Gemini API: image (Nano Banana 2) and video generation.
+    Google,
     /// ElevenLabs: speech, music, sound effects.
     ElevenLabs,
     /// YouTube Data API: trend signals.
@@ -45,9 +47,10 @@ pub enum Provider {
 impl Provider {
     /// Every provider on the API Keys tab, in the order the UI lists them
     /// (the Telegram bot has a tab of its own, and spends nothing).
-    pub const ALL: [Provider; 5] = [
+    pub const ALL: [Provider; 6] = [
         Provider::Anthropic,
         Provider::Fal,
+        Provider::Google,
         Provider::ElevenLabs,
         Provider::AzureSpeech,
         Provider::YouTube,
@@ -58,6 +61,7 @@ impl Provider {
         match self {
             Provider::Anthropic => "anthropic",
             Provider::Fal => "fal",
+            Provider::Google => "google",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
             Provider::AzureSpeech => "azure",
@@ -172,6 +176,8 @@ pub struct ProviderEndpoints {
     pub fal: String,
     /// fal.ai queue, where image and video jobs run.
     pub fal_queue: String,
+    /// The Gemini API (`generativelanguage.googleapis.com`).
+    pub google: String,
     pub elevenlabs: String,
     pub youtube: String,
     /// The Telegram Bot API.
@@ -188,6 +194,7 @@ impl ProviderEndpoints {
             anthropic: "https://api.anthropic.com".into(),
             fal: "https://api.fal.ai".into(),
             fal_queue: "https://queue.fal.run".into(),
+            google: "https://generativelanguage.googleapis.com".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
             telegram: "https://api.telegram.org".into(),
@@ -207,6 +214,7 @@ impl ProviderEndpoints {
             anthropic: base.clone(),
             fal: base.clone(),
             fal_queue: base.clone(),
+            google: base.clone(),
             elevenlabs: base.clone(),
             youtube: base.clone(),
             telegram: base.clone(),
@@ -252,6 +260,16 @@ impl HttpKeyValidator {
         Self { client, endpoints }
     }
 
+    /// How long one key check may take before the provider counts as
+    /// unavailable (15 s unless set).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.client = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_default();
+        self
+    }
+
     async fn check_now(&self, provider: Provider, key: &str, region: Option<&str>) -> KeyCheck {
         let request = match provider {
             // Checked by running the Claude Code CLI with it, not over HTTP
@@ -274,6 +292,13 @@ impl HttpKeyValidator {
                 .get(format!("{}/v1/models/pricing", self.endpoints.fal))
                 .query(&[("endpoint_id", FAL_PROBE_ENDPOINT)])
                 .header(reqwest::header::AUTHORIZATION, format!("Key {key}")),
+            // Listing models is free and needs a valid key; the header keeps
+            // the key out of the URL.
+            Provider::Google => self
+                .client
+                .get(format!("{}/v1beta/models", self.endpoints.google))
+                .query(&[("pageSize", "1")])
+                .header("x-goog-api-key", key),
             // The subscription also tells how much of the quota is used.
             Provider::ElevenLabs => self
                 .client

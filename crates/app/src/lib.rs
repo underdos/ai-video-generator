@@ -22,7 +22,7 @@ use std::sync::Arc;
 use providers::Providers;
 use providers::alignment::ElevenLabsAligner;
 use providers::claude::{ClaudeBackends, ClaudeCli};
-use providers::image::{FalImages, ImageRouter};
+use providers::image::{FalImages, GoogleImages, ImageRouter};
 use providers::keys::HttpKeyValidator;
 use providers::media_model::MediaProvider;
 use providers::music::ElevenLabsMusic;
@@ -113,13 +113,23 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         writer: Arc::new(claude.clone()),
-        images: Arc::new(ImageRouter::new().with(
-            MediaProvider::Fal,
-            Arc::new(FalImages::new(
-                &config.provider_endpoints,
-                studio.key_store(),
-            )),
-        )),
+        images: Arc::new(
+            ImageRouter::new()
+                .with(
+                    MediaProvider::Fal,
+                    Arc::new(FalImages::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
+                )
+                .with(
+                    MediaProvider::Google,
+                    Arc::new(GoogleImages::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
+                ),
+        ),
         video: Arc::new(VideoRouter::new().with(
             MediaProvider::Fal,
             Arc::new(FalVideo::new(

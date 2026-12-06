@@ -29,6 +29,7 @@ pub mod writer;
 
 mod cost;
 mod fal;
+mod google;
 mod media;
 
 use std::sync::Arc;

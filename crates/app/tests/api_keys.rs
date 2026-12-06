@@ -229,3 +229,47 @@ async fn settings_keep_several_fal_accounts_with_one_active() {
     assert!(refused.body.contains("ActiveAccountInUse"), "{refused:?}");
     app.shutdown().await;
 }
+
+#[tokio::test]
+async fn settings_save_a_google_gemini_account_tested_against_google() {
+    const GOOGLE_KEY: &str = "AIzaSyD-test-0123456789abcdefXk2Q";
+    let test_db = TestDb::create().await;
+    let google = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .and(header("x-goog-api-key", GOOGLE_KEY))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(r#"{"models":[]}"#, "application/json"),
+        )
+        .expect(1)
+        .mount(&google)
+        .await;
+    let mut config = Config::for_tests(&test_db.url);
+    config.provider_endpoints = ProviderEndpoints::all_at(&google.uri());
+    let app = start_serve_with(config).await;
+    let cookie = signed_in_cookie(&test_db.url).await;
+
+    let added = request(
+        &app,
+        "POST",
+        "/api/provider-accounts/add",
+        Some(&cookie),
+        &[
+            ("provider", "google"),
+            ("label", "Pribadi"),
+            ("key", GOOGLE_KEY),
+        ],
+    )
+    .await;
+    let settings = request(&app, "GET", "/pengaturan", Some(&cookie), &[]).await;
+
+    assert!(added.body.contains("Done"), "{added:?}");
+    assert!(added.body.contains("••••••••Xk2Q"), "{added:?}");
+    assert!(!added.body.contains(GOOGLE_KEY));
+    assert!(settings.body.contains("Google Gemini"));
+    assert!(settings.body.contains("Nano Banana 2"));
+    assert!(settings.body.contains("Pribadi"));
+    assert!(!settings.body.contains(GOOGLE_KEY));
+
+    app.shutdown().await;
+}

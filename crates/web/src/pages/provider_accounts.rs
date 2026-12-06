@@ -497,7 +497,7 @@ fn AddAccountForm(
                 label
                 key
                 region
-                key_placeholder="Tempel API key…"
+                key_placeholder=provider.key_placeholder()
                 key_help=Signal::stored(
                     format!("Dites ke {} sebelum disimpan. Tersimpan terenkripsi.", provider.name()),
                 )
