@@ -17,7 +17,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 ## Blocking graph (ticket <- blockers)
 - 55 Provider Accounts (no blockers)
 - 56 Claude tokens as accounts <- 55
-- 57 model ids, cheaper fal models, grouped picker <- 55
+- 57 model ids, cheaper fal models, grouped picker (unblocked from 55 on 2026-12-06; account label in the picker waits for 55)
 - 58 Google provider + Nano Banana 2 <- 55, 57
 - 59 Out of credit <- 55
 - 60 Google Omni Flash <- 58
@@ -25,7 +25,7 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-In progress: #55 running (implementer in its own worktree). Everything else waits on it.
+In progress: #55 and #57 running in parallel (implementers in their own worktrees).
 
 ## Decisions made by implementers, for the user to review
 (none yet)
