@@ -1182,12 +1182,12 @@ Setelah Story disetujui, langkah **Rekaman** di pipeline berjalan. Kalau Story t
 langsung lewat. Kalau punya, Production berstatus **Recording Gate** dan menunggu. Anda diberi tahu lewat:
 
 - tombol **Buka Recording Gate** di halaman Production;
-- pesan Telegram "🎙️ Naskah siap direkam", dengan tombol **Buka Recording Gate ↗** (kalau notifikasi **Review Gate
+- pesan Telegram "🎙️ Story siap direkam", dengan tombol **Buka Recording Gate ↗** (kalau notifikasi **Review Gate
   menunggu** aktif).
 
 Production yang menunggu di sini tidak memakai giliran (paling banyak 2 Production berjalan bersamaan).
 
-Naskah di Recording Gate sudah final dan tidak bisa diedit lagi. Kalau ada Line yang ingin diubah, ubah sebelum
+Story di Recording Gate sudah final dan tidak bisa diedit lagi. Kalau ada Line yang ingin diubah, ubah sebelum
 menyetujui Story di Story Gate.
 
 **Isi halaman**
@@ -1287,7 +1287,7 @@ Yang perlu diketahui:
 Mikrofon ponsel sering lebih bagus daripada mikrofon laptop, dan Anda bisa merekam di ruangan yang lebih tenang.
 
 1. Buka alamat studio di browser ponsel (Chrome di Android, Safari di iPhone) lewat **HTTPS**, lalu masuk dengan
-   password Operator. Sesi di browser itu bertahan 30 hari. Cara termudah: buka pesan Telegram "🎙️ Naskah siap direkam"
+   password Operator. Sesi di browser itu bertahan 30 hari. Cara termudah: buka pesan Telegram "🎙️ Story siap direkam"
    dan ketuk **Buka Recording Gate ↗**.
 2. Ketuk **Mulai merekam · Line N**.
 3. Ketuk tombol bulat besar untuk mulai dan berhenti. Izinkan mikrofon saat browser bertanya.

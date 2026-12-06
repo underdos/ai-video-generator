@@ -601,7 +601,7 @@ fn Side(
             </div>
             <p class="text-[12px] leading-[17px] text-[color:var(--text-muted)]">
                 {format!(
-                    "MP3, WAV, M4A, WebM · maks {MAX_TAKE_MB} MB. Take terakhir yang dipakai.",
+                    "MP3, WAV, M4A, WebM, OGG, FLAC · maks {MAX_TAKE_MB} MB. Take terakhir yang dipakai.",
                 )}
             </p>
         </section>

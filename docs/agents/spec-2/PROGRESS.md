@@ -27,7 +27,7 @@
 ## Status
 Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f), #49 (b6a69d1), #50 (ee65711), #51 part 2 (d85ca00).
 
-Next: the code-review fixes are running on `review-fixes-41`; the findings are listed in the orchestrator scratchpad. After merging, match the manual to any renamed UI copy (for example the Telegram "Naskah siap direkam" text, 4 places) and the upload hint (lists only MP3/WAV/M4A/WebM but the server also takes OGG/FLAC). Then mark PR #53 ready.
+Done. All tickets and the code-review fixes (8d780a3) are merged. PR #53 is ready for review. Left for the Operator: #43 (enter the Claude token and the Azure key in Settings after deploy, then run the live check) and the decisions below.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -76,3 +76,5 @@ Next: the code-review fixes are running on `review-fixes-41`; the findings are l
 - **#50, confidence:** an alignment is "not confident" when the loss is above 1.0 or the word counts don't match; tune this at #43. Captions use the script's words with ElevenLabs timings.
 - **#50, ledger:** alignment is charged under a new Alignment category at $0.20 per audio hour, even if the Production leaves the gate before the take is saved.
 - **#50, design:** the "Timing perkiraan" badge reuses the warning Badge and has no design node.
+- **Review fixes, spending limit:** with the subscription backend, the Idea, Story and Publish Kit steps aren't held by the spending limit, and neither are YouTube calls (always $0). A step on that unheld list must never gain a paid call (see CONVENTIONS.md).
+- **Review fixes, VoiceProvider matches:** these were left as they are, because each one maps something different.
