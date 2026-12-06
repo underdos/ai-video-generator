@@ -603,6 +603,8 @@ Saat batas tercapai:
   Produksi menampilkan "Monthly Spending Limit tercapai — semua produksi dihentikan" dengan link **Naikkan batas**.
 - Schedule dilewati.
 - Dry Run tetap berjalan.
+- Dengan Claude lewat langganan, langkah yang hanya memakai Claude (dan YouTube, yang gratis) tetap berjalan karena
+  biayanya $0: riset Idea, Story, dan Publish Kit. Production baru berhenti di langkah berbayar berikutnya.
 - Production yang ditahan berjalan lagi dengan sendirinya setelah batas dinaikkan atau bulan berganti. Tidak ada yang
   hilang.
 
@@ -671,7 +673,7 @@ Untuk perbaikan kecil, Anda tidak perlu membuat Production baru. Klik **Buka ula
 |---|---|
 | **Ganti Background Music** | Musik baru dibuat (atau diambil dari library, sesuai pengaturan Niche). |
 | **Ulangi visual Scene** | Pilih **Scene**, isi **Arahan**. Visual Scene itu dibuat ulang. |
-| **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. Line bersuara **Suara saya** tidak disuarakan TTS: Production kembali ke Recording Gate dan Anda merekam ulang Line itu saja, tanpa biaya suara. |
+| **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. Line bersuara **Suara saya** tidak disuarakan TTS: Production kembali ke Recording Gate dan Anda merekam ulang Line itu saja, tanpa biaya suara. Line bersuara Azure juga gratis. |
 | **Ubah gaya Captions** | Pilih **Gaya Captions**. Gratis. Tidak tersedia kalau Niche tidak memakai Captions. |
 
 Biaya tiap perubahan tampil di sampingnya. Klik **Gabungkan ulang · $…** di kanan atas.
@@ -719,7 +721,7 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 
 | Pilihan | Isi pesan |
 |---|---|
-| **Review Gate menunggu** | Production menunggu di Idea, Story, Recording, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Untuk Recording Gate, pesannya "🎙️ Naskah siap direkam", dengan jumlah Line yang menunggu rekaman Anda. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
+| **Review Gate menunggu** | Production menunggu di Idea, Story, Recording, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Untuk Recording Gate, pesannya "🎙️ Story siap direkam", dengan jumlah Line yang menunggu rekaman Anda. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
 | **Final Video siap** | Dengan tombol **Unduh MP4** dan **Publish Kit**. |
 | **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. |
 | **Batas pengeluaran** | Saat 80% dan 100% Monthly Spending Limit. |
