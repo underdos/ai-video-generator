@@ -680,6 +680,26 @@ async fn a_rejected_key_or_request_is_fatal_and_says_why_without_the_key() {
     let invalid = failure(400, include_str!("recorded/anthropic/invalid_request.json")).await;
     assert!(!invalid.retryable);
     assert!(invalid.message.contains("max_tokens"), "{invalid:?}");
+    assert_eq!(invalid.out_of_credit, None, "{invalid:?}");
+    assert_eq!(unauthorized.out_of_credit, None, "{unauthorized:?}");
+}
+
+#[tokio::test]
+async fn a_credit_balance_too_low_is_out_of_credit() {
+    let error = failure(
+        400,
+        include_str!("recorded/anthropic/credit_balance_too_low.json"),
+    )
+    .await;
+    assert_eq!(error.out_of_credit, Some(Provider::Anthropic), "{error:?}");
+    assert!(!error.retryable, "{error:?}");
+    assert!(
+        error.message.contains("credit balance is too low"),
+        "{error:?}"
+    );
+
+    let overloaded = failure(529, include_str!("recorded/anthropic/overloaded.json")).await;
+    assert_eq!(overloaded.out_of_credit, None, "{overloaded:?}");
 }
 
 #[tokio::test]

@@ -42,6 +42,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
             continue;
         }
         let number = scene.try_get::<i32, _>("position")? + 1;
+        ctx.at_scene(u32::try_from(number).unwrap_or(0));
         let request = still_request(
             &ctx.production.niche,
             ctx.production.format,

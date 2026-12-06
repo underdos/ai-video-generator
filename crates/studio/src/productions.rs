@@ -200,6 +200,9 @@ pub struct Production {
     pub steps: Vec<StepProgress>,
     /// Why the Production failed.
     pub error: Option<String>,
+    /// Set while it is failed because a provider's account ran out of
+    /// credit ("Kredit habis", spec #54 US 23).
+    pub out_of_credit: Option<crate::OutOfCredit>,
     /// What it has spent so far, from the ledger.
     pub spent: Cost,
     /// Whether the Monthly Spending Limit holds it: it would run, but the
@@ -453,7 +456,8 @@ impl Studio {
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
              p.step, p.error, p.created_at, p.updated_at, p.narrator_voice_id, \
-             p.narrator_voice_name, p.claude_limit_until \
+             p.narrator_voice_name, p.claude_limit_until, p.out_of_credit_provider, \
+             p.out_of_credit_account, p.out_of_credit_message, p.out_of_credit_scene \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
         )
@@ -522,6 +526,11 @@ impl Studio {
         let mut conn = self.pool.acquire().await?;
         let budget_pause =
             crate::budget_pause::budget_pause(&mut conn, id, video_budget, spent).await?;
+        let out_of_credit = if status == ProductionStatus::Failed {
+            crate::out_of_credit::read(&mut conn, id, &row).await?
+        } else {
+            None
+        };
         drop(conn);
         Ok(Some(Production {
             id,
@@ -536,6 +545,7 @@ impl Studio {
             step,
             steps,
             error: row.try_get("error")?,
+            out_of_credit,
             spent,
             paused,
             budget_pause,

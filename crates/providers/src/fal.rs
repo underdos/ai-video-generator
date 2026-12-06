@@ -183,8 +183,14 @@ impl Call {
 }
 
 /// A rate limit, timeout, or outage is worth retrying; anything else the
-/// provider refused is not.
+/// provider refused is not. A 403 for an exhausted balance or a locked
+/// user is out of credit.
 fn classify(status: StatusCode, message: String) -> ProviderError {
+    if status == StatusCode::FORBIDDEN
+        && (message.contains("Exhausted balance") || message.contains("User is locked"))
+    {
+        return ProviderError::out_of_credit(Provider::Fal, message);
+    }
     ProviderError::from_status(status, message)
 }
 

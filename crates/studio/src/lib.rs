@@ -23,6 +23,7 @@ mod niche_music;
 mod niche_style;
 mod niches;
 mod operator_access;
+mod out_of_credit;
 mod pipeline;
 mod productions;
 mod provider_slots;
@@ -91,6 +92,7 @@ pub use operator_access::{
     ChangePasswordError, CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH,
     PasswordChanged, PasswordReset, SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
+pub use out_of_credit::OutOfCredit;
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,

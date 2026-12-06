@@ -283,6 +283,21 @@ async fn a_refused_key_is_fatal_and_never_repeated() {
 }
 
 #[tokio::test]
+async fn an_exhausted_balance_is_out_of_credit() {
+    let server = MockServer::start().await;
+    let locked = include_str!("recorded/fal/user_locked.json");
+    mount_submit(&server, KLING, recorded(&server, 403, locked)).await;
+
+    let error = video(&server, Some(KEY))
+        .generate(&clip_request(KLING, 4.0))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.out_of_credit, Some(Provider::Fal), "{error:?}");
+    assert!(!error.retryable, "{error:?}");
+}
+
+#[tokio::test]
 async fn a_rate_limit_is_retryable() {
     let server = MockServer::start().await;
     let limited = include_str!("recorded/fal/rate_limited.json");

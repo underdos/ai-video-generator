@@ -173,6 +173,7 @@ async fn a_refused_key_an_exhausted_quota_or_a_refused_prompt_is_fatal() {
     let quota = failure(401, include_str!("recorded/elevenlabs/quota_exceeded.json")).await;
     assert!(!quota.retryable, "{quota:?}");
     assert!(quota.message.contains("exceeds your quota"), "{quota:?}");
+    assert_eq!(quota.out_of_credit, Some(Provider::ElevenLabs), "{quota:?}");
 
     let prompt = failure(
         400,
