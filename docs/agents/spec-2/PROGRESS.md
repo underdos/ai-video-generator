@@ -25,9 +25,9 @@
 #43 is the Operator's live check after deploy. Credentials (the Claude `setup-token` and the Azure Speech key) are entered only in the app's Settings and are never given to agents or the build server (Operator's decision, 2026-12-06). #44 and #46 work from primary docs and fakes. Never use any Claude login present on the build server.
 
 ## Status
-Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f).
+Merged: #45 (fe532d0), #42 (8f23995), #44 (7c503af), #46 (eb62aed), #48 (c8235fd), #47 (05acf94), #51 part 1 (d76e42f), #49 (b6a69d1).
 
-Next: #49 is running. #50 follows it, then #51 part 2: chapter 12 "Merekam suara sendiri", after chapters 9–11.
+Next: #50 is running, then #51 part 2: chapter 12 "Merekam suara sendiri", after chapters 9–11.
 
 ## Decisions made by implementers, for the user to review
 - **#45, `change_password`:** it also takes the caller's session token and the confirmation, so it knows which session to keep and can check the confirmation the way the setup wizard does.
@@ -65,3 +65,10 @@ Next: #49 is running. #50 follows it, then #51 part 2: chapter 12 "Merekam suara
 - **#51 part 1, stills with Characters:** these always use FLUX Kontext (about $0.08), whatever the Niche model.
 - **#51 part 1, Azure voices:** Azure has only two Indonesian voices, Gadis and Ardi.
 - **#51 part 1, Content ID:** the Pixabay Content ID steps come from a secondary source (HeyGen help).
+- **#49, pipeline strip:** the "Rekaman" step shows in every Production's pipeline strip.
+- **#49, spending limit:** reaching the monthly spending limit now pauses at Recording instead of Voices.
+- **#49, takes:** they upload raw to `/media/rekaman/{production}/{line}` when recording stops; the newest take wins.
+- **#49, Recurring Characters:** two of them can't both use "Suara saya", because the distinct-voice rule applies.
+- **#49, teleprompter navigation:** it moves only between Recorded Lines.
+- **#49, total length:** the total counts a 150 ms gap between Lines.
+- **#49, untested in a browser:** microphone recording, the microphone-refused message and playback were not tried in a real browser.
