@@ -96,7 +96,8 @@ async fn a_bare_fal_endpoint_is_saved_qualified() {
 }
 
 #[tokio::test]
-async fn the_model_id_migration_qualifies_existing_niches_and_their_productions_still_render() {
+async fn the_model_id_migration_qualifies_existing_niches_and_their_productions_still_make_a_final_video()
+ {
     let (_db, pool) = TestDb::migrated_before("provider qualified media models").await;
     let assets = common::TempDir::new();
     let images = StandInImages::new();

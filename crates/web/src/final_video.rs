@@ -127,10 +127,6 @@ mod convert {
     use super::{DownloadView, FinalVideoView, ThumbnailView};
     use crate::productions::media_url;
 
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-
     pub fn view(production: Production, delivered: FinalVideo) -> FinalVideoView {
         let id = production.id.get();
         let download = |file: &DeliveredFile, name: &str| DownloadView {
@@ -152,13 +148,7 @@ mod convert {
         summary.push("Background Music di-duck saat Line diucapkan.".into());
         let kit = &delivered.publish_kit;
         let until = delivered.working_files_until;
-        let date = |at: time::OffsetDateTime| {
-            format!(
-                "{} {}",
-                at.day(),
-                MONTHS[usize::from(u8::from(at.month())) - 1]
-            )
-        };
+        let date = crate::server::day_month;
         let days = delivered.working_files_retention.whole_days();
         let retention = if delivered.reopenable {
             format!(

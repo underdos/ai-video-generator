@@ -12,6 +12,8 @@ use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api_keys::AccountView;
+
 /// The Claude tab of Pengaturan.
 pub const CLAUDE_SETTINGS_PATH: &str = "/pengaturan/claude";
 
@@ -58,21 +60,13 @@ pub enum TokenStatusView {
     },
 }
 
-/// One saved subscription token (a Provider Account), as its row shows it.
+/// One saved subscription token: its Provider Account, as an account row
+/// shows it, and what only tokens have.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaudeAccountView {
-    pub id: i64,
-    /// The Operator's name for it, e.g. `Pribadi`.
-    pub label: String,
-    /// Every Claude job on the subscription uses it.
-    pub active: bool,
-    /// `••••••••` and the token's last four characters; `None` when the
-    /// server cannot read it (it must be replaced).
-    pub masked: Option<String>,
+    pub account: AccountView,
     pub status: TokenStatusView,
-    /// When it was added and, a year on, when a `claude setup-token` token
-    /// stops working: `6 Des 2026`, `6 Des 2027`.
-    pub added: String,
+    /// When the token stops working, e.g. `6 Des 2027`.
     pub expires: String,
 }
 
@@ -93,20 +87,8 @@ pub struct ClaudeSettingsView {
     pub estimate_this_month: String,
 }
 
-/// `6 Des 2026`.
 #[cfg(feature = "ssr")]
-fn day(at: time::OffsetDateTime) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-    let day = at.to_offset(studio::SCHEDULE_OFFSET);
-    format!(
-        "{} {} {}",
-        day.day(),
-        MONTHS[usize::from(u8::from(day.month())) - 1],
-        day.year()
-    )
-}
+use crate::server::wib_date as day;
 
 #[cfg(feature = "ssr")]
 fn status_view(status: studio::ClaudeTokenStatus) -> TokenStatusView {
@@ -126,17 +108,10 @@ fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
     let accounts = settings
         .accounts
         .into_iter()
-        .map(|account| ClaudeAccountView {
-            id: account.id.get(),
-            label: account.label,
-            active: account.active,
-            masked: account.masked,
-            status: status_view(account.status),
-            added: day(account.created_at),
-            expires: day(account
-                .created_at
-                .replace_year(account.created_at.year() + 1)
-                .unwrap_or(account.created_at + time::Duration::days(365))),
+        .map(|claude| ClaudeAccountView {
+            account: crate::api_keys::account_view(claude.account),
+            status: status_view(claude.status),
+            expires: day(claude.expires_at),
         })
         .collect();
     ClaudeSettingsView {

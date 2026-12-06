@@ -1004,7 +1004,8 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `Studio::with_claude_token_checker`, so a token at its limit is saved with `usage_limit_until`.
 - Migration `0039_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
   field), dropped `claude_settings.token_checked_at/limit_until`. `pause_for_claude_limit` records the limit on the
-  active account (`claude_settings::record_limit`, returns its label for the activity note).
+  account the call used (`ProviderError::account`; the active one when the adapter doesn't say), and runs the step
+  again at once when another, usable account is active by then.
 - `ClaudeSettings` gained `account` (active label) and `accounts: Vec<ClaudeAccount{.., status}>`; `status` is the
   active account's.
 - Activating a Claude account, or replacing the active one's token, whose own limit isn't in the future resumes every
@@ -1043,3 +1044,19 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - `providers::video::GoogleVideo` (`google:gemini-omni-1.2-flash@360p` / `@720p`): asks for the requested length rounded up and clamped to 3–15 s, prices $0.023 / $0.07 per second asked for, and `longest_clip` is 15 s. `GoogleVideo::with_polling(interval, deadline)` speeds up tests.
 - `providers::google`: `Interactions::with_timeout`, `Interaction::delivered(kind)` (→ `Delivered::Inline | Uri`), and `Interactions::download_file(uri, ..)` (files.get until ACTIVE, then `:download?alt=media`). These always go to the configured base, never to the uri's host.
 - Studio tests that need Google prices in the Video Budget estimate wrap `StandInVideo` (see `studio/tests/google_video.rs` `OmniStandIn`). `StandInVideo` always bills fal.ai and quotes its script cost per clip.
+
+## Spec #54 review fixes
+
+- Adapters that can hit a usage limit or run out of credit read the key with `KeyStore::account_key` (key + account
+  id, read together) and tag their errors with `AccountKey::tag` → `ProviderError::account`. Studio records the
+  limit / "Kredit habis" on that account (`studio::out_of_credit::CreditStop`, `claude_settings::record_limit`).
+  A Google generation reads its key once (`Interactions::key`) for every request it makes.
+- `studio::out_of_credit` alone touches `productions.out_of_credit_*` (`record`, `COLUMNS`, `read`). A regeneration at
+  the Storyboard Gate that runs out of credit stores the reason as the Scene's/Character's error and sends one
+  `out_of_credit` Telegram notification (migration 0041).
+- `ProviderAccountId` lives in `providers::keys` (re-exported by studio). Image/video routers share
+  `media_model::Routes`; `aspect_ratio` is in `providers::media`.
+- Web: provider names come from `studio::Provider::name()` server-side (`KeyProvider::name` is the browser's copy, kept
+  equal by a test); dates use `server::{short_month, day_month, wib_date}`; values from Studio constants reach the
+  browser as data (`EstimateBasis`, `AccountOutcome::LabelTooLong { max }`). Claude token rows are
+  `provider_accounts::AccountRow` with a `RowStatus` and detail line.

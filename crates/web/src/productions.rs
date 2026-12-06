@@ -195,13 +195,16 @@ pub struct FailureView {
 pub struct OutOfCreditView {
     /// `fal.ai`
     pub provider: String,
-    /// The active account's label when it stopped.
+    /// The label of the account the refused call used.
     pub account: Option<String>,
     /// The provider's own message.
     pub message: String,
     /// The Scene the step was making, and how many the Story has.
     pub scene: Option<u32>,
     pub scenes: u32,
+    /// What the failed step already made, which Coba lagi keeps: `still
+    /// yang sudah jadi`, `klip yang sudah jadi`, `yang sudah jadi`.
+    pub made: String,
 }
 
 impl FailureView {
@@ -244,11 +247,7 @@ impl FailureView {
                     jadi dipakai ulang — tidak dibuat atau ditagih dua kali."
                 .to_owned();
         };
-        let made = match self.step.as_str() {
-            "storyboard" => "still yang sudah jadi",
-            "visuals" => "klip yang sudah jadi",
-            _ => "yang sudah jadi",
-        };
+        let made = &credit.made;
         let from = match credit.scene {
             Some(scene) => format!("Scene {scene}"),
             None => format!("langkah {}", self.step_label),
@@ -823,13 +822,8 @@ mod convert {
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
-            Provider::Fal => "fal.ai",
-            Provider::Google => "Google Gemini",
-            Provider::ElevenLabs => "ElevenLabs",
-            Provider::AzureSpeech => "Azure Speech",
-            Provider::YouTube => "YouTube",
-            Provider::Telegram => "Telegram",
             Provider::ClaudeSubscription => "Claude langganan",
+            _ => provider.name(),
         };
         format!("{what} ({who})")
     }
@@ -881,6 +875,12 @@ mod convert {
                         message: credit.message.clone(),
                         scene: credit.scene,
                         scenes: credit.scenes,
+                        made: match production.step {
+                            Step::Storyboard => "still yang sudah jadi",
+                            Step::Visuals => "klip yang sudah jadi",
+                            _ => "yang sudah jadi",
+                        }
+                        .to_owned(),
                     }),
             }
         });

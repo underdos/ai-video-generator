@@ -143,10 +143,6 @@ mod convert {
 
     use super::{DAY_NAMES, GateReminder, ScheduleFieldError, ScheduleForm, UpcomingRun};
 
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-
     fn hh_mm(time: Time) -> String {
         format!("{:02}:{:02}", time.hour(), time.minute())
     }
@@ -201,7 +197,7 @@ mod convert {
             .map(|run| {
                 let run = run.to_offset(SCHEDULE_OFFSET);
                 let day = DAY_NAMES[usize::from(run.weekday().number_days_from_monday())];
-                let month = MONTHS[usize::from(u8::from(run.month()) - 1)];
+                let month = crate::server::short_month(run.month());
                 UpcomingRun {
                     date: format!("{day}, {} {month}", run.day()),
                     time: hh_mm(run.time()),

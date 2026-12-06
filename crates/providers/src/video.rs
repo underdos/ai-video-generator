@@ -19,11 +19,10 @@ mod google;
 pub use fal::FalVideo;
 pub use google::GoogleVideo;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::media_model::{MediaProvider, ModelId};
+use crate::media_model::{MediaProvider, ModelId, Routes};
 use crate::{Billed, BoxFuture, Cost, Media, ProviderError};
 
 /// Generates Motion Clips.
@@ -91,7 +90,7 @@ impl VideoRequest {
 /// with the provider's own model id.
 #[derive(Clone, Default)]
 pub struct VideoRouter {
-    adapters: HashMap<MediaProvider, Arc<dyn VideoGenerator>>,
+    routes: Routes<dyn VideoGenerator>,
 }
 
 impl VideoRouter {
@@ -101,17 +100,12 @@ impl VideoRouter {
 
     /// `adapter` makes the clips of `provider`'s models.
     pub fn with(mut self, provider: MediaProvider, adapter: Arc<dyn VideoGenerator>) -> Self {
-        self.adapters.insert(provider, adapter);
+        self.routes.insert(provider, adapter);
         self
     }
 
     fn route(&self, model: &str) -> Result<(&Arc<dyn VideoGenerator>, ModelId), ProviderError> {
-        let id = ModelId::parse(model)
-            .ok_or_else(|| ProviderError::fatal(format!("unknown video model {model:?}")))?;
-        let adapter = self.adapters.get(&id.provider()).ok_or_else(|| {
-            ProviderError::fatal(format!("no video adapter for {}", id.provider().title()))
-        })?;
-        Ok((adapter, id))
+        self.routes.route(model, "video")
     }
 }
 

@@ -440,11 +440,11 @@ async fn several_subscription_tokens_are_saved_and_the_active_one_is_used() {
     let listed: Vec<_> = settings
         .accounts
         .iter()
-        .map(|account| {
+        .map(|claude| {
             (
-                account.label.as_str(),
-                account.active,
-                account.masked.as_deref(),
+                claude.account.label.as_str(),
+                claude.account.active,
+                claude.account.masked.as_deref(),
             )
         })
         .collect();

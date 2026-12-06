@@ -12,10 +12,9 @@ mod google;
 pub use fal::FalImages;
 pub use google::GoogleImages;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::media_model::{MediaProvider, ModelId};
+use crate::media_model::{MediaProvider, ModelId, Routes};
 use crate::{Billed, BoxFuture, Cost, Media, ProviderError};
 
 /// Generates images.
@@ -64,7 +63,7 @@ impl ImageRequest {
 /// adapter as `fal-ai/flux-2`).
 #[derive(Clone, Default)]
 pub struct ImageRouter {
-    adapters: HashMap<MediaProvider, Arc<dyn ImageGenerator>>,
+    routes: Routes<dyn ImageGenerator>,
 }
 
 impl ImageRouter {
@@ -74,7 +73,7 @@ impl ImageRouter {
 
     /// `adapter` makes the images of `provider`'s models.
     pub fn with(mut self, provider: MediaProvider, adapter: Arc<dyn ImageGenerator>) -> Self {
-        self.adapters.insert(provider, adapter);
+        self.routes.insert(provider, adapter);
         self
     }
 
@@ -82,12 +81,7 @@ impl ImageRouter {
         &self,
         request: &ImageRequest,
     ) -> Result<(&Arc<dyn ImageGenerator>, ImageRequest), ProviderError> {
-        let id = ModelId::parse(&request.model).ok_or_else(|| {
-            ProviderError::fatal(format!("unknown image model {:?}", request.model))
-        })?;
-        let adapter = self.adapters.get(&id.provider()).ok_or_else(|| {
-            ProviderError::fatal(format!("no image adapter for {}", id.provider().title()))
-        })?;
+        let (adapter, id) = self.routes.route(&request.model, "image")?;
         Ok((
             adapter,
             ImageRequest {

@@ -1629,8 +1629,8 @@ persis yang muncul untuk key seperti itu.
 
 ### 14.5 Menambahkan key sebagai Provider Account
 
-1. Buka **Pengaturan → API Keys**. Cari baris **Google Gemini** ("Gambar (Nano Banana 2) · kredit Google AI Pro
-   $10/bln").
+1. Buka **Pengaturan → API Keys**. Cari baris **Google Gemini** ("Gambar & Motion Clip (Nano Banana 2, Omni
+   Flash) · kredit Google AI Pro $10/bln").
 2. Kalau belum ada akun, klik **Isi**, tempel key, lalu **Tes & Simpan**. Key menjadi akun **Utama**. Untuk akun Google
    kedua, klik **Kelola akun**, lalu **Tambah akun** (lihat [bagian 13.2](#132-menambah-akun)); kolom key-nya bertanda
    "AIza…".

@@ -78,6 +78,45 @@ pub struct NicheStyleEditorData {
     /// The Quality Check attempt counts to choose from
     /// (`studio::QUALITY_CHECK_ATTEMPTS`).
     pub quality_check_attempt_choices: Vec<u8>,
+    /// What the pickers' estimates count.
+    pub estimate_basis: EstimateBasis,
+}
+
+/// What the model pickers' estimates count, from Studio's constants
+/// (`studio::STILLS_PER_VIDEO`, `CHARACTER_STILLS_PER_VIDEO`,
+/// `ESTIMATE_CLIP`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstimateBasis {
+    /// Stills in one video's image estimate.
+    pub stills: u32,
+    /// How many of them show a Character.
+    pub character_stills: u32,
+    /// The clip length of a video model's estimate, in seconds.
+    pub clip_seconds: u64,
+}
+
+impl EstimateBasis {
+    /// Under the image picker: "Perkiraan untuk 10 still (3 dengan
+    /// Character). …".
+    pub fn image_note(self) -> String {
+        format!(
+            "Perkiraan untuk {} still ({} dengan Character). {CHARGED_TO_ACTIVE}",
+            self.stills, self.character_stills
+        )
+    }
+
+    /// Under the video picker: "Perkiraan per klip 5 detik. …".
+    pub fn video_note(self) -> String {
+        format!(
+            "Perkiraan per klip {} detik. {CHARGED_TO_ACTIVE}",
+            self.clip_seconds
+        )
+    }
+
+    /// The unit of a video model's estimate in its option: "klip 5 dtk".
+    pub fn clip_unit(self) -> String {
+        format!("klip {} dtk", self.clip_seconds)
+    }
 }
 
 /// One provider's models in a model picker (S7-03 `TftIX`).
@@ -104,13 +143,8 @@ pub struct ModelOptionView {
     pub estimate: String,
 }
 
-/// What an image model's estimate counts, under the image picker.
-pub const IMAGE_ESTIMATE_NOTE: &str = "Perkiraan untuk 10 still (3 dengan Character). \
-     Biaya dibebankan ke akun yang aktif di Pengaturan → API Keys.";
-
-/// What a video model's estimate counts, under the video picker.
-pub const VIDEO_ESTIMATE_NOTE: &str = "Perkiraan per klip 5 detik. \
-     Biaya dibebankan ke akun yang aktif di Pengaturan → API Keys.";
+/// Who pays for an estimate, after what it counts.
+const CHARGED_TO_ACTIVE: &str = "Biaya dibebankan ke akun yang aktif di Pengaturan → API Keys.";
 
 /// Shown on a provider without a saved account (US 22).
 pub const ADD_ACCOUNT_HINT: &str = "Tambahkan akun di Pengaturan → API Keys";
@@ -359,7 +393,10 @@ pub enum SaveNicheStyleOutcome {
 /// `id` does not exist.
 #[server(endpoint = "niche/style/load")]
 pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, ServerFnError> {
-    use studio::{CaptionStyle, QUALITY_CHECK_ATTEMPTS, VisualStyle};
+    use studio::{
+        CHARACTER_STILLS_PER_VIDEO, CaptionStyle, ESTIMATE_CLIP, QUALITY_CHECK_ATTEMPTS,
+        STILLS_PER_VIDEO, VisualStyle,
+    };
 
     let studio = studio()?;
     let Some(niche) = studio.niche(id.into()).await.map_err(internal)? else {
@@ -386,6 +423,11 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
             .collect(),
         music_library,
         quality_check_attempt_choices: QUALITY_CHECK_ATTEMPTS.collect(),
+        estimate_basis: EstimateBasis {
+            stills: STILLS_PER_VIDEO,
+            character_stills: CHARACTER_STILLS_PER_VIDEO,
+            clip_seconds: ESTIMATE_CLIP.as_secs(),
+        },
     }))
 }
 

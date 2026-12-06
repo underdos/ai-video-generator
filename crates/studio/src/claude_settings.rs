@@ -37,18 +37,21 @@ pub struct ClaudeSettings {
 }
 
 /// One saved Claude subscription token: a Provider Account of
-/// [`Provider::ClaudeSubscription`].
+/// [`Provider::ClaudeSubscription`], with what only tokens have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeAccount {
-    pub id: ProviderAccountId,
-    pub label: String,
-    /// Every Claude job on the subscription uses this token.
-    pub active: bool,
-    /// `••••••••` and the token's last four characters; `None` when the
-    /// master key cannot read it.
-    pub masked: Option<String>,
+    pub account: ProviderAccount,
     pub status: ClaudeTokenStatus,
-    pub created_at: OffsetDateTime,
+    /// When a `claude setup-token` token stops working: a year after it
+    /// was added (the CLI doesn't say which plan, or when exactly).
+    pub expires_at: OffsetDateTime,
+}
+
+/// A year after `added`, when a `claude setup-token` token stops working.
+fn token_expiry(added: OffsetDateTime) -> OffsetDateTime {
+    added
+        .replace_year(added.year() + 1)
+        .unwrap_or(added + time::Duration::days(365))
 }
 
 /// Where a saved subscription token stands.
@@ -133,23 +136,20 @@ impl Studio {
             .into_iter()
             .map(|account| ClaudeAccount {
                 status: ClaudeTokenStatus::of(&account, now),
-                id: account.id,
-                label: account.label,
-                active: account.active,
-                masked: account.masked,
-                created_at: account.created_at,
+                expires_at: token_expiry(account.created_at),
+                account,
             })
             .collect();
-        let active = accounts.iter().find(|account| account.active);
+        let active = accounts.iter().find(|claude| claude.account.active);
         let (from, until) = ledger::month_of(now);
         let estimate_this_month = ledger::Ledger::new(self.pool.clone())
             .estimates_between(Provider::ClaudeSubscription, from, until)
             .await?;
         Ok(ClaudeSettings {
             backend,
-            account: active.map(|account| account.label.clone()),
-            token: active.and_then(|account| account.masked.clone()),
-            status: active.map_or(ClaudeTokenStatus::Missing, |account| account.status.clone()),
+            account: active.map(|claude| claude.account.label.clone()),
+            token: active.and_then(|claude| claude.account.masked.clone()),
+            status: active.map_or(ClaudeTokenStatus::Missing, |claude| claude.status.clone()),
             accounts,
             estimate_this_month,
         })

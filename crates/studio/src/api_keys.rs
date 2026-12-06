@@ -467,20 +467,24 @@ impl From<SaveApiKeyError> for ProviderAccountError {
     }
 }
 
-type AccountRow = (
-    i64,
-    String,
-    String,
-    Vec<u8>,
-    Vec<u8>,
-    bool,
-    Option<String>,
-    Option<i16>,
-    OffsetDateTime,
-    OffsetDateTime,
-    bool,
-    Option<OffsetDateTime>,
-);
+/// A row of `provider_accounts`, as [`ACCOUNT_COLUMNS`] selects it.
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: i64,
+    /// The provider's slug.
+    provider: String,
+    label: String,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+    /// Sealed before Provider Accounts existed, to the slug alone.
+    legacy_seal: bool,
+    region: Option<String>,
+    quota_used_percent: Option<i16>,
+    checked_at: OffsetDateTime,
+    created_at: OffsetDateTime,
+    active: bool,
+    usage_limit_until: Option<OffsetDateTime>,
+}
 
 const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, region, \
      quota_used_percent, checked_at, created_at, active, usage_limit_until";
@@ -805,9 +809,9 @@ impl Studio {
         &self,
         row: AccountRow,
     ) -> Result<(ProviderAccount, Option<ApiKey>), Error> {
-        let (
+        let AccountRow {
             id,
-            slug,
+            provider: slug,
             label,
             nonce,
             ciphertext,
@@ -818,7 +822,7 @@ impl Studio {
             created_at,
             active,
             usage_limit_until,
-        ) = row;
+        } = row;
         let provider = provider_of(&slug)?;
         let master_key = self.master_key()?;
         let context = if legacy_seal {

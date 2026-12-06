@@ -3,7 +3,7 @@ use leptos::prelude::*;
 use crate::api_keys::{
     AccountOutcome, AccountView, ActivateProviderAccount, AddProviderAccount,
     DeleteProviderAccount, EditProviderAccount, KeyProvider, ProviderAccountsView, SavedKey,
-    list_provider_accounts, provider_accounts,
+    active_account, list_provider_accounts, provider_accounts,
 };
 use crate::components::{
     Alert, AlertTone, ApiKeyRow, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName,
@@ -85,13 +85,9 @@ fn ProviderAccounts(list: ProviderAccountsView, toast: RwSignal<Option<String>>)
 
     let summary = Signal::derive(move || {
         accounts.with(|accounts| {
-            let label = accounts
-                .iter()
-                .find(|account| account.active)
-                .map_or(String::new(), |account| format!(" · {}", account.label));
-            let region = accounts
-                .iter()
-                .find(|account| account.active)
+            let active = active_account(accounts);
+            let label = active.map_or(String::new(), |account| format!(" · {}", account.label));
+            let region = active
                 .and_then(|account| account.region.clone())
                 .map_or(String::new(), |region| format!(" · {region}"));
             format!(
@@ -156,10 +152,7 @@ fn AccountGroup(
     Effect::new(move |_| {
         if let Some(result) = activate.value().get() {
             let label = accounts.with_untracked(|accounts| {
-                accounts
-                    .iter()
-                    .find(|account| account.active)
-                    .map(|account| account.label.clone())
+                active_account(accounts).map(|account| account.label.clone())
             });
             let done_label = match &result {
                 Ok(AccountOutcome::Done(view)) => view.active().map(|a| a.label.clone()),
@@ -197,7 +190,12 @@ fn AccountGroup(
                         <DeleteConfirm id label=account.label delete provider open />
                     }
                     .into_any(),
-                    _ => view! { <AccountRow account activate provider open problem /> }.into_any(),
+                    _ => {
+                        let detail = key_detail(&account);
+                        let status = key_status(&account);
+                        view! { <AccountRow account activate provider open problem detail status /> }
+                            .into_any()
+                    }
                 }
             })
             .collect_view()
@@ -254,50 +252,122 @@ fn AccountGroup(
     }
 }
 
-/// `D791Zg` (active) / `LKKtI` (inactive) · one account in its group.
+/// How an account row looks for its provider: its pen.dev nodes (S7-01
+/// `D791Zg`/`LKKtI` for API keys, S7-02 `FXgw1`/`dfD9v` for Claude
+/// tokens) and its words.
+struct RowLook {
+    /// The row, active and inactive.
+    row: (&'static str, &'static str),
+    /// The delete button of the active and the inactive row.
+    delete: (&'static str, &'static str),
+    /// The account list the rows (and an inline delete confirmation, which
+    /// has no node of its own) sit in.
+    list: &'static str,
+    /// What one row is called: `akun` or `token`.
+    noun: &'static str,
+    /// The replace button: `Ganti key` or `Ganti token`.
+    replace: &'static str,
+}
+
+fn row_look(provider: KeyProvider) -> RowLook {
+    if provider == KeyProvider::ClaudeSubscription {
+        RowLook {
+            row: ("FXgw1", "dfD9v"),
+            delete: ("PYUVX", "xjjq8"),
+            list: "buW4q",
+            noun: "token",
+            replace: "Ganti token",
+        }
+    } else {
+        RowLook {
+            row: ("D791Zg", "LKKtI"),
+            delete: ("ZKNlQ", "SKCoZ"),
+            list: "iRf7D",
+            noun: "akun",
+            replace: "Ganti key",
+        }
+    }
+}
+
+/// An account row's status badge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowStatus {
+    pub tone: BadgeTone,
+    pub label: String,
+}
+
+impl RowStatus {
+    pub fn new(tone: BadgeTone, label: impl Into<String>) -> Self {
+        Self {
+            tone,
+            label: label.into(),
+        }
+    }
+}
+
+/// An API key account's status: unreadable, near its quota, or valid.
+fn key_status(account: &AccountView) -> RowStatus {
+    match (&account.masked, account.quota_warning) {
+        (None, _) => RowStatus::new(BadgeTone::Danger, "Tidak terbaca"),
+        (Some(_), true) => RowStatus::new(
+            BadgeTone::Warning,
+            format!("Kuota {}%", account.quota_used_percent.unwrap_or(100)),
+        ),
+        (Some(_), false) => RowStatus::new(BadgeTone::Success, "Valid"),
+    }
+}
+
+/// An API key account's line under its name: when it was added, and its
+/// region.
+fn key_detail(account: &AccountView) -> String {
+    match &account.region {
+        Some(region) => format!("Ditambahkan {} · {region}", account.added),
+        None => format!("Ditambahkan {}", account.added),
+    }
+}
+
+/// One account in its list, with `detail` under its name and its `status`
+/// badge: an API key account (S7-01) or a Claude token (S7-02).
 #[component]
-fn AccountRow(
+pub(crate) fn AccountRow(
     account: AccountView,
     activate: ServerAction<ActivateProviderAccount>,
     provider: KeyProvider,
     open: RwSignal<Open>,
     problem: RwSignal<Option<String>>,
+    detail: String,
+    status: RowStatus,
 ) -> impl IntoView {
+    let look = row_look(provider);
     let id = account.id;
     let pending = activate.pending();
     let activate_this = move |_| {
         problem.set(None);
         activate.dispatch(ActivateProviderAccount { provider, id });
     };
-    let (pencil_id, row_class) = if account.active {
+    let (pencil_id, delete_id, row_class) = if account.active {
         (
-            "D791Zg",
+            look.row.0,
+            look.delete.0,
             "bg-[var(--accent-soft)] border-[color:var(--accent-border)]",
         )
     } else {
         (
-            "LKKtI",
+            look.row.1,
+            look.delete.1,
             "bg-[var(--bg-raised)] border-[color:var(--border)]",
         )
     };
-    let status = match (&account.masked, account.quota_warning) {
-        (None, _) => view! { <Badge tone=BadgeTone::Danger label="Tidak terbaca" /> },
-        (Some(_), true) => {
-            let label = format!("Kuota {}%", account.quota_used_percent.unwrap_or(100));
-            view! { <Badge tone=BadgeTone::Warning label /> }
-        }
-        (Some(_), false) => view! { <Badge tone=BadgeTone::Success label="Valid" /> },
-    };
-    let detail = match &account.region {
-        Some(region) => format!("Ditambahkan {} · {region}", account.added),
-        None => format!("Ditambahkan {}", account.added),
-    };
+    let RowStatus {
+        tone,
+        label: status_label,
+    } = status;
     let label = account.label.clone();
     let radio = if account.active {
         view! {
             <span
                 role="img"
-                aria-label="Akun aktif"
+                aria-label=format!("{} aktif", capitalized(look.noun))
                 class="size-[18px] shrink-0 rounded-[var(--radius-pill)] border-[5px] border-[color:var(--accent)] bg-[var(--on-accent)]"
             ></span>
         }
@@ -334,7 +404,7 @@ fn AccountRow(
             <span class="font-mono text-[length:var(--text-xs)] text-[color:var(--text-secondary)]">
                 {account.masked.clone().unwrap_or_else(|| "—".to_owned())}
             </span>
-            {status}
+            <Badge tone label=status_label />
             {(!account.active)
                 .then(|| {
                     view! {
@@ -356,12 +426,12 @@ fn AccountRow(
                     open.set(Open::Edit(id));
                 }
             >
-                "Ganti key"
+                {look.replace}
             </Button>
             <button
                 type="button"
-                data-pencil-id="JmGBh"
-                aria-label=format!("Hapus akun {}", account.label)
+                data-pencil-id=delete_id
+                aria-label=format!("Hapus {} {}", look.noun, account.label)
                 on:click=move |_| {
                     problem.set(None);
                     open.set(Open::Delete(id));
@@ -385,7 +455,10 @@ pub(crate) fn DeleteConfirm(
 ) -> impl IntoView {
     let pending = delete.pending();
     view! {
-        <div class="flex w-full items-center gap-[12px] rounded-[var(--radius-md)] border border-[color:color-mix(in_srgb,var(--danger)_33%,transparent)] bg-[var(--danger-soft)] px-[12px] py-[10px]">
+        <div
+            data-pencil-id=row_look(provider).list
+            class="flex w-full items-center gap-[12px] rounded-[var(--radius-md)] border border-[color:color-mix(in_srgb,var(--danger)_33%,transparent)] bg-[var(--danger-soft)] px-[12px] py-[10px]"
+        >
             <p class="min-w-0 flex-1 text-[length:var(--text-sm)] text-[color:var(--text-primary)]">
                 {format!(
                     "Hapus akun {}? {}-nya dihapus dari studio.",
@@ -427,8 +500,8 @@ pub(crate) fn form_errors(
         Some(Ok(AccountOutcome::LabelMissing)) => {
             errors.label = Some("Beri nama akun, mis. Pribadi atau Kantor.".into());
         }
-        Some(Ok(AccountOutcome::LabelTooLong)) => {
-            errors.label = Some("Nama akun paling banyak 40 karakter.".into());
+        Some(Ok(AccountOutcome::LabelTooLong { max })) => {
+            errors.label = Some(format!("Nama akun paling banyak {max} karakter."));
         }
         Some(Ok(AccountOutcome::LabelTaken)) => {
             errors.label = Some(format!(

@@ -18,7 +18,7 @@ use crate::components::IconName;
 pub enum KeyProvider {
     Anthropic,
     Fal,
-    /// Google Gemini: Nano Banana 2 stills.
+    /// Google Gemini: Nano Banana 2 stills and Omni Flash Motion Clips.
     Google,
     ElevenLabs,
     /// Azure Speech: a key and the region it works in.
@@ -61,7 +61,9 @@ impl KeyProvider {
         }
     }
 
-    /// Name in messages ("Key ElevenLabs valid dan tersimpan").
+    /// Name in messages ("Key ElevenLabs valid dan tersimpan"): the
+    /// browser's copy of `studio::Provider::name` (a test keeps them
+    /// equal).
     pub fn name(self) -> &'static str {
         match self {
             KeyProvider::Anthropic => "Anthropic",
@@ -80,7 +82,9 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Dipakai bila backend Claude = API key (lihat tab Claude)",
             KeyProvider::Fal => "Gambar & video generatif",
-            KeyProvider::Google => "Gambar (Nano Banana 2) · kredit Google AI Pro $10/bln",
+            KeyProvider::Google => {
+                "Gambar & Motion Clip (Nano Banana 2, Omni Flash) · kredit Google AI Pro $10/bln"
+            }
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
@@ -400,8 +404,13 @@ pub struct ProviderAccountsView {
 impl ProviderAccountsView {
     /// The account every call uses.
     pub fn active(&self) -> Option<&AccountView> {
-        self.accounts.iter().find(|account| account.active)
+        active_account(&self.accounts)
     }
+}
+
+/// The account of `accounts` every call uses.
+pub fn active_account(accounts: &[AccountView]) -> Option<&AccountView> {
+    accounts.iter().find(|account| account.active)
 }
 
 impl AccountView {
@@ -427,7 +436,11 @@ pub enum AccountOutcome {
     /// name) was given.
     Region,
     LabelMissing,
-    LabelTooLong,
+    /// The name is longer than `max` characters
+    /// (`studio::ACCOUNT_LABEL_MAX_CHARS`).
+    LabelTooLong {
+        max: usize,
+    },
     /// Another account of the provider has this name.
     LabelTaken,
     /// The provider refused the key, with its reason; nothing was saved.
@@ -447,11 +460,7 @@ pub enum AccountOutcome {
 }
 
 #[cfg(feature = "ssr")]
-fn account_view(account: studio::ProviderAccount) -> AccountView {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-    let day = account.created_at.to_offset(studio::SCHEDULE_OFFSET);
+pub(crate) fn account_view(account: studio::ProviderAccount) -> AccountView {
     let quota_warning = account.quota_warning();
     AccountView {
         id: account.id.get(),
@@ -461,12 +470,7 @@ fn account_view(account: studio::ProviderAccount) -> AccountView {
         quota_used_percent: account.quota_used_percent,
         quota_warning,
         region: account.region,
-        added: format!(
-            "{} {} {}",
-            day.day(),
-            MONTHS[usize::from(u8::from(day.month())) - 1],
-            day.year()
-        ),
+        added: crate::server::wib_date(account.created_at),
     }
 }
 
@@ -494,7 +498,9 @@ async fn outcome<T>(
         Err(E::Empty) => AccountOutcome::Empty,
         Err(E::Region) => AccountOutcome::Region,
         Err(E::LabelMissing) => AccountOutcome::LabelMissing,
-        Err(E::LabelTooLong) => AccountOutcome::LabelTooLong,
+        Err(E::LabelTooLong) => AccountOutcome::LabelTooLong {
+            max: studio::ACCOUNT_LABEL_MAX_CHARS,
+        },
         Err(E::LabelTaken) => AccountOutcome::LabelTaken,
         Err(E::Rejected { reason }) => AccountOutcome::Rejected { reason },
         Err(E::ProviderUnavailable { reason }) => AccountOutcome::Unavailable { reason },
@@ -585,4 +591,19 @@ pub async fn delete_provider_account(
 ) -> Result<AccountOutcome, ServerFnError> {
     let result = studio()?.delete_provider_account(id.into()).await;
     outcome(provider, result).await
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use super::KeyProvider;
+
+    #[test]
+    fn provider_names_are_studios() {
+        for provider in studio::Provider::ALL.into_iter().chain([
+            studio::Provider::Telegram,
+            studio::Provider::ClaudeSubscription,
+        ]) {
+            assert_eq!(KeyProvider::from(provider).name(), provider.name());
+        }
+    }
 }

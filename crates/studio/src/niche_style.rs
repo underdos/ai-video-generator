@@ -157,7 +157,6 @@ pub struct ImageModel {
     pub name: &'static str,
     /// One line on what the model is for, under its name in the picker.
     pub note: &'static str,
-    pub provider: MediaProvider,
 }
 
 /// The stills a video's image estimate counts.
@@ -169,7 +168,17 @@ pub const CHARACTER_STILLS_PER_VIDEO: u32 = 3;
 /// The frame the picker's estimates are priced at (9:16).
 const ESTIMATE_FRAME: (u32, u32) = (1080, 1920);
 
+/// The provider a qualified model id names (fal.ai for a bare one).
+fn provider_of(id: &str) -> MediaProvider {
+    ModelId::parse(id).map_or(MediaProvider::Fal, |id| id.provider())
+}
+
 impl ImageModel {
+    /// Who makes the model's stills, from its id.
+    pub fn provider(&self) -> MediaProvider {
+        provider_of(self.id)
+    }
+
     /// What the stills of one video cost on this model, at list prices:
     /// [`STILLS_PER_VIDEO`] stills, [`CHARACTER_STILLS_PER_VIDEO`] of them
     /// with a Character Reference. Prices come from the provider adapter.
@@ -190,43 +199,36 @@ pub const IMAGE_MODELS: [ImageModel; 7] = [
         id: "fal:fal-ai/flux-2",
         name: "FLUX.2 Dev",
         note: "Still biasa · Character lewat Seedream 4.5 Edit",
-        provider: MediaProvider::Fal,
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1",
         name: "FLUX 1.1 Pro",
         note: "Kualitas tinggi · Character lewat Seedream 4.5 Edit",
-        provider: MediaProvider::Fal,
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1-ultra",
         name: "FLUX 1.1 Pro Ultra",
         note: "Kualitas tertinggi FLUX · Character lewat Seedream 4.5 Edit",
-        provider: MediaProvider::Fal,
     },
     ImageModel {
         id: "fal:fal-ai/flux/dev",
         name: "FLUX.1 Dev",
         note: "Character lewat Seedream 4.5 Edit",
-        provider: MediaProvider::Fal,
     },
     ImageModel {
         id: "fal:fal-ai/flux/schnell",
         name: "FLUX.1 Schnell",
         note: "Paling murah, kualitas terendah",
-        provider: MediaProvider::Fal,
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@1K",
         name: "Nano Banana 2",
         note: "Still & Character dalam satu model · 1K",
-        provider: MediaProvider::Google,
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@0.5K",
         name: "Nano Banana 2 · hemat",
         note: "Resolusi 0.5K, di-upscale ke 1080×1920",
-        provider: MediaProvider::Google,
     },
 ];
 
@@ -240,13 +242,17 @@ pub struct VideoModel {
     pub name: &'static str,
     /// One line on what the model is for, under its name in the picker.
     pub note: &'static str,
-    pub provider: MediaProvider,
 }
 
 /// The clip length a video model's estimate is for.
 pub const ESTIMATE_CLIP: Duration = Duration::from_secs(5);
 
 impl VideoModel {
+    /// Who makes the model's clips, from its id.
+    pub fn provider(&self) -> MediaProvider {
+        provider_of(self.id)
+    }
+
     /// What one [`ESTIMATE_CLIP`] clip costs on this model, at list
     /// prices from the provider adapter.
     pub fn estimate_per_clip(&self) -> Cost {
@@ -261,37 +267,31 @@ pub const VIDEO_MODELS: [VideoModel; 6] = [
         id: "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
         name: "Seedance 1.0 Pro Fast",
         note: "720p · klip 2–12 detik",
-        provider: MediaProvider::Fal,
     },
     VideoModel {
         id: "fal:fal-ai/kling-video/v2.1/standard/image-to-video",
         name: "Kling 2.1 Standard",
         note: "Klip 5 atau 10 detik",
-        provider: MediaProvider::Fal,
     },
     VideoModel {
         id: "fal:fal-ai/kling-video/v2.1/pro/image-to-video",
         name: "Kling 2.1 Pro",
         note: "Kualitas tinggi · klip 5 atau 10 detik",
-        provider: MediaProvider::Fal,
     },
     VideoModel {
         id: "fal:fal-ai/minimax/hailuo-02/standard/image-to-video",
         name: "Hailuo 02 Standard",
         note: "Klip 6 atau 10 detik",
-        provider: MediaProvider::Fal,
     },
     VideoModel {
         id: "google:gemini-omni-1.2-flash@360p",
         name: "Omni Flash 360p",
         note: "Klip 3–15 detik sepanjang Scene · di-upscale ke 1080×1920",
-        provider: MediaProvider::Google,
     },
     VideoModel {
         id: "google:gemini-omni-1.2-flash@720p",
         name: "Omni Flash 720p",
         note: "Klip 3–15 detik sepanjang Scene · kualitas lebih tinggi",
-        provider: MediaProvider::Google,
     },
 ];
 

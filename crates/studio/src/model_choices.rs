@@ -48,37 +48,40 @@ impl Studio {
                 .active_account(provider.key_provider())
                 .await?
                 .map(|account| account.label);
-            images.push(ModelGroup {
-                provider,
-                account: account.clone(),
-                models: IMAGE_MODELS
-                    .iter()
-                    .filter(|model| model.provider == provider)
-                    .map(|model| ModelChoice {
-                        id: model.id,
-                        name: model.name,
-                        note: model.note,
-                        estimate: model.estimate_per_video(),
-                    })
-                    .collect(),
-            });
-            video.push(ModelGroup {
-                provider,
-                account,
-                models: VIDEO_MODELS
-                    .iter()
-                    .filter(|model| model.provider == provider)
-                    .map(|model| ModelChoice {
-                        id: model.id,
-                        name: model.name,
-                        note: model.note,
-                        estimate: model.estimate_per_clip(),
-                    })
-                    .collect(),
-            });
+            let image_choices = IMAGE_MODELS
+                .iter()
+                .filter(|model| model.provider() == provider)
+                .map(|model| choice(model.id, model.name, model.note, model.estimate_per_video()));
+            let video_choices = VIDEO_MODELS
+                .iter()
+                .filter(|model| model.provider() == provider)
+                .map(|model| choice(model.id, model.name, model.note, model.estimate_per_clip()));
+            images.extend(group(provider, &account, image_choices));
+            video.extend(group(provider, &account, video_choices));
         }
-        images.retain(|group| !group.models.is_empty());
-        video.retain(|group| !group.models.is_empty());
         Ok(ModelChoices { images, video })
     }
+}
+
+fn choice(id: &'static str, name: &'static str, note: &'static str, estimate: Cost) -> ModelChoice {
+    ModelChoice {
+        id,
+        name,
+        note,
+        estimate,
+    }
+}
+
+/// `provider`'s group of `models`; `None` when it has none of the kind.
+fn group(
+    provider: MediaProvider,
+    account: &Option<String>,
+    models: impl Iterator<Item = ModelChoice>,
+) -> Option<ModelGroup> {
+    let models: Vec<ModelChoice> = models.collect();
+    (!models.is_empty()).then(|| ModelGroup {
+        provider,
+        account: account.clone(),
+        models,
+    })
 }

@@ -1,7 +1,9 @@
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::provider_accounts::{AccountFields, DeleteConfirm, Open, form_errors};
+use super::provider_accounts::{
+    AccountFields, AccountRow, DeleteConfirm, Open, RowStatus, form_errors,
+};
 use super::settings_tabs::{SettingsTab, SettingsTabs};
 use crate::api_keys::{
     AccountOutcome, ActivateProviderAccount, AddProviderAccount, DeleteProviderAccount,
@@ -12,7 +14,7 @@ use crate::claude_settings::{
     load_claude_settings,
 };
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName, Segment,
+    Alert, AlertTone, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName, Segment,
     SegmentedControl, ToastHost, TopBar,
 };
 
@@ -265,11 +267,17 @@ fn TokenAccounts(
             .with(|s| s.accounts.clone())
             .into_iter()
             .map(|account| match open.get() {
-                Open::Edit(editing) if editing == account.id => {
+                Open::Edit(editing) if editing == account.account.id => {
                     view! { <EditTokenForm account open done /> }.into_any()
                 }
-                Open::Delete(deleting) if deleting == account.id => view! {
-                    <DeleteConfirm id=account.id label=account.label delete provider=PROVIDER open />
+                Open::Delete(deleting) if deleting == account.account.id => view! {
+                    <DeleteConfirm
+                        id=account.account.id
+                        label=account.account.label
+                        delete
+                        provider=PROVIDER
+                        open
+                    />
                 }
                 .into_any(),
                 _ => view! { <TokenRow account activate open problem /> }.into_any(),
@@ -313,7 +321,8 @@ fn TokenAccounts(
     }
 }
 
-/// `FXgw1` (active) / `dfD9v` (inactive) · one saved token.
+/// `FXgw1` (active) / `dfD9v` (inactive) · one saved token: an account
+/// row with the token's status and expiry.
 #[component]
 fn TokenRow(
     account: ClaudeAccountView,
@@ -321,117 +330,21 @@ fn TokenRow(
     open: RwSignal<Open>,
     problem: RwSignal<Option<String>>,
 ) -> impl IntoView {
-    let id = account.id;
-    let pending = activate.pending();
-    let activate_this = move |_| {
-        problem.set(None);
-        activate.dispatch(ActivateProviderAccount {
-            provider: PROVIDER,
-            id,
-        });
+    let ClaudeAccountView {
+        account,
+        status,
+        expires,
+    } = account;
+    let status = match status {
+        TokenStatusView::Missing => RowStatus::new(BadgeTone::Danger, "Tidak terbaca"),
+        TokenStatusView::Valid { .. } => RowStatus::new(BadgeTone::Success, "Valid"),
+        TokenStatusView::LimitReached { at } => RowStatus::new(
+            BadgeTone::Warning,
+            format!("Batas tercapai · reset {at} WIB"),
+        ),
     };
-    let (pencil_id, row_class) = if account.active {
-        (
-            "FXgw1",
-            "bg-[var(--accent-soft)] border-[color:var(--accent-border)]",
-        )
-    } else {
-        (
-            "dfD9v",
-            "bg-[var(--bg-raised)] border-[color:var(--border)]",
-        )
-    };
-    let status = match &account.status {
-        TokenStatusView::Missing => {
-            view! { <Badge tone=BadgeTone::Danger label="Tidak terbaca" /> }
-        }
-        TokenStatusView::Valid { .. } => view! { <Badge tone=BadgeTone::Success label="Valid" /> },
-        TokenStatusView::LimitReached { at } => {
-            let label = format!("Batas tercapai · reset {at} WIB");
-            view! { <Badge tone=BadgeTone::Warning label /> }
-        }
-    };
-    let label = account.label.clone();
-    let radio = if account.active {
-        view! {
-            <span
-                role="img"
-                aria-label="Token aktif"
-                class="size-[18px] shrink-0 rounded-[var(--radius-pill)] border-[5px] border-[color:var(--accent)] bg-[var(--on-accent)]"
-            ></span>
-        }
-        .into_any()
-    } else {
-        view! {
-            <button
-                type="button"
-                aria-label=format!("Aktifkan {label}")
-                disabled=pending
-                on:click=activate_this
-                class="size-[18px] shrink-0 cursor-pointer rounded-[var(--radius-pill)] border border-[color:var(--border-strong)] bg-[var(--surface)]"
-            ></button>
-        }
-        .into_any()
-    };
-    view! {
-        <div
-            data-pencil-id=pencil_id
-            class=format!(
-                "flex w-full items-center gap-[12px] rounded-[var(--radius-md)] border px-[12px] py-[10px] {row_class}",
-            )
-        >
-            {radio}
-            <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
-                <div class="flex items-center gap-[8px]">
-                    <p class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]">
-                        {account.label.clone()}
-                    </p>
-                    {account.active.then(|| view! { <Badge tone=BadgeTone::Accent label="Aktif" /> })}
-                </div>
-                <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
-                    {format!("Ditambahkan {} · berlaku s.d. {}", account.added, account.expires)}
-                </p>
-            </div>
-            <span class="font-mono text-[length:var(--text-xs)] text-[color:var(--text-secondary)]">
-                {account.masked.clone().unwrap_or_else(|| "—".to_owned())}
-            </span>
-            {status}
-            {(!account.active)
-                .then(|| {
-                    view! {
-                        <Button
-                            kind=ButtonKind::Secondary
-                            size=ButtonSize::Sm
-                            disabled=pending
-                            on:click=activate_this
-                        >
-                            "Aktifkan"
-                        </Button>
-                    }
-                })}
-            <Button
-                kind=ButtonKind::Secondary
-                size=ButtonSize::Sm
-                on:click=move |_| {
-                    problem.set(None);
-                    open.set(Open::Edit(id));
-                }
-            >
-                "Ganti token"
-            </Button>
-            <button
-                type="button"
-                aria-label=format!("Hapus token {}", account.label)
-                on:click=move |_| {
-                    problem.set(None);
-                    open.set(Open::Delete(id));
-                }
-                class="inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-pill)] px-[10px] py-[6px] text-[color:var(--text-secondary)]"
-            >
-                <Icon name=IconName::Trash2 size=14 />
-            </button>
-        </div>
-    }
+    let detail = format!("Ditambahkan {} · berlaku s.d. {expires}", account.added);
+    view! { <AccountRow account activate provider=PROVIDER open problem detail status /> }
 }
 
 /// "Tambah token": a name and a token, tested with the Claude CLI before
@@ -482,7 +395,7 @@ fn EditTokenForm(
     done: Callback<String>,
 ) -> impl IntoView {
     let action = ServerAction::<EditProviderAccount>::new();
-    let label = RwSignal::new(account.label.clone());
+    let label = RwSignal::new(account.account.label.clone());
     let key = RwSignal::new(String::new());
     let region = RwSignal::new(String::new());
     Effect::new(move |_| {
@@ -495,7 +408,7 @@ fn EditTokenForm(
         <ActionForm action attr:class="contents">
             <AccountFields
                 provider=PROVIDER
-                title=format!("Ganti token · {}", account.label)
+                title=format!("Ganti token · {}", account.account.label)
                 label
                 key
                 region
@@ -504,7 +417,7 @@ fn EditTokenForm(
                 errors
                 testing=action.pending()
                 open
-                id=Some(account.id)
+                id=Some(account.account.id)
             />
         </ActionForm>
     }

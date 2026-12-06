@@ -5,7 +5,10 @@
 //! [`crate::video::VideoRouter`]) send each request to the adapter its
 //! prefix names, with the provider's own model id.
 
-use crate::Provider;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::{Provider, ProviderError};
 
 /// Who makes a Niche's stills or Motion Clips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,10 +37,7 @@ impl MediaProvider {
 
     /// The provider's name for the Operator.
     pub fn title(self) -> &'static str {
-        match self {
-            MediaProvider::Fal => "fal.ai",
-            MediaProvider::Google => "Google Gemini",
-        }
+        self.key_provider().name()
     }
 
     /// Whose key (Provider Account) the provider's calls use.
@@ -99,6 +99,46 @@ impl ModelId {
 impl std::fmt::Display for ModelId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.provider.slug(), self.name)
+    }
+}
+
+/// The adapters of a routing generator ([`crate::image::ImageRouter`],
+/// [`crate::video::VideoRouter`]), one per model provider.
+pub(crate) struct Routes<A: ?Sized> {
+    adapters: HashMap<MediaProvider, Arc<A>>,
+}
+
+impl<A: ?Sized> Default for Routes<A> {
+    fn default() -> Self {
+        Self {
+            adapters: HashMap::new(),
+        }
+    }
+}
+
+impl<A: ?Sized> Clone for Routes<A> {
+    fn clone(&self) -> Self {
+        Self {
+            adapters: self.adapters.clone(),
+        }
+    }
+}
+
+impl<A: ?Sized> Routes<A> {
+    /// `adapter` makes `provider`'s models.
+    pub fn insert(&mut self, provider: MediaProvider, adapter: Arc<A>) {
+        self.adapters.insert(provider, adapter);
+    }
+
+    /// The adapter of the provider the qualified `model` names, and the
+    /// parsed id. `kind` (`image`, `video`) names what is made in errors.
+    pub fn route(&self, model: &str, kind: &str) -> Result<(&Arc<A>, ModelId), ProviderError> {
+        let id = ModelId::parse(model)
+            .ok_or_else(|| ProviderError::fatal(format!("unknown {kind} model {model:?}")))?;
+        let adapter = self.adapters.get(&id.provider()).ok_or_else(|| {
+            ProviderError::fatal(format!("no {kind} adapter for {}", id.provider().title()))
+        })?;
+        Ok((adapter, id))
     }
 }
 
