@@ -15,6 +15,7 @@ pub mod alignment;
 pub mod claude;
 pub mod image;
 pub mod keys;
+pub mod media_model;
 pub mod music;
 pub mod quality;
 pub mod research;

@@ -22,14 +22,15 @@ use std::sync::Arc;
 use providers::Providers;
 use providers::alignment::ElevenLabsAligner;
 use providers::claude::{ClaudeBackends, ClaudeCli};
-use providers::image::FalImages;
+use providers::image::{FalImages, ImageRouter};
 use providers::keys::HttpKeyValidator;
 use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
 use providers::sound_effects::ElevenLabsSoundEffects;
 use providers::speech::{AzureSpeech, ElevenLabsSpeech};
 use providers::telegram::HttpTelegram;
-use providers::video::FalVideo;
+use providers::media_model::MediaProvider;
+use providers::video::{FalVideo, VideoRouter};
 use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog};
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
@@ -112,13 +113,19 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             studio.key_store(),
         )),
         writer: Arc::new(claude.clone()),
-        images: Arc::new(FalImages::new(
-            &config.provider_endpoints,
-            studio.key_store(),
+        images: Arc::new(ImageRouter::new().with(
+            MediaProvider::Fal,
+            Arc::new(FalImages::new(
+                &config.provider_endpoints,
+                studio.key_store(),
+            )),
         )),
-        video: Arc::new(FalVideo::new(
-            &config.provider_endpoints,
-            studio.key_store(),
+        video: Arc::new(VideoRouter::new().with(
+            MediaProvider::Fal,
+            Arc::new(FalVideo::new(
+                &config.provider_endpoints,
+                studio.key_store(),
+            )),
         )),
         quality: Arc::new(claude.clone()),
         music: Arc::new(ElevenLabsMusic::new(

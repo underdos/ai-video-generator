@@ -243,12 +243,12 @@ async fn saving_the_style_tab_reaches_studio() {
     let library = Library::new();
     let mut style = json!({
         "visual_style": "documentary",
-        "image_model": "fal-ai/flux/dev",
+        "image_model": "fal:fal-ai/flux/dev",
         "narrator_voice": { "id": "Xb7hH8MSUJpSbSDYk0k2", "name": "Budi Narator" },
         "captions": false,
         "caption_style": "minimal",
         "music_folder": library.0.display().to_string(),
-        "video_model": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+        "video_model": "fal:fal-ai/minimax/hailuo-02/standard/image-to-video",
         "quality_check": false,
         "quality_check_attempts": 2,
     });
@@ -257,7 +257,7 @@ async fn saving_the_style_tab_reaches_studio() {
     assert_eq!(saved.status, 200, "{saved:?}");
     let stored = studio.niche(id).await.unwrap().unwrap().style;
     assert_eq!(stored.visual_style, VisualStyle::Documentary);
-    assert_eq!(stored.image_model, "fal-ai/flux/dev");
+    assert_eq!(stored.image_model, "fal:fal-ai/flux/dev");
     assert_eq!(
         stored.narrator_voice.map(|voice| voice.name).as_deref(),
         Some("Budi Narator")
@@ -267,7 +267,7 @@ async fn saving_the_style_tab_reaches_studio() {
     assert_eq!(stored.music_folder, Some(library.0.clone()));
     assert_eq!(
         stored.video_model.as_deref(),
-        Some("fal-ai/minimax/hailuo-02/standard/image-to-video")
+        Some("fal:fal-ai/minimax/hailuo-02/standard/image-to-video")
     );
     assert_eq!(
         stored.quality_check,

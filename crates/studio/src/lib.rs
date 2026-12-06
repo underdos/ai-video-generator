@@ -16,6 +16,7 @@ mod dashboard;
 mod final_video;
 mod idea_backlog;
 mod idea_gate;
+mod model_choices;
 mod music_library;
 mod narrator_voices;
 mod niche_music;
@@ -70,10 +71,12 @@ pub use niche_music::{
     Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
     generated_music_cost,
 };
+pub use model_choices::{ModelChoice, ModelChoices, ModelGroup};
 pub use niche_style::{
-    CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, IMAGE_MODELS, ImageModel, NarratorVoice,
-    NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS, QualityCheckSettings,
-    SaveNicheStyleError, VIDEO_MODELS, VideoModel, VisualStyle,
+    CHARACTER_STILLS_PER_VIDEO, CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, ESTIMATE_CLIP,
+    IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
+    QUALITY_CHECK_ATTEMPTS, QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError,
+    VIDEO_MODELS, VideoModel, VisualStyle,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
@@ -93,6 +96,7 @@ pub use provider_slots::ProviderConcurrency;
 pub use providers::ProviderError;
 pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
 pub use providers::keys::Provider;
+pub use providers::media_model::{MediaProvider, ModelId};
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{
     Chat as TelegramChat, Message as TelegramMessage, Update as TelegramUpdate,

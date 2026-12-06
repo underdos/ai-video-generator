@@ -5,11 +5,14 @@
 
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
+use std::time::Duration;
+
+use providers::media_model::{MediaProvider, ModelId};
 
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
-use crate::{Error, MusicLibraryProblem, NicheId, Studio};
+use crate::{Cost, Error, MusicLibraryProblem, NicheId, Studio};
 
 /// How many Motion Clip attempts a Niche may give a Scene.
 pub const QUALITY_CHECK_ATTEMPTS: RangeInclusive<u8> = 1..=5;
@@ -145,57 +148,127 @@ impl CaptionStyle {
     }
 }
 
-/// A fal.ai image model a Niche can use (US 18).
+/// A Niche's image model (spec #1 US 18, spec #54 US 16–22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImageModel {
-    /// fal.ai endpoint id, e.g. `fal-ai/flux-pro/v1.1`.
+    /// Provider-qualified model id, e.g. `fal:fal-ai/flux-2`
+    /// ([`providers::media_model::ModelId`]).
     pub id: &'static str,
     pub name: &'static str,
+    /// One line on what the model is for, under its name in the picker.
+    pub note: &'static str,
+    pub provider: MediaProvider,
 }
 
-/// The image models the editor offers, best quality first. Prices come
-/// from the fal.ai adapter, not from here.
-pub const IMAGE_MODELS: [ImageModel; 4] = [
+/// The stills a video's image estimate counts.
+pub const STILLS_PER_VIDEO: u32 = 10;
+/// How many of [`STILLS_PER_VIDEO`] show a Character, so they are made
+/// from Character References.
+pub const CHARACTER_STILLS_PER_VIDEO: u32 = 3;
+
+/// The frame the picker's estimates are priced at (9:16).
+const ESTIMATE_FRAME: (u32, u32) = (1080, 1920);
+
+impl ImageModel {
+    /// What the stills of one video cost on this model, at list prices:
+    /// [`STILLS_PER_VIDEO`] stills, [`CHARACTER_STILLS_PER_VIDEO`] of them
+    /// with a Character Reference. Prices come from the provider adapter.
+    pub fn estimate_per_video(&self) -> Cost {
+        let (width, height) = ESTIMATE_FRAME;
+        let price = |references| {
+            providers::image::list_price(self.id, width, height, references)
+                .unwrap_or(Cost::ZERO)
+        };
+        let plain = STILLS_PER_VIDEO - CHARACTER_STILLS_PER_VIDEO;
+        price(0) * i64::from(plain) + price(1) * i64::from(CHARACTER_STILLS_PER_VIDEO)
+    }
+}
+
+/// The image models the editor offers, grouped by provider, the default
+/// first.
+pub const IMAGE_MODELS: [ImageModel; 5] = [
     ImageModel {
-        id: "fal-ai/flux-pro/v1.1",
+        id: "fal:fal-ai/flux-2",
+        name: "FLUX.2 Dev",
+        note: "Still biasa · Character lewat Seedream 4.5 Edit",
+        provider: MediaProvider::Fal,
+    },
+    ImageModel {
+        id: "fal:fal-ai/flux-pro/v1.1",
         name: "FLUX 1.1 Pro",
+        note: "Kualitas tinggi · Character lewat Seedream 4.5 Edit",
+        provider: MediaProvider::Fal,
     },
     ImageModel {
-        id: "fal-ai/flux-pro/v1.1-ultra",
+        id: "fal:fal-ai/flux-pro/v1.1-ultra",
         name: "FLUX 1.1 Pro Ultra",
+        note: "Kualitas tertinggi FLUX · Character lewat Seedream 4.5 Edit",
+        provider: MediaProvider::Fal,
     },
     ImageModel {
-        id: "fal-ai/flux/dev",
+        id: "fal:fal-ai/flux/dev",
         name: "FLUX.1 Dev",
+        note: "Character lewat Seedream 4.5 Edit",
+        provider: MediaProvider::Fal,
     },
     ImageModel {
-        id: "fal-ai/flux/schnell",
-        name: "FLUX.1 Schnell · paling murah",
+        id: "fal:fal-ai/flux/schnell",
+        name: "FLUX.1 Schnell",
+        note: "Paling murah, kualitas terendah",
+        provider: MediaProvider::Fal,
     },
 ];
 
-/// A fal.ai video model a Niche can make Motion Clips with (US 18).
+/// A video model a Niche can make Motion Clips with (spec #1 US 18,
+/// spec #54 US 18–22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoModel {
-    /// fal.ai endpoint id, e.g. `fal-ai/kling-video/v2.1/standard/image-to-video`.
+    /// Provider-qualified model id, e.g.
+    /// `fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video`.
     pub id: &'static str,
     pub name: &'static str,
+    /// One line on what the model is for, under its name in the picker.
+    pub note: &'static str,
+    pub provider: MediaProvider,
 }
 
-/// The video models the editor offers, the default first. Prices and clip
-/// lengths come from the fal.ai adapter, not from here.
-pub const VIDEO_MODELS: [VideoModel; 3] = [
+/// The clip length a video model's estimate is for.
+pub const ESTIMATE_CLIP: Duration = Duration::from_secs(5);
+
+impl VideoModel {
+    /// What one [`ESTIMATE_CLIP`] clip costs on this model, at list
+    /// prices from the provider adapter.
+    pub fn estimate_per_clip(&self) -> Cost {
+        providers::video::list_price(self.id, ESTIMATE_CLIP).unwrap_or(Cost::ZERO)
+    }
+}
+
+/// The video models the editor offers, grouped by provider, the default
+/// first. Clip lengths come from the provider adapter, not from here.
+pub const VIDEO_MODELS: [VideoModel; 4] = [
     VideoModel {
-        id: "fal-ai/kling-video/v2.1/standard/image-to-video",
+        id: "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
+        name: "Seedance 1.0 Pro Fast",
+        note: "720p · klip 2–12 detik",
+        provider: MediaProvider::Fal,
+    },
+    VideoModel {
+        id: "fal:fal-ai/kling-video/v2.1/standard/image-to-video",
         name: "Kling 2.1 Standard",
+        note: "Klip 5 atau 10 detik",
+        provider: MediaProvider::Fal,
     },
     VideoModel {
-        id: "fal-ai/kling-video/v2.1/pro/image-to-video",
+        id: "fal:fal-ai/kling-video/v2.1/pro/image-to-video",
         name: "Kling 2.1 Pro",
+        note: "Kualitas tinggi · klip 5 atau 10 detik",
+        provider: MediaProvider::Fal,
     },
     VideoModel {
-        id: "fal-ai/minimax/hailuo-02/standard/image-to-video",
-        name: "Hailuo 02 Standard · paling murah",
+        id: "fal:fal-ai/minimax/hailuo-02/standard/image-to-video",
+        name: "Hailuo 02 Standard",
+        note: "Klip 6 atau 10 detik",
+        provider: MediaProvider::Fal,
     },
 ];
 
@@ -214,7 +287,7 @@ pub struct NarratorVoice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NicheStyle {
     pub visual_style: VisualStyle,
-    /// fal.ai endpoint id of the image model, one of [`IMAGE_MODELS`].
+    /// Provider-qualified id of the image model, one of [`IMAGE_MODELS`].
     pub image_model: String,
     /// `None` until the Operator picks one.
     pub narrator_voice: Option<NarratorVoice>,
@@ -223,7 +296,7 @@ pub struct NicheStyle {
     pub caption_style: CaptionStyle,
     /// The local, mood-tagged music library Background Music is picked from.
     pub music_folder: Option<PathBuf>,
-    /// fal.ai endpoint id of the video model, one of [`VIDEO_MODELS`];
+    /// Provider-qualified id of the video model, one of [`VIDEO_MODELS`];
     /// `None` makes every Scene an Animated Still.
     pub video_model: Option<String>,
     /// Whether and how hard each Scene visual is Quality Checked.
@@ -231,8 +304,8 @@ pub struct NicheStyle {
 }
 
 impl Default for NicheStyle {
-    /// Sinematik Gelap on FLUX 1.1 Pro with Motion Clips by Kling 2.1
-    /// Standard, no Narrator voice yet, Bold Pop Captions on, and no music
+    /// Sinematik Gelap on FLUX.2 Dev with Motion Clips by Seedance 1.0 Pro
+    /// Fast, no Narrator voice yet, Bold Pop Captions on, and no music
     /// library.
     fn default() -> Self {
         Self {
@@ -327,6 +400,11 @@ impl Studio {
 
     /// Checks every rule of `style`; the music library is looked at on disk.
     async fn validated(&self, style: NicheStyle) -> Result<NicheStyle, SaveNicheStyleError> {
+        let style = NicheStyle {
+            image_model: qualified_model(&style.image_model),
+            video_model: style.video_model.as_deref().map(qualified_model),
+            ..style
+        };
         let mut problems = Vec::new();
         if !IMAGE_MODELS
             .iter()
@@ -392,4 +470,11 @@ pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {
                 .unwrap_or(DEFAULT_QUALITY_CHECK_ATTEMPTS),
         },
     })
+}
+
+/// `id` with its provider: a bare fal.ai endpoint (as stored before spec
+/// #54) gains `fal:`. An id no provider claims stays as it is, to be
+/// refused.
+fn qualified_model(id: &str) -> String {
+    ModelId::parse(id).map_or_else(|| id.to_owned(), |id| id.to_string())
 }
