@@ -13,3 +13,13 @@ condition = "AND"
 paths = ['''\.pen$''']
 regexTarget = "match"
 regexes = ['''fileToken"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''']
+
+# Recorded Gemini API fixtures (spec #54) carry `nextPageToken` values. They are
+# base64 page cursors (e.g. "models/gemini-3.1-flash-image"), not credentials,
+# but `generic-api-key` matches them. Allow only that key, only in those fixtures.
+[[allowlists]]
+description = "Gemini page cursors in recorded test fixtures"
+condition = "AND"
+paths = ['''crates/providers/tests/recorded/google/.*\.json$''']
+regexTarget = "match"
+regexes = ['''nextPageToken"\s*:\s*"[A-Za-z0-9+/=]+"''']
