@@ -25,9 +25,11 @@ S7 row in `design/ai-video-studio.pen`: S7-01 `cYlQv`, S7-02 `pa3h5`, S7-03 `GY1
 - 62 Live check (Operator, ready-for-human) <- 61
 
 ## Status
-Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7).
+Merged: #55 (7a677fa), #57 (769e03f), #56 (26151b6), #59 (cc0f73f), #58 (31b88f7), #61 (45ce56c, pending #60 check).
 
-In progress: #60 and #61 (#61 unblocked from #60 on 2026-12-06: docs only). Then code review.
+Merged: #61 manual (45ce56c), kept open until checked against #60's labels and the Google key row text.
+
+In progress: #60. Then code review.
 
 ## Decisions made by implementers, for the user to review
 - **#55, labels:** unique ignoring case, at most 40 characters.
