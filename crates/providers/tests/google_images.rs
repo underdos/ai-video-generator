@@ -138,7 +138,7 @@ async fn the_hemat_variant_asks_for_0_5k_and_costs_less() {
 
     assert_eq!(
         sent_body(&server).await["response_format"],
-        json!({"type": "image", "aspect_ratio": "9:16", "image_size": "0.5K"})
+        json!({"type": "image", "aspect_ratio": "9:16", "image_size": "512"})
     );
     assert_eq!(billed.cost, Cost::from_micros(45_000));
     assert_eq!(quoted, billed.cost);

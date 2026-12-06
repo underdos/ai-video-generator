@@ -27,11 +27,13 @@ use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 /// Nano Banana 2, the only Google image model a Niche can choose.
 const MODEL: &str = "gemini-3.1-flash-image";
 
-/// The output sizes a Niche can choose, as Google names them (uppercase:
-/// Google rejects `1k`), with their list price per image.
-const SIZES: [(&str, Cost); 2] = [
-    ("1K", Cost::from_micros(67_000)),
-    ("0.5K", Cost::from_micros(45_000)),
+/// The output sizes a Niche can choose: the size as a model id names it,
+/// the `image_size` value Google takes for it (uppercase: Google rejects
+/// `1k`; the smallest size is `512`, not `0.5K`, which Google rejects), and
+/// its list price per image.
+const SIZES: [(&str, &str, Cost); 2] = [
+    ("1K", "1K", Cost::from_micros(67_000)),
+    ("0.5K", "512", Cost::from_micros(45_000)),
 ];
 
 /// The size of a model id without one.
@@ -44,7 +46,8 @@ const MAX_REFERENCES: usize = 4;
 /// Nano Banana 2 at one output size.
 #[derive(Debug, Clone, Copy)]
 struct Variant {
-    size: &'static str,
+    /// The `image_size` value sent to Google.
+    image_size: &'static str,
     price: Cost,
 }
 
@@ -60,8 +63,8 @@ fn variant(model_id: &str) -> Option<Variant> {
     }
     SIZES
         .iter()
-        .find(|(name, _)| *name == size)
-        .map(|&(size, price)| Variant { size, price })
+        .find(|(name, _, _)| *name == size)
+        .map(|&(_, image_size, price)| Variant { image_size, price })
 }
 
 /// What an image of `model_id` costs; zero for one the adapter refuses.
@@ -101,7 +104,7 @@ impl GoogleImages {
             "response_format": {
                 "type": "image",
                 "aspect_ratio": aspect_ratio(request.width, request.height),
-                "image_size": variant.size,
+                "image_size": variant.image_size,
             },
         });
         let key = self.interactions.key().await?;

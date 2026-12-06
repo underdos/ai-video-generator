@@ -54,7 +54,7 @@ Api-Revision: 2026-05-20
 ```
 
 - Reference images are extra `image` parts. Limits: "Up to 4 images of characters to maintain character consistency", up to 10 of objects, 14 in total. Inline data is capped at about 14 MB raw (20 MB request body).
-- `image_size` is `0.5K`, `1K` (default), `2K` or `4K`, uppercase ("Lowercase parameters (e.g., 1k) will be rejected"). 0.5K exists only on `gemini-3.1-flash-image`.
+- `image_size` is `512`, `1K` (default), `2K` or `4K`, uppercase ("Lowercase parameters (e.g., 1k) will be rejected"). The smallest size is called 0.5K in the docs, but the API takes it only as `512`. In prod on 2026-12-07, `0.5K` was rejected with "400 Bad Request: The value '0.5K' is not supported for 'response_format.image_size'. Supported values: '512', '1K', '2K', '4K'." The model id keeps `@0.5K`, and the adapter sends `512`. 512 exists only on `gemini-3.1-flash-image`.
 - `9:16` is accepted (verified by #58, see below). At 9:16, 0.5K is 384×688 and 1K is 768×1376.
 - Response: a `steps` array; the step with `type: "model_output"` holds a content block with `type: "image"` and base64 `data`.
 
