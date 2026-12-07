@@ -9,7 +9,6 @@ use sqlx::Row;
 
 use super::{StepContext, StepError, StepOutcome};
 use crate::AssetKind;
-use crate::Provider;
 
 /// How many thumbnail options the Operator chooses from.
 const THUMBNAIL_OPTIONS: usize = 3;
@@ -58,7 +57,7 @@ pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError>
                 transcript: transcript.join(" "),
             };
             let billed = ctx
-                .paid(Provider::Anthropic)
+                .paid_writer()
                 .await?
                 .writer
                 .write_publish_kit(&brief)

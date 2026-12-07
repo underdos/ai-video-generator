@@ -24,6 +24,7 @@ use providers::alignment::ElevenLabsAligner;
 use providers::claude::{ClaudeBackends, ClaudeCli};
 use providers::image::{FalImages, GoogleImages, ImageRouter, RunwareImages};
 use providers::keys::HttpKeyValidator;
+use providers::language_models::LanguageModels;
 use providers::media_model::MediaProvider;
 use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
@@ -112,7 +113,12 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints.azure_speech,
             studio.key_store(),
         )),
-        writer: Arc::new(claude.clone()),
+        // Penulisan goes to Claude or the active LLM Custom account, as
+        // Settings → Claude & LLM names; Riset always to Claude (ADR-0008).
+        writer: Arc::new(LanguageModels::on_claude(
+            studio.key_store(),
+            claude.clone(),
+        )),
         images: Arc::new(
             ImageRouter::new()
                 .with(

@@ -57,7 +57,9 @@ pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
-pub use claude_settings::{ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, wib_clock};
+pub use claude_settings::{
+    ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, LanguageModelError, wib_clock,
+};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use custom_llm::CustomLlmFields;
@@ -105,6 +107,7 @@ pub use providers::ProviderError;
 pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
 pub use providers::keys::ActiveAccount;
 pub use providers::keys::Provider;
+pub use providers::language_models::{LanguageModel, LanguageTask};
 pub use providers::media_model::{MediaProvider, ModelId};
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{

@@ -413,6 +413,7 @@ impl Studio {
                 step: Step::Recording.slug().to_owned(),
                 cost: billed.cost,
                 estimate: billed.estimate,
+                tokens: billed.tokens,
                 note: format!("Line {} · penyelarasan take", number.unwrap_or(0)),
             };
             ledger::record(&mut tx, &charge, now).await?;

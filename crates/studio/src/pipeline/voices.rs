@@ -339,12 +339,7 @@ async fn fit_story(ctx: &StepContext<'_>, total_ms: i64, target_ms: i64) -> Resu
         word_target: u32::try_from(word_target.max(i64::try_from(line_count).unwrap_or(1)))
             .unwrap_or(u32::MAX),
     };
-    let billed = ctx
-        .paid(crate::Provider::Anthropic)
-        .await?
-        .writer
-        .fit_story(&brief)
-        .await?;
+    let billed = ctx.paid_writer().await?.writer.fit_story(&brief).await?;
     let revised = &billed.value;
     let empty = revised.scenes.is_empty()
         || revised

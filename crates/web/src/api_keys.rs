@@ -531,6 +531,9 @@ pub enum AccountOutcome {
     NoJsonSchema {
         reason: String,
     },
+    /// The last LLM Custom account can't be deleted while Penulisan or
+    /// Quality Check uses LLM Custom.
+    LanguageModelInUse,
 }
 
 #[cfg(feature = "ssr")]
@@ -590,6 +593,7 @@ async fn outcome<T>(
             AccountOutcome::ModelMissing { model, available }
         }
         Err(E::NoJsonSchema { reason }) => AccountOutcome::NoJsonSchema { reason },
+        Err(E::LanguageModelInUse) => AccountOutcome::LanguageModelInUse,
         Err(E::Studio(error)) => return Err(internal(error)),
     })
 }

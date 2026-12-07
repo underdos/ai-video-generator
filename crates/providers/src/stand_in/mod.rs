@@ -39,7 +39,7 @@ use crate::writer::{
     FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
     SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
-use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError};
+use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError, Tokens};
 
 /// How a stand-in answers its next calls. Clones share one script.
 #[derive(Debug, Clone, Default)]
@@ -53,6 +53,8 @@ struct ScriptState {
     calls: u32,
     /// Bills successful calls as this provider, with this estimate.
     billed_as: Option<(Provider, Option<Cost>)>,
+    /// The tokens each successful call reports.
+    tokens: Option<Tokens>,
 }
 
 impl Script {
@@ -90,6 +92,12 @@ impl Script {
         self.lock().billed_as = Some((provider, estimate));
     }
 
+    /// Every successful call from now on reports using `tokens`, as an
+    /// LLM Custom server does.
+    pub fn report_tokens(&self, tokens: Tokens) {
+        self.lock().tokens = Some(tokens);
+    }
+
     /// What a successful call reports now.
     pub fn cost(&self) -> Cost {
         self.lock().cost
@@ -117,11 +125,13 @@ impl Script {
     ) -> Result<Billed<T>, ProviderError> {
         let cost = self.call()?;
         let (provider, estimate) = self.lock().billed_as.unwrap_or((provider, None));
+        let tokens = self.lock().tokens;
         Ok(Billed {
             value: value(),
             provider,
             cost,
             estimate,
+            tokens,
         })
     }
 
@@ -147,9 +157,26 @@ pub struct StandInWriter {
     publish_kit_briefs: Arc<Mutex<Vec<PublishKitBrief>>>,
     story_briefs: Arc<Mutex<Vec<StoryBrief>>>,
     speakers: Arc<Mutex<Vec<Option<String>>>>,
+    tasks: Arc<Mutex<Vec<&'static str>>>,
 }
 
 impl StandInWriter {
+    /// The writing tasks it was asked for, in order: `write_story`,
+    /// `check_story`, `fit_story`, `write_publish_kit`, `propose_ideas`.
+    pub fn tasks(&self) -> Vec<&'static str> {
+        self.tasks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn asked(&self, task: &'static str) {
+        self.tasks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(task);
+    }
+
     /// Every Story brief it was given (first Stories and revisions), in
     /// order.
     pub fn story_briefs(&self) -> Vec<StoryBrief> {
@@ -199,6 +226,7 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a StoryBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        self.asked("write_story");
         self.story_briefs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -223,6 +251,7 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
+        self.asked("fit_story");
         let result = self
             .script
             .bill(Provider::Anthropic, || fitted_story(brief));
@@ -233,6 +262,7 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a StoryCheckBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>> {
+        self.asked("check_story");
         let claims = self
             .claims
             .lock()
@@ -257,6 +287,7 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        self.asked("write_publish_kit");
         self.publish_kit_briefs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -273,6 +304,7 @@ impl Writer for StandInWriter {
         &'a self,
         brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
+        self.asked("propose_ideas");
         let result = self
             .script
             .bill(Provider::Anthropic, || placeholder_ideas(brief));

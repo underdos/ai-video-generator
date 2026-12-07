@@ -15,6 +15,7 @@ pub mod alignment;
 pub mod claude;
 pub mod image;
 pub mod keys;
+pub mod language_models;
 pub mod media_model;
 pub mod music;
 pub mod openai_compat;
@@ -221,6 +222,18 @@ pub struct Billed<T> {
     /// another way (the Claude subscription reports `total_cost_usd`).
     /// Information only: it is not spending.
     pub estimate: Option<Cost>,
+    /// The tokens a language model used, when the call reports them and
+    /// they are not already priced into `cost` (LLM Custom, billed at $0).
+    pub tokens: Option<Tokens>,
+}
+
+/// Tokens one language model call used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tokens {
+    /// Tokens of the request (system and user messages).
+    pub prompt: u32,
+    /// Tokens of the answer.
+    pub completion: u32,
 }
 
 impl<T> Billed<T> {
@@ -231,7 +244,14 @@ impl<T> Billed<T> {
             provider,
             cost,
             estimate: None,
+            tokens: None,
         }
+    }
+
+    /// The same bill, recording the `tokens` the call used.
+    pub fn with_tokens(mut self, tokens: Tokens) -> Self {
+        self.tokens = Some(tokens);
+        self
     }
 
     /// The same bill for another value.
@@ -241,6 +261,7 @@ impl<T> Billed<T> {
             provider: self.provider,
             cost: self.cost,
             estimate: self.estimate,
+            tokens: self.tokens,
         }
     }
 }
@@ -293,6 +314,27 @@ pub trait KeyStore: Send + Sync + 'static {
     /// Claude. Stores that keep no choice use the API key.
     fn claude_backend(&self) -> BoxFuture<'_, Result<claude::ClaudeBackend, ProviderError>> {
         Box::pin(async { Ok(claude::ClaudeBackend::ApiKey) })
+    }
+
+    /// Which language model does `task`, as the Operator chose in Settings
+    /// → Claude & LLM (spec #64, US 14). Read when each step runs. Stores
+    /// that keep no choice use Claude.
+    fn language_model(
+        &self,
+        task: language_models::LanguageTask,
+    ) -> BoxFuture<'_, Result<language_models::LanguageModel, ProviderError>> {
+        let _ = task;
+        Box::pin(std::future::ready(Ok(
+            language_models::LanguageModel::Claude,
+        )))
+    }
+
+    /// The active LLM Custom account: its endpoint, id and name, read
+    /// together. `None` when none is saved (or the store keeps none).
+    fn custom_llm(
+        &self,
+    ) -> BoxFuture<'_, Result<Option<openai_compat::CustomLlmAccount>, ProviderError>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 

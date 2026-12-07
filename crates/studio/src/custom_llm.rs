@@ -9,14 +9,14 @@
 //! commands.
 
 use providers::keys::Provider;
-use providers::openai_compat::{Endpoint, EndpointCheck, EndpointError};
+use providers::openai_compat::{CustomLlmAccount, Endpoint, EndpointCheck, EndpointError};
 
-use crate::Studio;
 use crate::api_keys::{
     ACCOUNT_COLUMNS, AccountRow, NewAccount, ProviderAccount, ProviderAccountError,
     ProviderAccountId, insert_account, label_taken, lock_provider, next_account_id, same_label,
     sealed_for, valid_label,
 };
+use crate::{Error, Studio};
 
 /// What the Operator enters for an LLM Custom account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +150,38 @@ impl Studio {
             "LLM Custom account edited"
         );
         self.provider_account(id).await
+    }
+
+    /// The active LLM Custom account with its endpoint, for the adapters
+    /// (spec #64, US 18): `None` when no account is saved, or this master
+    /// key cannot read its key.
+    pub(crate) async fn active_custom_llm(&self) -> Result<Option<CustomLlmAccount>, Error> {
+        let row: Option<AccountRow> = sqlx::query_as(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE provider = $1 AND active"
+        ))
+        .bind(Provider::CustomLlm.slug())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let (account, key) = self.open_account(row).await?;
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let endpoint = Endpoint::new(
+            account.base_url.as_deref().unwrap_or_default(),
+            account.model.as_deref().unwrap_or_default(),
+            Some(key.expose()),
+        )
+        .map_err(|error| {
+            Error::Internal(format!("LLM Custom account {}: {error}", account.id.get()))
+        })?;
+        Ok(Some(CustomLlmAccount {
+            id: account.id,
+            label: account.label,
+            endpoint,
+        }))
     }
 
     /// LLM Custom account `id` and its key (`None` when this master key

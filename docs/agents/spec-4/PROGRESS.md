@@ -31,9 +31,11 @@ S8 row in `design/ai-video-studio.pen`: S8-01 `taBso`, S8-02 `BtCy5`, S8-03 `u1d
 - 72 Live check (Operator, ready-for-human) <- 68, 69, 71, 67
 
 ## Status
-Merged: #65 (75da420), #68 (33fabae), #66 (3ce3098), #69 (3306726).
+Merged: #65 (75da420), #68 (33fabae), #66 (3ce3098), #69 (3306726), #70 (e617310).
 
-In progress: #70, #67. Next: #71 after #70, then code review.
+In progress: #67, #71. Next: code review.
+
+Deploy note: #70 added `extra_hosts: host.docker.internal:host-gateway` to the compose files. The server's `/opt/ai-video-generator/docker-compose.yml` is a separate copy and needs the same line.
 
 ## Decisions made by implementers, for the user to review
 - #65:
@@ -62,4 +64,10 @@ In progress: #70, #67. Next: #71 after #70, then code review.
   - **Restarts:** the task memory is in-process.
   - **Migration:** 0044.
   - **Manual:** §15.
+- #70:
+  - **Migration 0045:** `writer_model`, `quality_model` and token columns on `spending`.
+  - **Prompts:** shared in `providers::writer::prompts`.
+  - **Spending Limit:** LLM Custom calls are never held by the Monthly Spending Limit.
+  - **Compose:** `extra_hosts` added.
+  - **Manual:** ch. 16.
 - **Disk:** a full `cargo test --workspace` in a worktree filled the disk once, because each `app` test binary is about 1.3 GB. Run the `app` tests in batches and prune `target/`.

@@ -31,6 +31,7 @@ mod voices;
 use std::path::PathBuf;
 
 use providers::claude::ClaudeBackend;
+use providers::language_models::{LanguageModel, LanguageTask};
 use providers::{Billed, Capability, Cost, Provider, ProviderError, Providers};
 use queue::{Job, NewJob, Queue};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -137,6 +138,13 @@ impl Step {
     /// drop out of this list.
     pub fn free_on_claude_subscription(self) -> bool {
         matches!(self, Step::Idea | Step::Story | Step::PublishKit)
+    }
+
+    /// Whether every paid call the step makes is Penulisan, so it is free
+    /// while Penulisan runs on LLM Custom (spec #64, US 18). Research
+    /// (Idea) stays on Claude, so it is not one of them.
+    pub fn only_writes(self) -> bool {
+        matches!(self, Step::Story | Step::PublishKit)
     }
 
     /// Stable identifier, used in the database and job payloads.
@@ -317,8 +325,9 @@ impl Studio {
     /// Spending Limit: once the month's spending has reached it, the call
     /// is refused with [`StepError::SpendingLimit`], so the limit holds
     /// between the calls of a step as well as between jobs (US 68). Calls
-    /// that cost no money are never held: YouTube, and Claude on the
-    /// Operator's subscription (US 10). Dry Runs are never held either.
+    /// that cost no money are never held: YouTube, Claude on the
+    /// Operator's subscription (US 10), and LLM Custom (spec #64, US 18).
+    /// Dry Runs are never held either.
     pub(crate) async fn paid(
         &self,
         provider: Provider,
@@ -332,7 +341,7 @@ impl Studio {
         }
         let slot = self.provider_slots.take(provider).await;
         let free = match provider {
-            Provider::YouTube => true,
+            Provider::YouTube | Provider::CustomLlm => true,
             Provider::Anthropic => self.claude_backend().await? == ClaudeBackend::Subscription,
             _ => false,
         };
@@ -350,16 +359,23 @@ impl Studio {
 
     /// The spending jobs that run while the Monthly Spending Limit holds
     /// the rest: the steps whose calls are all free while Claude runs on
-    /// the Operator's subscription ([`Step::free_on_claude_subscription`]).
+    /// the Operator's subscription ([`Step::free_on_claude_subscription`]),
+    /// or, with Penulisan on LLM Custom, the steps that only write
+    /// ([`Step::only_writes`]).
     pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
-        if self.claude_backend().await? != ClaudeBackend::Subscription {
+        let free: fn(Step) -> bool = if self.claude_backend().await? == ClaudeBackend::Subscription
+        {
+            Step::free_on_claude_subscription
+        } else if self.language_model(LanguageTask::Writing).await? == LanguageModel::CustomLlm {
+            Step::only_writes
+        } else {
             return Ok(None);
-        }
+        };
         Ok(Some(queue::Unheld {
             kind: ADVANCE.to_owned(),
             payloads: Step::ALL
                 .into_iter()
-                .filter(|step| step.free_on_claude_subscription())
+                .filter(|step| free(*step))
                 .map(|step| serde_json::json!({ "step": step.slug() }))
                 .collect(),
         }))
@@ -388,6 +404,19 @@ impl<'a> StepContext<'a> {
     /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
     pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
         self.studio.paid(provider, self.production.dry_run).await
+    }
+
+    /// The providers for one Penulisan call (Story, Story check and fit,
+    /// Publish Kit), on the language model Settings names for it now:
+    /// Claude, or LLM Custom, which costs nothing and is never held by the
+    /// Monthly Spending Limit (spec #64, US 18). The writer routes the call
+    /// itself (`providers::language_models`).
+    pub async fn paid_writer(&self) -> Result<Paid<'_>, StepError> {
+        let provider = match self.studio.language_model(LanguageTask::Writing).await? {
+            LanguageModel::Claude => Provider::Anthropic,
+            LanguageModel::CustomLlm => Provider::CustomLlm,
+        };
+        self.paid(provider).await
     }
 
     /// The providers for one paid image call, on the provider of the
@@ -504,6 +533,7 @@ impl<'a> StepContext<'a> {
             step: self.step.slug().to_owned(),
             cost: billed.cost,
             estimate: billed.estimate,
+            tokens: billed.tokens,
             note: note.into(),
         };
         ledger::record(tx, &charge, self.now()).await
