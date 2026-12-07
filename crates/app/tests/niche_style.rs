@@ -384,6 +384,74 @@ async fn the_image_picker_offers_seedream_under_runware_first_as_s8_03_draws_it(
 }
 
 #[tokio::test]
+async fn the_video_picker_offers_seedance_and_kling_under_runware_first() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    let id = horror(&studio).await;
+    studio
+        .add_provider_account(
+            Provider::Runware,
+            "Utama",
+            "rw-test-0123456789abcdefrW9t",
+            None,
+        )
+        .await
+        .unwrap();
+
+    let page = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    // S8-03 `u1dxVa`: the video select `a14Ig`, its groups following the
+    // image menu's pattern.
+    let start = page
+        .body
+        .find(r#"data-pencil-id="a14Ig""#)
+        .unwrap_or_else(|| panic!("the video select a14Ig: {}", page.body));
+    let video_picker = &page.body[start..];
+    let video_picker = &video_picker[..video_picker.find("</select>").unwrap()];
+    assert!(
+        video_picker.contains(r#"name="video_model""#),
+        "{video_picker}"
+    );
+    let first_group = video_picker
+        .split("<optgroup")
+        .nth(1)
+        .and_then(|group| group.split('>').next())
+        .expect("a provider group");
+    assert!(
+        first_group.contains("Runware · akun aktif: Utama"),
+        "Runware first: {first_group}"
+    );
+    let seedance = video_picker
+        .split("<option")
+        .find(|option| option.contains(r#"value="runware:bytedance:2@2""#))
+        .expect("a Seedance option on Runware");
+    assert!(
+        seedance.contains("selected"),
+        "the new Niche's default: {seedance}"
+    );
+    assert!(
+        seedance.contains("Seedance 1.0 Pro Fast · 720p · ≈$0.10/klip 5 dtk"),
+        "{seedance}"
+    );
+    assert!(
+        video_picker.contains(r#"value="runware:klingai:6@0""#),
+        "{video_picker}"
+    );
+    assert!(
+        video_picker.contains("Kling 2.5 Turbo · ≈$0.21/klip 5 dtk"),
+        "{video_picker}"
+    );
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_video_picker_offers_omni_flash_under_google_gemini() {
     let test_db = TestDb::create().await;
     let config = Config::for_tests(&test_db.url);

@@ -1,0 +1,12 @@
+{
+  "data": [
+    {
+      "taskType": "videoInference",
+      "taskUUID": "24cd5dff-cb81-4db5-8506-b72a9425f9d1",
+      "status": "success",
+      "videoUUID": "b7db282d-2943-4f12-992f-77df3ad3ec71",
+      "videoURL": "{server}/video/os/a14d18/ws/2/vi/b7db282d-2943-4f12-992f-77df3ad3ec71.mp4",
+      "cost": 0.10295
+    }
+  ]
+}

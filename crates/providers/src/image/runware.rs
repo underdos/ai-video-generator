@@ -160,7 +160,7 @@ impl RunwareImages {
         }
         let key = self.runware.key().await?;
         let mut result = self.runware.run(&key, task).await?;
-        if is_processing(&result.data) {
+        if result.is_processing() {
             result = self.finished(&key, &result.task_uuid).await?;
         }
         let bytes = self.image(&key, &result.data).await?;
@@ -185,7 +185,7 @@ impl RunwareImages {
         loop {
             tokio::time::sleep(self.polling.interval).await;
             let result = self.runware.response(key, task_uuid).await?;
-            if !is_processing(&result.data) {
+            if !result.is_processing() {
                 return Ok(result);
             }
             if started.elapsed() >= self.polling.deadline {
@@ -224,11 +224,6 @@ impl RunwareImages {
             )))),
         }
     }
-}
-
-/// Runware is still making the task's result.
-fn is_processing(data: &Value) -> bool {
-    data.get("status").and_then(Value::as_str) == Some("processing")
 }
 
 impl ImageGenerator for RunwareImages {

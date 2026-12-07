@@ -204,6 +204,10 @@ pub fn image_option_groups(groups: &[ModelGroupView]) -> Vec<crate::components::
 /// S8-03 `u1dxVa`: the image select (`cw3zX`) and its open menu.
 pub const IMAGE_SELECT_PENCIL_ID: &str = "cw3zX";
 pub const IMAGE_MENU_PENCIL_ID: &str = "SJXr1";
+/// S8-03's video select (`a14Ig`). The design draws no open menu for it;
+/// its groups follow the image menu's pattern, providers in
+/// `VIDEO_MODELS` order (Runware first).
+pub const VIDEO_SELECT_PENCIL_ID: &str = "a14Ig";
 /// The menu's provider groups, by provider name.
 const IMAGE_MENU_GROUPS: [(&str, &str); 3] = [
     ("Runware", "iXQmQ"),

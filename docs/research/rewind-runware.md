@@ -169,6 +169,19 @@ Re-read from both models' `schema.json`:
 - **Output:** `outputType` is `URL` (the default), `base64Data` or `dataURI`, and the answer carries `imageURL`, `imageBase64Data` or `imageDataURI`. The adapter asks for `base64Data`, so a still needs no second request after it's paid for. It still reads a URL (output URLs last 7 days [RU7]) or a data URI.
 - **Sync wait:** "a task still running after 120 seconds continues as an async task and comes back with status 'processing'" [RU7]. The adapter then polls `getResponse` with the same `taskUUID` (the request holds only `taskType` and `taskUUID`) and never sends the task again.
 
+### 2.9 Motion Clips (settled in #69, 2026-12-07) [RU5, RU7, RU17]
+
+Re-read from both models' `schema.json` and the task polling page:
+- **AIRs** (`info["x-air-id"]`, the `model` field's `const`): Seedance 1.0 Pro Fast is `bytedance:2@2`, Kling 2.5 Turbo Standard is `klingai:6@0`. The app's ids are `runware:bytedance:2@2` and `runware:klingai:6@0`.
+- **First frame:** `inputs.frameImages`, an array of exactly 1 (`maxItems: 1`, "This model only supports the first frame"), each a UUID, URL, data URI or base64, at least 300×300 px and at most 10 MB. The adapter sends the Scene's still as a data URI.
+- **Seedance size:** `width`/`height` must be one of the schema's fixed pairs; 9:16 at 720p is **704×1248**. `resolution: "720p"` is the alternative ("automatically matches the aspect ratio from the input") and can't be combined with `width`/`height`. The adapter sends 704×1248, which is exactly the "9:16 · 720p" rate.
+- **Seedance length:** `duration` is a `number`, 1.2–12, default 5, with no step. The adapter sends the Scene's length rounded up to a whole second, clamped to 1.2–12 (so 1.2 only for Scenes up to 1 s).
+- **Kling:** `duration` is an integer enum `[5, 10]`; no `width`, `height` or `resolution` field (the first frame sets the shape). A Scene longer than 5 s gets 10 s, and the Compositor trims it.
+- **Prices:** Seedance "9:16 · 720p" `amount` 0.02059 per `durationSecond` (shown as "$0.0206 per second"); Kling a single rate, 0.042 per second. The list prices use the `amount`.
+- **Delivery:** `deliveryMethod` `async` (the schema's default for both) returns an acknowledgment; `getResponse` by `taskUUID` returns `status: "processing"` (with `progress`), then `success` with `videoURL` and `cost`, or the failure in `errors`. `outputType` is `URL` only. Output URLs last 7 days.
+- **No double billing** ("Recovering a long task" [RU7]): "every task that runs is billed". An async submit with no reply may be sent again **with the same `taskUUID`**: "If the first one arrived, the repeat … is refused with `conflictTaskUUID` and the first one keeps running … If it never arrived, this one runs." The adapter polls the `taskUUID` after a dropped submit and sends the same task again only when the poll answers `taskNotFound`. A clip not ready in 10 minutes fails retryably and the adapter remembers its task (in memory, per worker process) so the retry polls it.
+- *Unverified:* the HTTP status of `conflictTaskUUID` and of `getResponse`'s `taskNotFound` (only `getTaskDetails`'s `taskNotFound` body is documented); the adapter goes by the code. The fixtures `video_inference_async.json`, `get_response_video_*.json`, `task_not_found.json` and `conflict_task_uuid.json` were built from the docs, not recorded.
+
 ## 3. Other "Re…" names checked
 
 - **Recraft** (`recraft.ai`) [RC1]:
@@ -272,5 +285,6 @@ rewind.ai pages were read from Internet Archive copies, because the live site an
 - [RU14] Runware Python SDK error mapping, https://github.com/Runware/runware-python/blob/main/runware/errors.py (read 2026-12-07)
 - [RU15] Runware account management, https://runware.ai/docs/models-api/account-management.md
 - [RU16] Runware task details, https://runware.ai/docs/models-api/task-details.md
+- [RU17] Runware video inference, https://runware.ai/docs/models-api/video-inference.md (read 2026-12-07)
 - [RC1] Recraft API for agents, https://www.recraft.ai/docs/api-reference/agents.md , and docs index https://www.recraft.ai/docs/llms.txt
 - fal and Google prices: `docs/research/image-video-providers.md` §1c and `docs/research/gemini-media.md` (read 2026-12-06).

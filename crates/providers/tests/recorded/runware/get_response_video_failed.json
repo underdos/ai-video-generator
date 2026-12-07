@@ -1,0 +1,12 @@
+{
+  "data": [],
+  "errors": [
+    {
+      "code": "timeoutProvider",
+      "status": "error",
+      "message": "The external provider did not respond within the timeout window. The request was automatically terminated.",
+      "documentation": "https://runware.ai/docs/models-api/errors",
+      "taskUUID": "24cd5dff-cb81-4db5-8506-b72a9425f9d1"
+    }
+  ]
+}

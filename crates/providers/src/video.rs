@@ -11,13 +11,16 @@
 //! A Niche's model id names its provider ([`crate::media_model::ModelId`]).
 //! [`VideoRouter`] sends each request to that provider's adapter;
 //! [`FalVideo`] is the fal.ai adapter, [`GoogleVideo`] the Google Gemini
-//! one; `stand_in::StandInVideo` is the scriptable stand-in.
+//! one, [`RunwareVideo`] the Runware one; `stand_in::StandInVideo` is the
+//! scriptable stand-in.
 
 mod fal;
 mod google;
+mod runware;
 
 pub use fal::FalVideo;
 pub use google::GoogleVideo;
+pub use runware::RunwareVideo;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -150,7 +153,6 @@ pub fn list_price(model: &str, duration: Duration) -> Option<Cost> {
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), duration)),
         MediaProvider::Google => Some(google::list_price(id.name(), duration)),
-        // Runware's Motion Clips come with their adapter (#69).
-        MediaProvider::Runware => None,
+        MediaProvider::Runware => Some(runware::list_price(id.name(), duration)),
     }
 }

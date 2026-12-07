@@ -22,7 +22,8 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 12. [Merekam suara sendiri](#12-merekam-suara-sendiri)
 13. [Provider Account: beberapa akun per provider](#13-provider-account-beberapa-akun-per-provider)
 14. [Google Gemini](#14-google-gemini)
-15. [Daftar istilah](#daftar-istilah)
+15. [Runware](#15-runware)
+16. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -97,6 +98,7 @@ Anda sendiri, jadi setiap provider butuh API key.
 | **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check, hanya kalau backend Claude = **API key** | Tidak | console.anthropic.com, menu API Keys |
 | **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
 | **Google Gemini** | Gambar (Nano Banana 2) dan video (Omni Flash), dibayar dari kredit Google AI Pro $10/bulan | Tidak | aistudio.google.com, menu API keys (lihat [bagian 14](#14-google-gemini)) |
+| **Runware** | Gambar (Seedream) dan video (Seedance, Kling), saldo prabayar. Model bawaan Niche baru | Tidak | runware.ai, menu API Keys di dashboard (lihat [bagian 15](#15-runware)) |
 | **ElevenLabs** | Suara, musik, sound effect, dan penyelarasan kata untuk suara yang Anda rekam sendiri | Ya | elevenlabs.io, menu API Keys di akun Anda |
 | **Azure Speech** | Suara gratis (tier F0, 500 ribu karakter per bulan) | Tidak | portal.azure.com: buat resource **Speech** dengan pricing tier **Free F0**, lalu buka **Keys and Endpoint** |
 | **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
@@ -128,6 +130,9 @@ Key disimpan terenkripsi dengan master key server. Setelah tersimpan, key hanya 
 dan tidak bisa dibaca lagi dari layar. Setiap key yang disimpan di setup menjadi Provider Account bernama **Utama** dan
 langsung aktif. Akun lain untuk provider yang sama bisa ditambahkan nanti di Pengaturan (lihat
 [bagian 13](#13-provider-account-beberapa-akun-per-provider)).
+
+Niche baru memakai model Runware (Seedream 5.5 dan Seedance 1.0 Pro Fast), jadi tambahkan juga akun Runware, atau ganti
+model Niche ke fal.ai. Cara mendaftar dan mengisi saldo Runware ada di [bagian 15](#15-runware).
 
 Tombol **Selesai** baru aktif setelah kedua key wajib (fal.ai dan ElevenLabs) valid. Tanpa key YouTube, riset tren
 tetap berjalan, hanya tanpa sumber YouTube. Tanpa key Azure, hanya suara ElevenLabs yang bisa dipilih.
@@ -1128,7 +1133,10 @@ atau air yang mengalir. Untuk Niche cerita atau fakta dengan narasi kuat, ini bi
 Ada dua setelan murah. Keduanya dipilih di tab **Gaya & Suara** (lihat
 [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)).
 
-**fal.ai murah** (default untuk Niche baru):
+**Runware** (default untuk Niche baru): Seedream 5.5 dan Seedance 1.0 Pro Fast, sekitar $0.25 per video untuk still
+saja dan $0.56 dengan 3 Motion Clip. Lihat [bagian 15](#15-runware).
+
+**fal.ai murah** (default sebelum Runware):
 
 - **Model gambar** = **FLUX.2 Dev**: sekitar 2,4 sen per still 1080×1920.
 - Still yang menampilkan Character dibuat oleh **Seedream 4.5 Edit**, otomatis untuk semua model gambar fal.ai: 4 sen per
@@ -1674,6 +1682,96 @@ Still yang dibuat ulang karena Quality Check dan Character Reference baru ikut m
 bisa lebih sedikit. Setelah kredit habis, Google lebih mahal daripada setelan fal.ai murah ($0.29 / $0.61 per video,
 lihat [bagian 11.2](#112-model-gambar-dan-video-murah)). Pindahkan Niche ke model fal.ai sampai kredit bulan berikutnya
 masuk.
+
+---
+
+## 15. Runware
+
+**Runware** menjual model gambar dan video yang sama keluarganya dengan fal.ai, dengan harga lebih murah. Niche baru
+memakai Runware:
+
+- **Seedream 5.5** membuat still dan still dengan Character (paling banyak 10 Character Reference) dalam satu model.
+- **Seedance 1.0 Pro Fast** (720p) membuat Motion Clip dari still Scene.
+
+Runware tidak berlangganan. Anda mengisi saldo dulu, dan setiap gambar atau klip memotong saldo itu.
+
+Fakta Runware di bab ini dibaca dari dokumentasi resmi Runware pada **2026-12-07**
+([rewind-runware.md](research/rewind-runware.md)). Studio belum pernah dicoba dengan key Runware sungguhan. Nama menu di
+situs Runware bisa berbeda dari yang tertulis di sini.
+
+### 15.1 Mendaftar dan kredit uji coba $2
+
+1. Buka runware.ai, lalu daftar (Sign up).
+2. Daftar dengan **email kantor** (bukan Gmail atau email gratis lain) untuk mendapat **kredit uji coba $2**, tanpa kartu
+   kredit. Kredit ini cukup untuk mencoba beberapa video.
+
+### 15.2 Isi saldo dan isi saldo otomatis
+
+- Isi saldo **mulai $20**. Saldo tidak kedaluwarsa, dan tidak ada biaya bulanan.
+- **Isi saldo otomatis** (auto top-up) juga mulai $20. Anda bisa memberi batas isi saldo otomatis per bulan, juga mulai
+  $20.
+- Runware mengirim email saat saldo turun di bawah 10% dari isi saldo terakhir.
+- Pengembalian dana, kalau ada, hanya berupa kredit Runware.
+
+Saat saldo habis, Runware menolak permintaan, dan Production berhenti dengan **Kredit habis** (lihat
+[bagian 13.4](#134-saat-kredit-akun-habis)). Isi saldo, atau aktifkan akun Runware lain, lalu klik **Coba lagi**.
+
+### 15.3 Membuat API key dan menambahkannya di Pengaturan
+
+1. Di dashboard Runware, buka menu **API Keys**, lalu buat key baru. Salin key-nya.
+2. Di studio, buka **Pengaturan → API Keys**. Cari baris **Runware** ("Gambar (Seedream) & Motion Clip (Seedance,
+   Kling) · saldo prabayar").
+3. Kalau belum ada akun, klik **Isi**, tempel key, lalu **Tes & Simpan**. Key menjadi akun **Utama**. Untuk akun Runware
+   kedua, klik **Kelola akun**, lalu **Tambah akun** (lihat [bagian 13.2](#132-menambah-akun)).
+4. Studio mengetes key dengan panggilan yang tidak membuat apa pun dan tidak memotong saldo (membaca data akun). Key
+   yang ditolak tidak disimpan.
+
+Runware tidak wajib. Tanpa akun Runware, model Runware tetap tampil di Niche editor dengan grup yang tidak bisa dipilih,
+dan Production di Niche yang memakainya berhenti dengan pesan "no Runware API key is saved".
+
+### 15.4 Memilih model Runware di Niche
+
+Buka Niche, tab **Gaya & Suara** (lihat [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)). Grup **Runware** ada
+paling atas di kedua daftar model:
+
+| Kolom | Pilihan Runware | Harga daftar (2026-12-07) |
+|---|---|---|
+| **Model gambar** | **Seedream 5.5** (default) | $0.02 per still 1080×1920, ditambah $0.008 per Character Reference; sekitar $0.25 per video |
+| | **Seedream 5.0 Flash · hemat** | $0.0193 per still, Character Reference gratis; sekitar $0.19 per video |
+| **Model video (Motion Clip)** | **Seedance 1.0 Pro Fast · 720p** (default) | $0.0206 per detik, sekitar $0.10 per klip 5 detik |
+| | **Kling 2.5 Turbo** (Standard) | $0.042 per detik, $0.21 per klip 5 detik |
+
+Klik **Simpan**. Pilihan ini hanya berlaku untuk Niche itu. Niche yang sudah ada sebelum pembaruan ini tetap memakai
+model yang dipilihnya.
+
+- Klip **Seedance** dibuat sepanjang Scene, dibulatkan ke atas ke detik penuh, paling panjang 12 detik, jadi Anda hanya
+  membayar detik yang dipakai.
+- **Kling 2.5 Turbo** hanya membuat klip 5 atau 10 detik. Scene yang lebih panjang dari 5 detik memakai klip 10 detik,
+  dan sisanya dipotong saat penggabungan.
+- Studio mencatat biaya yang dilaporkan Runware untuk setiap gambar dan klip. Kalau Runware tidak melaporkannya, harga
+  daftar di atas yang dicatat.
+- Motion Clip Runware dibuat di latar belakang, dan studio menanyakan hasilnya setiap 5 detik. Kalau sambungan ke Runware
+  putus, studio menanyakan klip yang sama lagi, tidak mengirimnya ulang, jadi satu klip tidak pernah dibayar dua kali.
+  Klip yang belum selesai dalam 10 menit dicoba lagi nanti, dan percobaan itu menanyakan klip yang sama.
+
+**Biaya per video** dengan harga daftar, untuk 10 still (3 dengan Character, masing-masing 2 Character Reference), dan
+untuk 10 still ditambah 3 Motion Clip 5 detik:
+
+| Setelan | Still saja | Dengan 3 Motion Clip |
+|---|---|---|
+| fal.ai FLUX.2 Dev + Seedance (default sebelum Runware) | $0.29 | $0.61 |
+| Runware Seedream 5.5 + Seedance | $0.25 | $0.56 |
+| Runware Seedream 5.0 Flash + Seedance | $0.19 | $0.50 |
+| Google 0.5K + Omni Flash 360p | $0.45 | $0.80 |
+
+Dengan Kling 2.5 Turbo sebagai ganti Seedance, 3 klip 5 detik menambah $0.63, bukan $0.31.
+
+### 15.5 Workspace yang tidak dipakai 6 bulan
+
+Setelah **6 bulan tanpa aktivitas**, workspace Runware **kehilangan API key-nya**, dan isi saldo otomatis dimatikan.
+Catatan ini juga tampil di bawah grup Runware di Pengaturan → API Keys. Kalau itu terjadi, Production berhenti karena key
+ditolak. Buat key baru di runware.ai, lalu ganti key akun itu di Pengaturan (lihat
+[bagian 13.3](#133-mengaktifkan-mengganti-dan-menghapus-akun)).
 
 ---
 

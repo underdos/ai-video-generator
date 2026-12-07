@@ -1078,3 +1078,11 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - New Niches default to Seedream 5.5 (`IMAGE_MODELS[0]`, migration `0042`). Each picker lists its providers in the order their models first appear in `IMAGE_MODELS` / `VIDEO_MODELS`. To put Runware first in the video picker, put its models first in `VIDEO_MODELS`.
 - The image estimate per video counts `REFERENCES_PER_CHARACTER_STILL` (2) references for each of the 3 Character stills. fal and Google price a still the same whatever its references.
 - Web: `OptionGroup` gained `pencil_id` and `option_pencil_ids`. `Select` gained `pencil_id` (instead of `VAUvW`) and `menu_pencil_id`. `niche_style::image_option_groups` tags the image picker with the S8-03 nodes (`cw3zX`, `SJXr1`, groups `iXQmQ`/`fTezY`/`FOfgW`, options).
+
+## Runware Motion Clips (from spec #64, #69)
+
+- `providers::video::RunwareVideo` serves `runware:bytedance:2@2` (Seedance 1.0 Pro Fast, 704×1248, `duration` the Scene rounded up to whole seconds, 1.2–12 s) and `runware:klingai:6@0` (Kling 2.5 Turbo Standard, 5 or 10 s). One async `videoInference` per clip, polled with `getResponse` every 5 s for up to 10 min, then `videoURL` downloaded. `with_timeout` / `with_polling` speed up tests.
+- The shared client tells failures apart: `Runware::send` / `poll` return `runware::Failure::{NoAnswer, Refused{code}, Failed{code}}` (`run` / `response` keep returning `ProviderError`). `TaskResult::is_processing()` is shared by the image and video adapters.
+- No double billing: a submit with no answer, or refused with `conflictTaskUUID`, is polled; a poll answering `taskNotFound` sends the same task with the same `taskUUID` once. The adapter remembers each clip's task in memory (by a fingerprint of the request) until it is downloaded or has failed, so a retry after the 10-minute deadline or a dropped poll polls the same task. A worker restart forgets it.
+- New Niches default to Seedance on Runware (`VIDEO_MODELS[0]`, migration `0043`). Runware's video models come first in `VIDEO_MODELS`, so the video picker lists Runware first. The video select carries S8-03 `a14Ig` (`web::niche_style::VIDEO_SELECT_PENCIL_ID`); the design draws no open video menu.
+- Manual: `docs/user-manual.md` §15 Runware, linked from §2.2 and `docs/setup.md`.
