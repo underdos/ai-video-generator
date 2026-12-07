@@ -75,6 +75,7 @@ pub enum IconName {
     User,
     UserPlus,
     Send,
+    Server,
     Scale,
     Scissors,
     CircleStop,
@@ -289,6 +290,13 @@ pub fn Icon(
             <path d="M20 2v4" />
             <path d="M22 4h-4" />
             <circle cx="4" cy="20" r="2" />
+        }
+        .into_any(),
+        IconName::Server => view! {
+            <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+            <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+            <line x1="6" x2="6.01" y1="6" y2="6" />
+            <line x1="6" x2="6.01" y1="18" y2="18" />
         }
         .into_any(),
         IconName::Bell => view! {

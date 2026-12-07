@@ -214,6 +214,7 @@ pub(crate) mod convert {
             Provider::ClaudeSubscription => {
                 return "Claude langganan · $0, estimasi di Pengaturan".into();
             }
+            Provider::CustomLlm => return "LLM Custom · $0, server Anda".into(),
         };
         format!("{} · {what}", provider.name())
     }

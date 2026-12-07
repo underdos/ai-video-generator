@@ -1060,3 +1060,12 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   equal by a test); dates use `server::{short_month, day_month, wib_date}`; values from Studio constants reach the
   browser as data (`EstimateBasis`, `AccountOutcome::LabelTooLong { max }`). Claude token rows are
   `provider_accounts::AccountRow` with a `RowStatus` and detail line.
+
+## LLM Custom accounts (from spec #64, #66)
+
+- `Provider::CustomLlm` (slug `custom_llm`, name "LLM Custom") is **not** in `Provider::ALL` (no setup-wizard row, no concurrency slot); `from_slug` knows it and `Studio::all_provider_accounts` lists it before ElevenLabs.
+- Migration 0042: `provider_accounts.base_url`/`model`, set only for `custom_llm` (CHECK constraints). A keyless account seals an empty key: `ProviderAccount.keyless`, `masked: None`; `KeyStore::api_key(CustomLlm)` returns `Some("")`, which `openai_compat::Endpoint::new` treats as no key.
+- Studio: `add_custom_llm_account(CustomLlmFields)` / `edit_custom_llm_account(id, CustomLlmFields)` (in `studio::custom_llm`; `api_key: None`/empty keeps the key on edit; only a new base URL, model or key is re-tested). Activate/rename/delete use the common account commands; `add_provider_account(CustomLlm, ..)` is refused with `BaseUrl`.
+- `providers::openai_compat`: `Endpoint` (normalised base URL ending `/v1`, model, optional key → Bearer), `Client::new(timeout)` with `models`, `chat(&Endpoint, &ChatRequest)` (`JsonSchema` → `response_format` json_schema, strict) → `ChatReply { content, usage, finish_reason }` + `ChatReply::json::<T>()`, and `check` → `EndpointCheck`. `CallError` → `ProviderError` (401/403 fatal, transport/5xx/429/bad body retryable). Message content is text only; #71 adds image parts.
+- Key check: `KeyValidator::check_endpoint(&Endpoint)`; `StandInKeyValidator::answer_endpoint` / `endpoints_checked`. Indonesian messages live in `web::pages::provider_accounts::llm_errors`.
+- Web: `KeyProvider::CustomLlm`, server fns `provider-accounts/custom-llm/{add,edit}`; the group (`ezo3B`) always shows, rows `t7sCLq` ("tanpa API key"), forms `IkyA0`.

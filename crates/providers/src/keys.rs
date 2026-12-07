@@ -14,6 +14,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use crate::openai_compat::{self, Endpoint, EndpointCheck};
+
 /// A boxed `Send` future, so validators can sit behind `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -42,6 +44,11 @@ pub enum Provider {
     /// in Settings → Claude, so it is not in [`Provider::ALL`]. Its calls
     /// are charged $0.
     ClaudeSubscription,
+    /// LLM Custom: the Operator's own OpenAI-compatible language model
+    /// servers (spec #64). Each account keeps a base URL and a model next
+    /// to an optional key, so it is not in [`Provider::ALL`]; it is tested
+    /// with [`KeyValidator::check_endpoint`].
+    CustomLlm,
 }
 
 impl Provider {
@@ -67,6 +74,7 @@ impl Provider {
             Provider::AzureSpeech => "azure",
             Provider::Telegram => "telegram",
             Provider::ClaudeSubscription => "claude_subscription",
+            Provider::CustomLlm => "custom_llm",
         }
     }
 
@@ -81,6 +89,7 @@ impl Provider {
             Provider::AzureSpeech => "Azure Speech",
             Provider::Telegram => "Telegram",
             Provider::ClaudeSubscription => "Claude",
+            Provider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -93,7 +102,11 @@ impl Provider {
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .chain([Provider::Telegram, Provider::ClaudeSubscription])
+            .chain([
+                Provider::Telegram,
+                Provider::ClaudeSubscription,
+                Provider::CustomLlm,
+            ])
             .find(|provider| provider.slug() == slug)
     }
 }
@@ -222,6 +235,15 @@ pub trait KeyValidator: Send + Sync + 'static {
     ) -> BoxFuture<'a, KeyCheck> {
         self.check(provider, &credentials.key)
     }
+
+    /// Tests an LLM Custom endpoint: its models list and one chat with a
+    /// JSON schema ([`openai_compat::Client::check`]).
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        let _ = endpoint;
+        Box::pin(std::future::ready(EndpointCheck::Unreachable {
+            reason: "this validator cannot check LLM Custom endpoints".into(),
+        }))
+    }
 }
 
 /// Base URLs of the providers' APIs (no trailing slash).
@@ -298,6 +320,9 @@ impl Default for ProviderEndpoints {
 pub struct HttpKeyValidator {
     client: reqwest::Client,
     endpoints: ProviderEndpoints,
+    /// For LLM Custom endpoints, whose calls may take
+    /// [`openai_compat::CHECK_TIMEOUT`] each.
+    llm: openai_compat::Client,
 }
 
 /// How long one key check may take before the provider counts as unavailable.
@@ -313,16 +338,21 @@ impl HttpKeyValidator {
             .timeout(TIMEOUT)
             .build()
             .unwrap_or_default();
-        Self { client, endpoints }
+        Self {
+            client,
+            endpoints,
+            llm: openai_compat::Client::default(),
+        }
     }
 
     /// How long one key check may take before the provider counts as
-    /// unavailable (15 s unless set).
+    /// unavailable (15 s unless set; each LLM Custom call 60 s unless set).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.client = reqwest::Client::builder()
             .timeout(timeout)
             .build()
             .unwrap_or_default();
+        self.llm = openai_compat::Client::new(timeout);
         self
     }
 
@@ -333,6 +363,12 @@ impl HttpKeyValidator {
             Provider::ClaudeSubscription => {
                 return KeyCheck::Unavailable {
                     reason: "the subscription token is checked with the Claude Code CLI".into(),
+                };
+            }
+            // Checked with its base URL and model (`check_endpoint`).
+            Provider::CustomLlm => {
+                return KeyCheck::Unavailable {
+                    reason: "an LLM Custom account is checked with its endpoint".into(),
                 };
             }
             // Listing models is free and needs a valid key.
@@ -437,6 +473,10 @@ impl KeyValidator for HttpKeyValidator {
     ) -> BoxFuture<'a, KeyCheck> {
         Box::pin(self.check_now(provider, &credentials.key, credentials.region.as_deref()))
     }
+
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        Box::pin(self.llm.check(endpoint))
+    }
 }
 
 /// A failed request, described without its URL (YouTube's and Telegram's
@@ -472,6 +512,7 @@ pub(crate) fn reason(status: StatusCode, body: &Value) -> String {
         "/detail",
         "/message",
         "/description",
+        "/error",
     ]
     .into_iter()
     .find_map(|pointer| body.pointer(pointer).and_then(Value::as_str));
@@ -521,6 +562,8 @@ pub struct StandInKeyValidator {
 struct StandInState {
     answers: HashMap<Provider, KeyCheck>,
     checks: Vec<Provider>,
+    endpoint_answer: Option<EndpointCheck>,
+    endpoints: Vec<Endpoint>,
 }
 
 impl StandInKeyValidator {
@@ -536,6 +579,17 @@ impl StandInKeyValidator {
     /// The providers asked so far, in order.
     pub fn checks(&self) -> Vec<Provider> {
         self.lock().checks.clone()
+    }
+
+    /// From now on, every LLM Custom endpoint gets `answer` (until then,
+    /// every endpoint is valid).
+    pub fn answer_endpoint(&self, answer: EndpointCheck) {
+        self.lock().endpoint_answer = Some(answer);
+    }
+
+    /// The LLM Custom endpoints checked so far, in order.
+    pub fn endpoints_checked(&self) -> Vec<Endpoint> {
+        self.lock().endpoints.clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, StandInState> {
@@ -557,6 +611,19 @@ impl KeyValidator for StandInKeyValidator {
                 .unwrap_or(KeyCheck::Valid {
                     quota_used_percent: None,
                 })
+        };
+        Box::pin(std::future::ready(answer))
+    }
+
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        let answer = {
+            let mut state = self.lock();
+            state.checks.push(Provider::CustomLlm);
+            state.endpoints.push(endpoint.clone());
+            state
+                .endpoint_answer
+                .clone()
+                .unwrap_or(EndpointCheck::Valid)
         };
         Box::pin(std::future::ready(answer))
     }
