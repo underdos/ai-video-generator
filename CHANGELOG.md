@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0](https://github.com/underdos/ai-video-generator/compare/v0.2.0...v0.3.0) (2026-12-07)
+
+
+### Features
+
+* **images:** Runware stills with Seedream 5.5 and 5.0 Flash, the new default ([33fabae](https://github.com/underdos/ai-video-generator/commit/33fabae01f6b578f2510821a259556dc0889e78f))
+* **providers:** Google Gemini provider and Nano Banana 2 stills ([e26884d](https://github.com/underdos/ai-video-generator/commit/e26884da90615c590e441a9851fbb1b171f17c3b))
+* **providers:** Google Omni Flash Motion Clips ([4b74362](https://github.com/underdos/ai-video-generator/commit/4b7436236ec40efeba86e434486b68498f84282a))
+* **providers:** LLM Custom accounts on OpenAI-compatible endpoints ([#66](https://github.com/underdos/ai-video-generator/issues/66)) ([da52b2d](https://github.com/underdos/ai-video-generator/commit/da52b2d01521b59da6b4c3a3a37545b2036eaf02))
+* **providers:** provider-qualified media model ids and cheaper fal models ([847414e](https://github.com/underdos/ai-video-generator/commit/847414e1a7660f26b6b594b2b7d93dd130c88f3f))
+* **providers:** Runware provider with Provider Accounts and runware: model ids ([75da420](https://github.com/underdos/ai-video-generator/commit/75da4202562009dd6fcdf7a6ed3600525474e7bf))
+* **quality:** Quality Check on LLM Custom with a vision test on choose ([39740b6](https://github.com/underdos/ai-video-generator/commit/39740b6dce4b5cea19afe6c84c4182bbe8ac00b9)), closes [#71](https://github.com/underdos/ai-video-generator/issues/71)
+* **studio:** Claude subscription tokens as Provider Accounts; activating one resumes Productions waiting on the usage limit ([7ff9262](https://github.com/underdos/ai-video-generator/commit/7ff926266887f79fc5076b7438eda4ef3896c501))
+* **studio:** out of credit stops the Production as "Kredit habis" ([cc0f73f](https://github.com/underdos/ai-video-generator/commit/cc0f73f83e890a6952c3f5670f8c27e8000d0855))
+* **studio:** Provider Accounts, several named keys per provider with one active ([5465ad0](https://github.com/underdos/ai-video-generator/commit/5465ad0ac468211e24c8ea38b88f12f305b43f2c))
+* **video:** Runware Motion Clips with Seedance Pro Fast and Kling 2.5 Turbo, the new default ([1be8c66](https://github.com/underdos/ai-video-generator/commit/1be8c66e1fb1614e49bb183011210fdd06410128))
+* **web:** Niche editor model pickers grouped by provider with estimates ([cbd1072](https://github.com/underdos/ai-video-generator/commit/cbd107256c5044ec62d7f30cd9ef5f36a273ef32))
+* **web:** Settings → API Keys lists Provider Accounts (S7-01) ([0df006d](https://github.com/underdos/ai-video-generator/commit/0df006d51e6c05ffb7eddcf966d8d74aec7894f7))
+* **writer:** Penulisan on LLM Custom, per-task language model, Claude & LLM settings ([4414123](https://github.com/underdos/ai-video-generator/commit/44141238ea556bbc6e3e4d108893615b6f5b93d9)), closes [#70](https://github.com/underdos/ai-video-generator/issues/70)
+
+
+### Bug Fixes
+
+* **deps:** serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 ([653c144](https://github.com/underdos/ai-video-generator/commit/653c144b03d5d3dc79ba7a6d58a130748e7cf7a3))
+* **google:** a Free Tier 429 is out of credit with the upgrade hint ([#67](https://github.com/underdos/ai-video-generator/issues/67)) ([de27b40](https://github.com/underdos/ai-video-generator/commit/de27b40b8d20683c2b75dc7a77c9ac8cad2f99b1))
+* **providers:** send image_size 512 for Nano Banana 2 at 0.5K ([6aa6ae3](https://github.com/underdos/ai-video-generator/commit/6aa6ae30243828dde4b0f23972745120f52248af))
+* **spec-4:** review behaviour fixes (no double billing, one choice per call) ([31a12e9](https://github.com/underdos/ai-video-generator/commit/31a12e9cbc0c21fa71535adb9b626d63d84363f6))
+* **studio:** usage limit and Kredit habis name the account the call used ([5c4e3a2](https://github.com/underdos/ai-video-generator/commit/5c4e3a24d791e37dc82659f3454349faf1282ae1))
+* **web:** read the per-task choice before moving ClaudeSettings apart ([e65d97f](https://github.com/underdos/ai-video-generator/commit/e65d97f2fca7b3671b39ad0dd321d2faa92c3c0a))
+
 ## [0.2.0](https://github.com/underdos/ai-video-generator/compare/v0.1.0...v0.2.0) (2026-12-06)
 
 
