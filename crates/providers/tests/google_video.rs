@@ -405,10 +405,11 @@ async fn refusal(status: u16, body: &str) -> ProviderError {
 }
 
 #[tokio::test]
-async fn a_depleted_prepay_balance_or_a_spend_cap_is_out_of_credit_and_not_retried() {
+async fn a_depleted_prepay_balance_a_spend_cap_or_the_free_tier_is_out_of_credit_and_not_retried() {
     for (status, body) in [
         (402, include_str!("recorded/google/payment_required.json")),
         (429, include_str!("recorded/google/spend_cap.json")),
+        (429, include_str!("recorded/google/free_tier.json")),
     ] {
         let error = refusal(status, body).await;
 

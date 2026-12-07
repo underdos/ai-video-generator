@@ -287,6 +287,52 @@ async fn a_spend_cap_in_googles_standard_error_format_is_out_of_credit() {
     assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
 }
 
+/// The upgrade hint appended to a Free Tier refusal (spec #64, US 22).
+const UPGRADE_HINT: &str =
+    " Upgrade tier Google di https://ai.dev/rate-limit (perlu billing aktif).";
+
+#[tokio::test]
+async fn a_free_tier_refusal_is_out_of_credit_with_the_upgrade_hint() {
+    // Recorded in production, 2026-12-07: the Free Tier has 0 quota for
+    // every image and video model.
+    let error = refusal(429, include_str!("recorded/google/free_tier.json")).await;
+
+    assert!(!error.retryable, "{error:?}");
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
+    assert_eq!(
+        error.message,
+        format!(
+            "Google Gemini: 429 Too Many Requests: Rate limit exceeded for model \
+             gemini-3.1-flash-image (limit: 0 requests per day on Free Tier). \
+             Please upgrade your tier at https://ai.dev/rate-limit{UPGRADE_HINT}"
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_free_tier_or_zero_limit_message_in_any_case_is_out_of_credit() {
+    for message in [
+        "Quota exceeded: FREE TIER requests per day.",
+        "Rate limit exceeded (LIMIT: 0 requests per minute).",
+    ] {
+        let body =
+            json!({"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED"}});
+        let error = refusal(429, &body.to_string()).await;
+
+        assert!(!error.retryable, "{message}: {error:?}");
+        assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
+        assert!(error.message.ends_with(UPGRADE_HINT), "{error:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_spend_cap_gets_no_upgrade_hint() {
+    let error = refusal(429, include_str!("recorded/google/spend_cap.json")).await;
+
+    assert_eq!(error.out_of_credit, Some(Provider::Google), "{error:?}");
+    assert!(!error.message.contains("Upgrade tier"), "{error:?}");
+}
+
 #[tokio::test]
 async fn a_resource_exhausted_rate_limit_is_retried_not_out_of_credit() {
     // Google's standard error format reports every 429, rate limits
