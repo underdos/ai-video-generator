@@ -1069,3 +1069,12 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 - `ProviderError::retry_after` carries a wait the provider named (`retryAfter` or `Retry-After`). `Studio::retry_at` waits the longer of it and the backoff.
 - Model ids are `runware:<AIR>` with the AIR's own `:`/`@` kept (`runware:bytedance:seedream@5.5`). `image::list_price` / `video::list_price` return `None` for Runware until the adapters add price tables.
 - Web: `KeyProvider::note()` adds a note under a provider's account group (`z6mJKQ`); a provider with a note always shows its group. Runware's group is `s4Na2J`, its active row `F8qRZk` (`provider_accounts::group_pencil_id`, `row_look`).
+
+## Runware stills (from spec #64, #68)
+
+- `providers::image::RunwareImages` serves `runware:bytedance:seedream@5.5` and `runware:bytedance:seedream@5.0-flash`. Each still is one `imageInference` at the frame size, sent with `outputType: base64Data`. A Character still goes to the same model with `inputs.referenceImages` (first 10, data URIs). The ledger gets Runware's `cost`, or `image::list_price` when the answer has none.
+- `Runware::response(&key, task_uuid)` polls `getResponse`. It sends only `taskType` and `taskUUID`, without `includeCost`. `Runware::download(url, what)` fetches a result file without the key. Both live in the shared client, so #69 can reuse them.
+- `image::extension(mime, bytes)` is shared by the Google and Runware adapters.
+- New Niches default to Seedream 5.5 (`IMAGE_MODELS[0]`, migration `0042`). Each picker lists its providers in the order their models first appear in `IMAGE_MODELS` / `VIDEO_MODELS`. To put Runware first in the video picker, put its models first in `VIDEO_MODELS`.
+- The image estimate per video counts `REFERENCES_PER_CHARACTER_STILL` (2) references for each of the 3 Character stills. fal and Google price a still the same whatever its references.
+- Web: `OptionGroup` gained `pencil_id` and `option_pencil_ids`. `Select` gained `pencil_id` (instead of `VAUvW`) and `menu_pencil_id`. `niche_style::image_option_groups` tags the image picker with the S8-03 nodes (`cw3zX`, `SJXr1`, groups `iXQmQ`/`fTezY`/`FOfgW`, options).

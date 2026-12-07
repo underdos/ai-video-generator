@@ -4,13 +4,16 @@
 //! A Niche's model id names its provider ([`crate::media_model::ModelId`]).
 //! [`ImageRouter`] sends each request to that provider's adapter;
 //! [`FalImages`] is the fal.ai adapter, [`GoogleImages`] the Google Gemini
-//! one; `stand_in::StandInImages` is the scriptable stand-in.
+//! one, [`RunwareImages`] the Runware one; `stand_in::StandInImages` is the
+//! scriptable stand-in.
 
 mod fal;
 mod google;
+mod runware;
 
 pub use fal::FalImages;
 pub use google::GoogleImages;
+pub use runware::RunwareImages;
 
 use std::sync::Arc;
 
@@ -121,7 +124,19 @@ pub fn list_price(model: &str, width: u32, height: u32, references: usize) -> Op
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), width, height, references)),
         MediaProvider::Google => Some(google::list_price(id.name())),
-        // Runware's stills come with their adapter (#68).
-        MediaProvider::Runware => None,
+        MediaProvider::Runware => Some(runware::list_price(id.name(), width, height, references)),
+    }
+}
+
+/// The file extension of an image a provider returned: from its MIME type,
+/// or from its first bytes when it has none.
+fn extension(mime_type: Option<&str>, bytes: &[u8]) -> &'static str {
+    match mime_type {
+        Some("image/png") => "png",
+        Some("image/jpeg") => "jpg",
+        Some("image/webp") => "webp",
+        _ if bytes.starts_with(b"\xff\xd8\xff") => "jpg",
+        _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => "webp",
+        _ => "png",
     }
 }

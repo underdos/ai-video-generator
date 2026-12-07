@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::{ImageGenerator, ImageRequest};
+use super::{ImageGenerator, ImageRequest, extension};
 use crate::google::{Interactions, NAME, image_part};
 use crate::keys::ProviderEndpoints;
 use crate::media::aspect_ratio;
@@ -134,19 +134,5 @@ impl ImageGenerator for GoogleImages {
 
     fn quote(&self, request: &ImageRequest) -> Cost {
         list_price(&request.model)
-    }
-}
-
-/// The file extension of an image Google returned: from its MIME type, or
-/// from its first bytes when it has none (Google's docs do not say which
-/// format a still comes in by default).
-fn extension(mime_type: Option<&str>, bytes: &[u8]) -> &'static str {
-    match mime_type {
-        Some("image/png") => "png",
-        Some("image/jpeg") => "jpg",
-        Some("image/webp") => "webp",
-        _ if bytes.starts_with(b"\xff\xd8\xff") => "jpg",
-        _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => "webp",
-        _ => "png",
     }
 }

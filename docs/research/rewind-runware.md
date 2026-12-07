@@ -159,6 +159,16 @@ The app checks a new key with **`accountManagement` / `getDetails`**: `POST /v1`
 - *Unverified:* whether a key of a `Developer`-role member, or a key with narrowed permissions, gets 403 on `accountManagement`. The docs list no key scopes. If it does, the check would refuse a key that can still run models. Watch for it in the live check (#72).
 - Fixtures: `crates/providers/tests/recorded/runware/` (built from the docs' examples, not recorded from a live call).
 
+### 2.8 Seedream stills (settled in #68, 2026-12-07) [RU5, RU7]
+
+Re-read from both models' `schema.json`:
+- **AIRs** (`info["x-air-id"]`, the `model` field's `const`): `bytedance:seedream@5.5` and `bytedance:seedream@5.0-flash`. The app's ids are `runware:bytedance:seedream@5.5` and `runware:bytedance:seedream@5.0-flash`.
+- **References** go in `inputs.referenceImages`, not at the top level: an array of 1–10 strings, each a UUID, URL, data URI or plain base64. The adapter sends the first 10 as data URIs.
+- **Size:** `width` and `height` are 256–16383 each and must come together. They can't be combined with `resolution` (Seedream 5.5 defaults `resolution` to `2K` when neither is given). The adapter sends the frame size, 1080×1920 (2.07 MP), which is in Seedream 5.5's $0.02 tier.
+- **Prices:** Seedream 5.5 has `output` rates of $0.02 up to 2.61 MP, $0.035 up to 4.63 MP and $0.079 up to 8.29 MP, plus an `inputImage` rate of $0.008. Seedream 5.0 Flash has a single `output` rate, `amount` 0.01926 (shown as "$0.0193 per image"), and no input-image rate. The list prices use the `amount`.
+- **Output:** `outputType` is `URL` (the default), `base64Data` or `dataURI`, and the answer carries `imageURL`, `imageBase64Data` or `imageDataURI`. The adapter asks for `base64Data`, so a still needs no second request after it's paid for. It still reads a URL (output URLs last 7 days [RU7]) or a data URI.
+- **Sync wait:** "a task still running after 120 seconds continues as an async task and comes back with status 'processing'" [RU7]. The adapter then polls `getResponse` with the same `taskUUID` (the request holds only `taskType` and `taskUUID`) and never sends the task again.
+
 ## 3. Other "Re…" names checked
 
 - **Recraft** (`recraft.ai`) [RC1]:

@@ -164,6 +164,9 @@ pub const STILLS_PER_VIDEO: u32 = 10;
 /// How many of [`STILLS_PER_VIDEO`] show a Character, so they are made
 /// from Character References.
 pub const CHARACTER_STILLS_PER_VIDEO: u32 = 3;
+/// The Character References each of [`CHARACTER_STILLS_PER_VIDEO`] is
+/// made from, for models that price each reference (Seedream 5.5).
+pub const REFERENCES_PER_CHARACTER_STILL: usize = 2;
 
 /// The frame the picker's estimates are priced at (9:16).
 const ESTIMATE_FRAME: (u32, u32) = (1080, 1920);
@@ -181,20 +184,33 @@ impl ImageModel {
 
     /// What the stills of one video cost on this model, at list prices:
     /// [`STILLS_PER_VIDEO`] stills, [`CHARACTER_STILLS_PER_VIDEO`] of them
-    /// with a Character Reference. Prices come from the provider adapter.
+    /// made from [`REFERENCES_PER_CHARACTER_STILL`] Character References.
+    /// Prices come from the provider adapter.
     pub fn estimate_per_video(&self) -> Cost {
         let (width, height) = ESTIMATE_FRAME;
         let price = |references| {
             providers::image::list_price(self.id, width, height, references).unwrap_or(Cost::ZERO)
         };
         let plain = STILLS_PER_VIDEO - CHARACTER_STILLS_PER_VIDEO;
-        price(0) * i64::from(plain) + price(1) * i64::from(CHARACTER_STILLS_PER_VIDEO)
+        price(0) * i64::from(plain)
+            + price(REFERENCES_PER_CHARACTER_STILL) * i64::from(CHARACTER_STILLS_PER_VIDEO)
     }
 }
 
-/// The image models the editor offers, grouped by provider, the default
+/// The image models the editor offers, grouped by provider in the
+/// picker's order, the default (Seedream 5.5 on Runware, spec #64 US 10)
 /// first.
-pub const IMAGE_MODELS: [ImageModel; 7] = [
+pub const IMAGE_MODELS: [ImageModel; 9] = [
+    ImageModel {
+        id: "runware:bytedance:seedream@5.5",
+        name: "Seedream 5.5",
+        note: "Still & Character (≤10 referensi) dalam satu model · default",
+    },
+    ImageModel {
+        id: "runware:bytedance:seedream@5.0-flash",
+        name: "Seedream 5.0 Flash · hemat",
+        note: "Referensi gratis · coba dulu di beberapa Scene",
+    },
     ImageModel {
         id: "fal:fal-ai/flux-2",
         name: "FLUX.2 Dev",
@@ -340,9 +356,9 @@ impl NicheStyle {
 }
 
 impl Default for NicheStyle {
-    /// Sinematik Gelap on FLUX.2 Dev with Motion Clips by Seedance 1.0 Pro
-    /// Fast, no Narrator voice yet, Bold Pop Captions on, and no music
-    /// library.
+    /// Sinematik Gelap on Seedream 5.5 (Runware) with Motion Clips by
+    /// Seedance 1.0 Pro Fast, no Narrator voice yet, Bold Pop Captions on,
+    /// and no music library.
     fn default() -> Self {
         Self {
             visual_style: VisualStyle::default(),

@@ -10,11 +10,12 @@ use crate::components::{
     IconName, Input, Select, ToggleRow, TopBar,
 };
 use crate::niche_style::{
-    CheckMusicFolder, EstimateBasis, ModelGroupView, MusicFolderCheck, NarratorVoiceForm,
-    NicheStyleEditorData, NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH,
-    SaveNicheStyle, SaveNicheStyleOutcome, VoiceGroupState, VoiceGroupView, VoiceOption,
-    VoiceProviderKind, list_voice_choices, load_niche_style, made_on_demand, model_note,
-    model_option_groups, voice_provider_title,
+    CheckMusicFolder, EstimateBasis, IMAGE_MENU_PENCIL_ID, IMAGE_SELECT_PENCIL_ID, ModelGroupView,
+    MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData, NicheStyleFieldError,
+    NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle, SaveNicheStyleOutcome,
+    VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind, image_option_groups,
+    list_voice_choices, load_niche_style, made_on_demand, model_note, model_option_groups,
+    voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -216,7 +217,7 @@ fn VisualStyleCard(
     video_model_error: Signal<Option<String>>,
     estimate_basis: EstimateBasis,
 ) -> impl IntoView {
-    let image_groups = model_option_groups(&image_models, "video");
+    let image_groups = image_option_groups(&image_models);
     let video_groups = model_option_groups(&video_models, &estimate_basis.clip_unit());
     let image_note = move || image_model.with(|id| model_note(&image_models, id));
     let video_note = move || video_model.with(|id| model_note(&video_models, id));
@@ -279,6 +280,8 @@ fn VisualStyleCard(
                         value=image_model
                         options=Vec::new()
                         groups=image_groups
+                        pencil_id=IMAGE_SELECT_PENCIL_ID
+                        menu_pencil_id=IMAGE_MENU_PENCIL_ID
                     />
                     <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)] empty:hidden">
                         {image_note}
