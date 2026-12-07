@@ -22,15 +22,16 @@ use std::sync::Arc;
 use providers::Providers;
 use providers::alignment::ElevenLabsAligner;
 use providers::claude::{ClaudeBackends, ClaudeCli};
-use providers::image::{FalImages, GoogleImages, ImageRouter};
+use providers::image::{FalImages, GoogleImages, ImageRouter, RunwareImages};
 use providers::keys::HttpKeyValidator;
+use providers::language_models::LanguageModels;
 use providers::media_model::MediaProvider;
 use providers::music::ElevenLabsMusic;
 use providers::research::youtube::YouTubeTrends;
 use providers::sound_effects::ElevenLabsSoundEffects;
 use providers::speech::{AzureSpeech, ElevenLabsSpeech};
 use providers::telegram::HttpTelegram;
-use providers::video::{FalVideo, GoogleVideo, VideoRouter};
+use providers::video::{FalVideo, GoogleVideo, RunwareVideo, VideoRouter};
 use providers::voices::{AzureVoiceCatalog, HttpVoiceCatalog};
 use studio::{AssetStore, Studio};
 use tokio::sync::watch;
@@ -101,6 +102,13 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
     let claude_cli = ClaudeCli::new(&config.claude_bin, studio.key_store());
     let studio = studio.with_claude_token_checker(Arc::new(claude_cli.clone()));
     let claude = ClaudeBackends::new(&config.provider_endpoints, studio.key_store(), claude_cli);
+    // Penulisan and Quality Check go to Claude or the active LLM Custom
+    // account, as Settings → Claude & LLM names; Riset always to Claude
+    // (ADR-0008).
+    let language_models = Arc::new(LanguageModels::on_claude(
+        studio.key_store(),
+        claude.clone(),
+    ));
     // Real adapters plug in per capability here, built with
     // `studio.key_store()` and `config.provider_endpoints`.
     let real_providers = Providers {
@@ -112,7 +120,7 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
             &config.provider_endpoints.azure_speech,
             studio.key_store(),
         )),
-        writer: Arc::new(claude.clone()),
+        writer: language_models.clone(),
         images: Arc::new(
             ImageRouter::new()
                 .with(
@@ -125,6 +133,13 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
                 .with(
                     MediaProvider::Google,
                     Arc::new(GoogleImages::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
+                )
+                .with(
+                    MediaProvider::Runware,
+                    Arc::new(RunwareImages::new(
                         &config.provider_endpoints,
                         studio.key_store(),
                     )),
@@ -145,9 +160,16 @@ pub async fn start(config: Config, role: Role) -> anyhow::Result<Running> {
                         &config.provider_endpoints,
                         studio.key_store(),
                     )),
+                )
+                .with(
+                    MediaProvider::Runware,
+                    Arc::new(RunwareVideo::new(
+                        &config.provider_endpoints,
+                        studio.key_store(),
+                    )),
                 ),
         ),
-        quality: Arc::new(claude.clone()),
+        quality: language_models,
         music: Arc::new(ElevenLabsMusic::new(
             &config.provider_endpoints.elevenlabs,
             studio.key_store(),

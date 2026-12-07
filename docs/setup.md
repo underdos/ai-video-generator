@@ -51,6 +51,7 @@ HTTPS juga dibutuhkan untuk merekam suara sendiri: browser hanya mengizinkan mik
 |---|---|---|
 | Anthropic (Claude) | riset Idea, Story, Publish Kit, Quality Check, hanya bila backend Claude = API key | opsional |
 | fal.ai | gambar dan video (Motion Clip, Animated Still, Character Reference) | ya |
+| Runware | gambar (Seedream) dan video (Seedance, Kling), saldo prabayar; model bawaan Niche baru. Cara daftar dan isi saldo: [Panduan Pengguna, Runware](user-manual.md#15-runware) | opsional, tapi dipakai Niche baru |
 | ElevenLabs | suara Narrator dan Character, musik, Sound Effect, dan penyelarasan kata untuk suara yang direkam Operator sendiri (Forced Alignment, sekitar $0.20 per jam audio) | ya |
 | Azure Speech (key + region) | suara Narrator dan Character gratis (tier F0, 500 ribu karakter/bulan), sebagai pilihan selain ElevenLabs | opsional |
 | YouTube Data API | sinyal tren untuk riset Idea | opsional |
@@ -173,7 +174,9 @@ user `deploy`, dan akses GHCR.
 
 1. Buka `https://<domain-anda>`. Studio membuka halaman setup.
 2. Buat password Operator: minimal 12 karakter, ketik dua kali. Anda langsung masuk.
-3. Masukkan API key provider (fal.ai dan ElevenLabs wajib; Anthropic, Azure Speech, dan YouTube opsional). Azure Speech
+3. Masukkan API key provider (fal.ai dan ElevenLabs wajib; Anthropic, Azure Speech, dan YouTube opsional). Niche baru
+   membuat still dan Motion Clip dengan Runware, jadi tambahkan juga akun Runware di **Pengaturan → API Keys** (lihat
+   [Panduan Pengguna, Runware](user-manual.md#15-runware)). Azure Speech
    juga butuh region resource-nya, misalnya `southeastasia`. Setiap key dicek ke provider-nya sebelum disimpan, lalu
    disimpan terenkripsi dengan `MASTER_KEY`.
 4. Hubungkan Claude di **Pengaturan → Claude**. Backend bawaan adalah **Langganan (Claude CLI)**:
@@ -210,6 +213,7 @@ Tambahkan ke `app.env`, lalu `docker compose up -d` (Compose membuat ulang conta
 | `CLAUDE_BIN` | `claude` (image: `/usr/local/bin/claude`) | CLI Claude Code untuk backend langganan. Hanya diubah saat menjalankan tanpa Docker. |
 | `PROVIDER_CONCURRENCY_FAL` | `4` | Sama, untuk fal.ai. |
 | `PROVIDER_CONCURRENCY_GOOGLE` | `2` | Sama, untuk Google Gemini. |
+| `PROVIDER_CONCURRENCY_RUNWARE` | `2` | Sama, untuk Runware. |
 | `PROVIDER_CONCURRENCY_ELEVENLABS` | `2` | Sama, untuk ElevenLabs. Turunkan kalau paket ElevenLabs Anda membatasi request bersamaan. |
 | `PROVIDER_CONCURRENCY_YOUTUBE` | `2` | Sama, untuk YouTube Data API. |
 | `PROVIDER_CONCURRENCY_AZURE` | `1` | Sama, untuk Azure Speech. Tier gratis (F0) juga dibatasi 20 permintaan per menit; aplikasi menjaga batas itu sendiri. |

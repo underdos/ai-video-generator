@@ -24,7 +24,8 @@ pub const SETTINGS_PATH: &str = "/pengaturan";
 pub struct NicheStyleForm {
     /// A visual style slug, e.g. `cinematic-dark`.
     pub visual_style: String,
-    /// Provider-qualified id of the image model, e.g. `fal:fal-ai/flux-2`.
+    /// Provider-qualified id of the image model, e.g.
+    /// `runware:bytedance:seedream@5.5`.
     pub image_model: String,
     pub narrator_voice: Option<NarratorVoiceForm>,
     pub captions: bool,
@@ -124,6 +125,8 @@ impl EstimateBasis {
 pub struct ModelGroupView {
     /// The provider's name, e.g. `fal.ai`.
     pub provider: String,
+    /// Whose account the provider's calls use.
+    pub key_provider: crate::api_keys::KeyProvider,
     /// The label of the provider's active account; without one its models
     /// are shown disabled.
     pub account: Option<String>,
@@ -141,6 +144,8 @@ pub struct ModelOptionView {
     /// The estimate, e.g. `$0.29` (per video for images, per 5 s clip for
     /// video).
     pub estimate: String,
+    /// Its option's node in the design, when the design draws it.
+    pub pencil_id: Option<String>,
 }
 
 /// Who pays for an estimate, after what it counts.
@@ -175,9 +180,46 @@ pub fn model_option_groups(
                 })
                 .collect(),
             disabled: group.account.is_none(),
+            ..crate::components::OptionGroup::default()
         })
         .collect()
 }
+
+/// [`model_option_groups`] of the image picker, tagged with the nodes of
+/// its open menu in S8-03 (`SJXr1`): each provider's group and its models.
+pub fn image_option_groups(groups: &[ModelGroupView]) -> Vec<crate::components::OptionGroup> {
+    model_option_groups(groups, "video")
+        .into_iter()
+        .zip(groups)
+        .map(|(option_group, group)| crate::components::OptionGroup {
+            pencil_id: IMAGE_MENU_GROUPS
+                .iter()
+                .find(|(provider, _)| *provider == group.key_provider)
+                .map(|(_, id)| *id),
+            option_pencil_ids: group
+                .models
+                .iter()
+                .filter_map(|model| Some((model.id.clone(), model.pencil_id.clone()?)))
+                .collect(),
+            ..option_group
+        })
+        .collect()
+}
+
+/// S8-03 `u1dxVa`: the image select (`cw3zX`) and its open menu.
+pub const IMAGE_SELECT_PENCIL_ID: &str = "cw3zX";
+pub const IMAGE_MENU_PENCIL_ID: &str = "SJXr1";
+/// S8-03's video select (`a14Ig`). The design draws no open menu for it;
+/// its groups follow the image menu's pattern, providers in
+/// `VIDEO_MODELS` order (Runware first).
+pub const VIDEO_SELECT_PENCIL_ID: &str = "a14Ig";
+/// The menu's provider groups, by provider. Its options' nodes come with
+/// the models (`studio::ImageModel::design_node`).
+const IMAGE_MENU_GROUPS: [(crate::api_keys::KeyProvider, &str); 3] = [
+    (crate::api_keys::KeyProvider::Runware, "iXQmQ"),
+    (crate::api_keys::KeyProvider::Fal, "fTezY"),
+    (crate::api_keys::KeyProvider::Google, "FOfgW"),
+];
 
 /// The note of the model `id` among `groups`, if it is one of them.
 pub fn model_note(groups: &[ModelGroupView], id: &str) -> Option<String> {
@@ -524,6 +566,7 @@ pub(crate) mod convert {
             .into_iter()
             .map(|group| ModelGroupView {
                 provider: group.provider.title().to_owned(),
+                key_provider: group.provider.key_provider().into(),
                 account: group.account,
                 models: group
                     .models
@@ -533,6 +576,7 @@ pub(crate) mod convert {
                         name: model.name.to_owned(),
                         note: model.note.to_owned(),
                         estimate: model.estimate.to_string(),
+                        pencil_id: model.design_node.map(str::to_owned),
                     })
                     .collect(),
             })
@@ -649,6 +693,7 @@ pub fn voice_option_groups(
                 label: reason,
                 options: Vec::new(),
                 disabled: true,
+                ..crate::components::OptionGroup::default()
             },
             None => crate::components::OptionGroup {
                 label: format!("{} · {}", group.provider.title(), group.provider.price()),
@@ -658,6 +703,7 @@ pub fn voice_option_groups(
                     .map(|voice| (voice.id.clone(), label(voice)))
                     .collect(),
                 disabled: false,
+                ..crate::components::OptionGroup::default()
             },
         })
         .collect()

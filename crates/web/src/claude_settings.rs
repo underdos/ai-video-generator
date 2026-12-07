@@ -1,6 +1,6 @@
-//! Settings → Claude from the browser (S6-02, S7-02; spec #41 US 6–10,
-//! spec #54 US 7–8): the backend choice, the subscription tokens and their
-//! status. Tokens are Provider Accounts of `KeyProvider::ClaudeSubscription`,
+//! Settings → Claude & LLM from the browser (S6-02, S7-02, S8-02; spec #41
+//! US 6–10, spec #54 US 7–8, spec #64 US 14–17): the language model per
+//! task, the backend choice, the subscription tokens and their status. Tokens are Provider Accounts of `KeyProvider::ClaudeSubscription`,
 //! added, activated, replaced and deleted with the account server functions
 //! in `api_keys`. Studio tests, encrypts, and masks the tokens; this module
 //! only translates. The browser never receives a saved token, only its mask.
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api_keys::AccountView;
 
-/// The Claude tab of Pengaturan.
+/// The Claude & LLM tab of Pengaturan.
 pub const CLAUDE_SETTINGS_PATH: &str = "/pengaturan/claude";
 
 /// How Claude is reached; mirrors `studio::ClaudeBackend`.
@@ -44,6 +44,90 @@ impl From<BackendChoice> for studio::ClaudeBackend {
             BackendChoice::ApiKey => studio::ClaudeBackend::ApiKey,
         }
     }
+}
+
+/// A language model a task can go to; mirrors `studio::LanguageModel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelChoice {
+    Claude,
+    /// The active LLM Custom account.
+    CustomLlm,
+}
+
+#[cfg(feature = "ssr")]
+impl From<studio::LanguageModel> for ModelChoice {
+    fn from(model: studio::LanguageModel) -> Self {
+        match model {
+            studio::LanguageModel::Claude => ModelChoice::Claude,
+            studio::LanguageModel::CustomLlm => ModelChoice::CustomLlm,
+        }
+    }
+}
+
+#[cfg(feature = "ssr")]
+impl From<ModelChoice> for studio::LanguageModel {
+    fn from(choice: ModelChoice) -> Self {
+        match choice {
+            ModelChoice::Claude => studio::LanguageModel::Claude,
+            ModelChoice::CustomLlm => studio::LanguageModel::CustomLlm,
+        }
+    }
+}
+
+/// A task given to Claude or LLM Custom; mirrors `studio::LanguageTask`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskChoice {
+    /// Penulisan: Story, Story check and fit, Publish Kit.
+    Writing,
+    /// Quality Check of Scene visuals.
+    Quality,
+}
+
+#[cfg(feature = "ssr")]
+impl From<TaskChoice> for studio::LanguageTask {
+    fn from(task: TaskChoice) -> Self {
+        match task {
+            TaskChoice::Writing => studio::LanguageTask::Writing,
+            TaskChoice::Quality => studio::LanguageTask::Quality,
+        }
+    }
+}
+
+/// The active LLM Custom account, as the per-task card names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomLlmView {
+    /// E.g. `Server rumah`.
+    pub label: String,
+    /// E.g. `qwen3-vl-32b`.
+    pub model: String,
+}
+
+/// What became of moving a task to another language model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguageModelOutcome {
+    Done,
+    /// LLM Custom needs a saved account first.
+    NoCustomLlmAccount,
+    /// The active LLM Custom account's model failed the image test, so
+    /// Quality Check stays on Claude; `message` is the alert's text
+    /// ([`cannot_read_images`]).
+    CannotReadImages {
+        message: String,
+    },
+}
+
+/// The alert's text when LLM Custom fails the image test (spec #64, US
+/// 15), with the server's own message.
+pub fn cannot_read_images(label: &str, model: &str, reason: &str) -> String {
+    let reason = reason.trim();
+    let mut message = format!(
+        "“{label}” ({model}) menolak gambar uji: model ini tidak bisa membaca gambar. \
+         Quality Check tetap memakai Claude."
+    );
+    if !reason.is_empty() {
+        message.push_str(&format!(" Pesan server: {reason}"));
+    }
+    message
 }
 
 /// Where the saved token stands, for its badge and alert.
@@ -85,6 +169,12 @@ pub struct ClaudeSettingsView {
     /// This month's subscription calls at API prices, by the CLI's
     /// estimates (information only), e.g. `$18.40`.
     pub estimate_this_month: String,
+    /// Who does Penulisan.
+    pub writer_model: ModelChoice,
+    /// Who does the Quality Check.
+    pub quality_model: ModelChoice,
+    /// The active LLM Custom account; `None` until one is saved.
+    pub custom_llm: Option<CustomLlmView>,
 }
 
 #[cfg(feature = "ssr")]
@@ -105,6 +195,8 @@ fn status_view(status: studio::ClaudeTokenStatus) -> TokenStatusView {
 
 #[cfg(feature = "ssr")]
 fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
+    let writer_model = settings.language_model(studio::LanguageTask::Writing);
+    let quality_model = settings.language_model(studio::LanguageTask::Quality);
     let accounts = settings
         .accounts
         .into_iter()
@@ -121,6 +213,12 @@ fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
         status: status_view(settings.status),
         accounts,
         estimate_this_month: settings.estimate_this_month.to_string(),
+        writer_model: writer_model.into(),
+        quality_model: quality_model.into(),
+        custom_llm: settings.custom_llm.map(|account| CustomLlmView {
+            label: account.label,
+            model: account.model.unwrap_or_default(),
+        }),
     }
 }
 
@@ -137,4 +235,30 @@ pub async fn set_claude_backend(backend: BackendChoice) -> Result<(), ServerFnEr
         .set_claude_backend(backend.into())
         .await
         .map_err(internal)
+}
+
+/// Gives `task` to `model` from the next step on:
+/// `POST /api/claude/language-model`.
+#[server(endpoint = "claude/language-model", input = Json)]
+pub async fn set_language_model(
+    task: TaskChoice,
+    model: ModelChoice,
+) -> Result<LanguageModelOutcome, ServerFnError> {
+    match studio()?
+        .set_language_model(task.into(), model.into())
+        .await
+    {
+        Ok(()) => Ok(LanguageModelOutcome::Done),
+        Err(studio::LanguageModelError::NoCustomLlmAccount) => {
+            Ok(LanguageModelOutcome::NoCustomLlmAccount)
+        }
+        Err(studio::LanguageModelError::CannotReadImages {
+            label,
+            model,
+            reason,
+        }) => Ok(LanguageModelOutcome::CannotReadImages {
+            message: cannot_read_images(&label, &model, &reason),
+        }),
+        Err(studio::LanguageModelError::Studio(error)) => Err(internal(error)),
+    }
 }

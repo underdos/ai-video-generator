@@ -33,16 +33,12 @@ use time::{Date, Month, OffsetDateTime, Time};
 use tokio::io::AsyncWriteExt;
 
 use super::web_search::{NOTE_CHARS, research_prompt, research_system};
-use super::{
-    CHECK_SYSTEM, ClaudeModels, IDEAS_SYSTEM, ModelPrice, PUBLISH_KIT_SYSTEM, check_prompt,
-    check_schema, fit_beats, fit_prompt, ideas_prompt, ideas_schema, parse_check, parse_ideas,
-    parse_publish_kit, parse_story, publish_kit_prompt, publish_kit_schema, story_prompt,
-    story_schema, story_system,
-};
+use super::{ClaudeModels, IDEAS_SYSTEM, ModelPrice, ideas_prompt, ideas_schema, parse_ideas};
 use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{
     IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource, TrendSourceKind, Trends,
 };
+use crate::writer::prompts::{self, parse_check, parse_publish_kit, parse_story};
 use crate::writer::{
     FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
     StoryDraft, Writer,
@@ -104,6 +100,23 @@ struct Call<'a> {
     tools: Tools,
     files: Vec<(String, &'a [u8])>,
     timeout: Duration,
+}
+
+impl<'a> Call<'a> {
+    /// A writing call: the shared prompts and schema of `ask`, for `model`
+    /// at `effort`, with no tools or files.
+    fn writing(model: &'a str, effort: &'static str, ask: &'a prompts::WritingPrompt) -> Self {
+        Self {
+            model,
+            effort,
+            system: &ask.system,
+            prompt: ask.prompt.clone(),
+            schema: ask.schema.clone(),
+            tools: Tools::None,
+            files: Vec::new(),
+            timeout: TIMEOUT,
+        }
+    }
 }
 
 /// Why a call did not answer.
@@ -296,6 +309,7 @@ impl ClaudeCli {
                 provider: Provider::ClaudeSubscription,
                 cost: Cost::ZERO,
                 estimate,
+                tokens: None,
             }),
             _ => Err(ProviderError::retryable(
                 "Claude's answer has no structured_output (the CLI answered without the schema)",
@@ -565,19 +579,9 @@ impl Writer for ClaudeCli {
         brief: &'a StoryBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
         Box::pin(async move {
-            let beats: Vec<String> = brief.beats.iter().map(|beat| beat.name.clone()).collect();
-            let system = story_system();
+            let ask = prompts::story(brief);
             let billed = self
-                .ask(Call {
-                    model: &self.models.story.model,
-                    effort: "high",
-                    system: &system,
-                    prompt: story_prompt(brief),
-                    schema: story_schema(&beats),
-                    tools: Tools::None,
-                    files: Vec::new(),
-                    timeout: TIMEOUT,
-                })
+                .ask(Call::writing(&self.models.story.model, "high", &ask))
                 .await?;
             let story = parse_story(&billed.value)?;
             Ok(billed.map(|_| story))
@@ -589,17 +593,9 @@ impl Writer for ClaudeCli {
         brief: &'a StoryCheckBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryCheck>, ProviderError>> {
         Box::pin(async move {
+            let ask = prompts::check(brief);
             let billed = self
-                .ask(Call {
-                    model: &self.models.check.model,
-                    effort: "medium",
-                    system: CHECK_SYSTEM,
-                    prompt: check_prompt(brief),
-                    schema: check_schema(),
-                    tools: Tools::None,
-                    files: Vec::new(),
-                    timeout: TIMEOUT,
-                })
+                .ask(Call::writing(&self.models.check.model, "medium", &ask))
                 .await?;
             let check = parse_check(&billed.value)?;
             Ok(billed.map(|_| check))
@@ -611,19 +607,9 @@ impl Writer for ClaudeCli {
         brief: &'a FitBrief,
     ) -> BoxFuture<'a, Result<Billed<StoryDraft>, ProviderError>> {
         Box::pin(async move {
-            let beats = fit_beats(brief);
-            let system = story_system();
+            let ask = prompts::fit(brief);
             let billed = self
-                .ask(Call {
-                    model: &self.models.story.model,
-                    effort: "medium",
-                    system: &system,
-                    prompt: fit_prompt(brief),
-                    schema: story_schema(&beats),
-                    tools: Tools::None,
-                    files: Vec::new(),
-                    timeout: TIMEOUT,
-                })
+                .ask(Call::writing(&self.models.story.model, "medium", &ask))
                 .await?;
             let story = parse_story(&billed.value)?;
             Ok(billed.map(|_| story))
@@ -635,17 +621,9 @@ impl Writer for ClaudeCli {
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
         Box::pin(async move {
+            let ask = prompts::publish_kit(brief);
             let billed = self
-                .ask(Call {
-                    model: &self.models.publish_kit.model,
-                    effort: "low",
-                    system: PUBLISH_KIT_SYSTEM,
-                    prompt: publish_kit_prompt(brief),
-                    schema: publish_kit_schema(),
-                    tools: Tools::None,
-                    files: Vec::new(),
-                    timeout: TIMEOUT,
-                })
+                .ask(Call::writing(&self.models.publish_kit.model, "low", &ask))
                 .await?;
             let kit = parse_publish_kit(&billed.value)?;
             Ok(billed.map(|_| kit))
@@ -681,9 +659,7 @@ impl QualityChecker for ClaudeCli {
         request: &'a QualityRequest,
     ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>> {
         Box::pin(async move {
-            if request.frames.is_empty() {
-                return Err(ProviderError::fatal("nothing to Quality Check: no image"));
-            }
+            let request = request.with_frames()?;
             let files: Vec<(String, &[u8])> = request
                 .frames
                 .iter()
@@ -696,15 +672,15 @@ impl QualityChecker for ClaudeCli {
                 .collect();
             let prompt = format!(
                 "Read each of these image files with the Read tool, in this order:\n{list}\n{}",
-                super::quality::prompt(request).replace("above", "listed")
+                crate::quality::prompts::prompt(request, crate::quality::prompts::Images::Listed)
             );
             let billed = self
                 .ask(Call {
                     model: &self.light_model.model,
                     effort: "low",
-                    system: super::quality::SYSTEM,
+                    system: crate::quality::prompts::SYSTEM,
                     prompt,
-                    schema: super::quality::schema(),
+                    schema: crate::quality::prompts::schema(),
                     tools: Tools::ReadOwnFiles,
                     files,
                     timeout: TIMEOUT,

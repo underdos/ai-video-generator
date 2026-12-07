@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "code": "timeoutProvider",
+      "message": "The upstream provider did not answer in time.",
+      "taskType": "videoInference",
+      "taskUUID": "39d7207a-87ef-4c93-8082-1431f9c1dc97"
+    }
+  ]
+}

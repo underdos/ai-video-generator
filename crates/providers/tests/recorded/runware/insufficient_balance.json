@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "code": "insufficientCredits",
+      "message": "Your account balance is insufficient.",
+      "taskType": "imageInference",
+      "taskUUID": "39d7207a-87ef-4c93-8082-1431f9c1dc97"
+    }
+  ]
+}

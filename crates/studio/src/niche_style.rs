@@ -157,6 +157,9 @@ pub struct ImageModel {
     pub name: &'static str,
     /// One line on what the model is for, under its name in the picker.
     pub note: &'static str,
+    /// Its option's node in the picker's open menu (S8-03 `SJXr1` in
+    /// `design/ai-video-studio.pen`), when the design draws it.
+    pub design_node: Option<&'static str>,
 }
 
 /// The stills a video's image estimate counts.
@@ -164,6 +167,9 @@ pub const STILLS_PER_VIDEO: u32 = 10;
 /// How many of [`STILLS_PER_VIDEO`] show a Character, so they are made
 /// from Character References.
 pub const CHARACTER_STILLS_PER_VIDEO: u32 = 3;
+/// The Character References each of [`CHARACTER_STILLS_PER_VIDEO`] is
+/// made from, for models that price each reference (Seedream 5.5).
+pub const REFERENCES_PER_CHARACTER_STILL: usize = 2;
 
 /// The frame the picker's estimates are priced at (9:16).
 const ESTIMATE_FRAME: (u32, u32) = (1080, 1920);
@@ -181,54 +187,76 @@ impl ImageModel {
 
     /// What the stills of one video cost on this model, at list prices:
     /// [`STILLS_PER_VIDEO`] stills, [`CHARACTER_STILLS_PER_VIDEO`] of them
-    /// with a Character Reference. Prices come from the provider adapter.
+    /// made from [`REFERENCES_PER_CHARACTER_STILL`] Character References.
+    /// Prices come from the provider adapter.
     pub fn estimate_per_video(&self) -> Cost {
         let (width, height) = ESTIMATE_FRAME;
         let price = |references| {
             providers::image::list_price(self.id, width, height, references).unwrap_or(Cost::ZERO)
         };
         let plain = STILLS_PER_VIDEO - CHARACTER_STILLS_PER_VIDEO;
-        price(0) * i64::from(plain) + price(1) * i64::from(CHARACTER_STILLS_PER_VIDEO)
+        price(0) * i64::from(plain)
+            + price(REFERENCES_PER_CHARACTER_STILL) * i64::from(CHARACTER_STILLS_PER_VIDEO)
     }
 }
 
-/// The image models the editor offers, grouped by provider, the default
+/// The image models the editor offers, grouped by provider in the
+/// picker's order, the default (Seedream 5.5 on Runware, spec #64 US 10)
 /// first.
-pub const IMAGE_MODELS: [ImageModel; 7] = [
+pub const IMAGE_MODELS: [ImageModel; 9] = [
+    ImageModel {
+        id: "runware:bytedance:seedream@5.5",
+        name: "Seedream 5.5",
+        note: "Still & Character (≤10 referensi) dalam satu model · default",
+        design_node: Some("V8Qqn"),
+    },
+    ImageModel {
+        id: "runware:bytedance:seedream@5.0-flash",
+        name: "Seedream 5.0 Flash · hemat",
+        note: "Referensi gratis · coba dulu di beberapa Scene",
+        design_node: Some("o5HcC"),
+    },
     ImageModel {
         id: "fal:fal-ai/flux-2",
         name: "FLUX.2 Dev",
         note: "Still biasa · Character lewat Seedream 4.5 Edit",
+        design_node: Some("eG1sG"),
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1",
         name: "FLUX 1.1 Pro",
         note: "Kualitas tinggi · Character lewat Seedream 4.5 Edit",
+        design_node: Some("d6I9D7"),
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1-ultra",
         name: "FLUX 1.1 Pro Ultra",
         note: "Kualitas tertinggi FLUX · Character lewat Seedream 4.5 Edit",
+        design_node: None,
     },
     ImageModel {
         id: "fal:fal-ai/flux/dev",
         name: "FLUX.1 Dev",
         note: "Character lewat Seedream 4.5 Edit",
+        design_node: None,
     },
     ImageModel {
         id: "fal:fal-ai/flux/schnell",
         name: "FLUX.1 Schnell",
         note: "Paling murah, kualitas terendah",
+        design_node: Some("H8iJ9i"),
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@1K",
         name: "Nano Banana 2",
         note: "Still & Character dalam satu model · 1K",
+        design_node: Some("w6gjYX"),
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@0.5K",
         name: "Nano Banana 2 · hemat",
         note: "Resolusi 0.5K, di-upscale ke 1080×1920",
+        design_node: Some("e5WG9w"),
     },
 ];
 
@@ -260,9 +288,21 @@ impl VideoModel {
     }
 }
 
-/// The video models the editor offers, grouped by provider, the default
-/// first. Clip lengths come from the provider adapter, not from here.
-pub const VIDEO_MODELS: [VideoModel; 6] = [
+/// The video models the editor offers, grouped by provider in the
+/// picker's order, the default (Seedance 1.0 Pro Fast on Runware, spec #64
+/// US 10) first. Clip lengths come from the provider adapter, not from
+/// here.
+pub const VIDEO_MODELS: [VideoModel; 8] = [
+    VideoModel {
+        id: "runware:bytedance:2@2",
+        name: "Seedance 1.0 Pro Fast · 720p",
+        note: "Klip 2–12 detik sepanjang Scene · default",
+    },
+    VideoModel {
+        id: "runware:klingai:6@0",
+        name: "Kling 2.5 Turbo",
+        note: "Standard · klip 5 atau 10 detik",
+    },
     VideoModel {
         id: "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
         name: "Seedance 1.0 Pro Fast",
@@ -340,9 +380,9 @@ impl NicheStyle {
 }
 
 impl Default for NicheStyle {
-    /// Sinematik Gelap on FLUX.2 Dev with Motion Clips by Seedance 1.0 Pro
-    /// Fast, no Narrator voice yet, Bold Pop Captions on, and no music
-    /// library.
+    /// Sinematik Gelap on Seedream 5.5 with Motion Clips by Seedance 1.0
+    /// Pro Fast (both on Runware), no Narrator voice yet, Bold Pop Captions
+    /// on, and no music library.
     fn default() -> Self {
         Self {
             visual_style: VisualStyle::default(),

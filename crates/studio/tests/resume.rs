@@ -292,6 +292,36 @@ async fn a_step_that_keeps_failing_is_retried_up_to_the_configured_limit_then_fa
 }
 
 #[tokio::test]
+async fn a_retry_waits_as_long_as_the_provider_asked_when_that_is_longer_than_the_backoff() {
+    let priced = Priced::new();
+    priced.speech.script().fail_next(
+        1,
+        ProviderError {
+            retry_after: Some(std::time::Duration::from_secs(90)),
+            ..ProviderError::retryable("429: the model's queue is full")
+        },
+    );
+    let harness = studio_with(priced.providers()).await;
+    let studio = harness.studio.clone().with_retry_policy(RetryPolicy {
+        max_attempts: 3,
+        first_backoff: std::time::Duration::from_secs(30),
+        max_backoff: std::time::Duration::from_secs(45),
+    });
+    let niche = short_niche(&studio).await;
+    let id = studio.start_production(manual(niche)).await.unwrap();
+    common::work_through_gates(&studio, id).await;
+    let first_attempt = priced.speech.script().calls();
+
+    // Not after the 30 s backoff, but after the 90 s asked for.
+    harness.clock.advance(time::Duration::seconds(89));
+    studio.work_until_idle().await.unwrap();
+    assert_eq!(priced.speech.script().calls(), first_attempt);
+    harness.clock.advance(time::Duration::seconds(1));
+    studio.work_until_idle().await.unwrap();
+    assert!(priced.speech.script().calls() > first_attempt);
+}
+
+#[tokio::test]
 async fn only_a_failed_production_can_be_retried() {
     let harness = studio_with(Priced::new().providers()).await;
     let studio = &harness.studio;

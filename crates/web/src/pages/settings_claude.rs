@@ -10,8 +10,8 @@ use crate::api_keys::{
     EditProviderAccount, KeyProvider,
 };
 use crate::claude_settings::{
-    BackendChoice, ClaudeAccountView, ClaudeSettingsView, SetClaudeBackend, TokenStatusView,
-    load_claude_settings,
+    BackendChoice, ClaudeAccountView, ClaudeSettingsView, LanguageModelOutcome, ModelChoice,
+    SetClaudeBackend, SetLanguageModel, TaskChoice, TokenStatusView, load_claude_settings,
 };
 use crate::components::{
     Alert, AlertTone, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName, Segment,
@@ -19,7 +19,8 @@ use crate::components::{
 };
 
 /// `/pengaturan/claude` · S6-02 Pengaturan · Claude (`kydox`), with S7-02
-/// (`pa3h5`): which backend every Claude job uses, the subscription tokens
+/// (`pa3h5`) and S8-02 (`BtCy5`): the language model per task (spec #64,
+/// US 14–17, ADR-0008), which backend every Claude job uses, the subscription tokens
 /// from `claude setup-token` as accounts (tested on save, stored encrypted,
 /// shown masked, one active), their status, and the usage-limit alert
 /// (ADR-0007, spec #54 US 7–8).
@@ -28,8 +29,8 @@ pub fn SettingsClaude() -> impl IntoView {
     let data = Resource::new(|| (), |()| load_claude_settings());
     let toast = RwSignal::new(None::<String>);
     view! {
-        <Title text="Claude · Pengaturan · AI Video Studio" />
-        <TopBar crumbs=vec!["Pengaturan", "Claude"] title="Pengaturan">
+        <Title text="Claude & LLM · Pengaturan · AI Video Studio" />
+        <TopBar crumbs=vec!["Pengaturan", "Claude & LLM"] title="Pengaturan">
             <button
                 type="button"
                 aria-label="Notifikasi"
@@ -52,7 +53,13 @@ pub fn SettingsClaude() -> impl IntoView {
             }>
                 {move || Suspend::new(async move {
                     match data.await {
-                        Ok(view) => view! { <ClaudeCard view toast /> }.into_any(),
+                        Ok(view) => {
+                            view! {
+                                <ModelPerTaskCard view=view.clone() toast />
+                                <ClaudeCard view toast />
+                            }
+                                .into_any()
+                        }
                         Err(_) => {
                             view! {
                                 <Alert
@@ -68,6 +75,206 @@ pub fn SettingsClaude() -> impl IntoView {
             </Suspense>
         </main>
         <ToastHost message=toast />
+    }
+}
+
+/// Why LLM Custom can't be picked yet (spec #64, US 16).
+const NO_CUSTOM_LLM: &str = "Tambahkan akun LLM Custom di Pengaturan → API Keys";
+
+/// `F7jAi` · Model per tugas: who does Penulisan (`H3R0m`) and Quality
+/// Check (`z9vwKu`), and Riset (`uM4yo`), which always stays on Claude.
+/// Quality Check moves to LLM Custom only once its model reads a test
+/// image; when it doesn't, the alert `nFE3W` says so (spec #64, US 15).
+#[component]
+fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -> impl IntoView {
+    let account = view.custom_llm.clone();
+    let has_account = account.is_some();
+    let refusal = RwSignal::new(None::<String>);
+    let description = match &account {
+        Some(account) => format!(
+            "Pilih siapa yang mengerjakan tiap tugas. LLM Custom memakai akun aktif di tab API Keys — sekarang “{}” ({}).",
+            account.label, account.model
+        ),
+        None => "Pilih siapa yang mengerjakan tiap tugas. LLM Custom memakai akun aktif di tab API Keys — belum ada akun yang disimpan.".to_owned(),
+    };
+
+    view! {
+        <section
+            data-pencil-id="F7jAi"
+            class="flex w-[720px] max-w-full flex-col items-start gap-[20px] rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[var(--surface)] p-[var(--space-6)]"
+        >
+            <div data-pencil-id="vat7Y" class="flex w-full flex-col gap-[var(--space-1)]">
+                <h2 class="text-[16px] font-semibold text-[color:var(--text-primary)]">
+                    "Model per tugas"
+                </h2>
+                <p class="text-[length:var(--text-sm)] leading-[19px] text-[color:var(--text-muted)]">
+                    {description}
+                </p>
+            </div>
+            <div data-pencil-id="H3R0m" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
+                <TaskText
+                    title="Penulisan"
+                    detail="Story, cek & penyesuaian durasi Story, Publish Kit."
+                />
+                <TaskModelChoice
+                    task=TaskChoice::Writing
+                    initial=view.writer_model
+                    has_account
+                    toast
+                    refusal
+                />
+            </div>
+            <div data-pencil-id="z9vwKu" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
+                <TaskText
+                    title="Quality Check"
+                    detail="Menilai still dan Motion Clip. Perlu model yang bisa membaca gambar — dites dengan gambar kecil sebelum disimpan."
+                />
+                <TaskModelChoice
+                    task=TaskChoice::Quality
+                    initial=view.quality_model
+                    has_account
+                    toast
+                    refusal
+                />
+            </div>
+            {move || {
+                refusal
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <div data-pencil-id="nFE3W" class="w-full">
+                                <Alert
+                                    tone=AlertTone::Danger
+                                    title="LLM Custom belum dipakai untuk Quality Check"
+                                    description=message
+                                />
+                            </div>
+                        }
+                    })
+            }}
+            <div data-pencil-id="uM4yo" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
+                <TaskText
+                    title="Riset tren"
+                    detail="Mencari Ide dari web. Selalu Claude, karena butuh web search yang tidak dimiliki LLM Custom."
+                />
+                <span
+                    data-pencil-id="rpadj"
+                    class="inline-flex items-center gap-[6px] rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-[10px] py-[var(--space-1)] text-[length:var(--text-xs)] font-medium text-[color:var(--accent-hover)]"
+                >
+                    <span class="size-[6px] rounded-full bg-[var(--accent-hover)]"></span>
+                    "Selalu Claude"
+                </span>
+            </div>
+        </section>
+    }
+}
+
+/// The Claude / LLM Custom choice of one task's row. A Quality Check
+/// refused by the image test goes back to Claude and puts the server's
+/// answer in `refusal`, for the card's alert.
+#[component]
+fn TaskModelChoice(
+    task: TaskChoice,
+    initial: ModelChoice,
+    has_account: bool,
+    toast: RwSignal<Option<String>>,
+    refusal: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let chosen = RwSignal::new(initial);
+    let saved = RwSignal::new(initial);
+    let choose = ServerAction::<SetLanguageModel>::new();
+    let pick = move |model: ModelChoice| {
+        if chosen.get_untracked() != model {
+            chosen.set(model);
+            choose.dispatch(SetLanguageModel { task, model });
+        }
+    };
+    let (name, control_label) = match task {
+        TaskChoice::Writing => ("Penulisan", "Model Penulisan"),
+        TaskChoice::Quality => ("Quality Check", "Model Quality Check"),
+    };
+    Effect::new(move |_| {
+        let go_back = move || chosen.set(saved.get_untracked());
+        match choose.value().get() {
+            Some(Ok(LanguageModelOutcome::Done)) => {
+                let model = chosen.get_untracked();
+                saved.set(model);
+                if task == TaskChoice::Quality {
+                    refusal.set(None);
+                }
+                toast.set(Some(match model {
+                    ModelChoice::Claude => format!("{name} kini memakai Claude."),
+                    ModelChoice::CustomLlm => {
+                        format!("{name} kini memakai LLM Custom, mulai langkah berikutnya.")
+                    }
+                }));
+            }
+            Some(Ok(LanguageModelOutcome::NoCustomLlmAccount)) => {
+                go_back();
+                toast.set(Some(NO_CUSTOM_LLM.to_owned()));
+            }
+            Some(Ok(LanguageModelOutcome::CannotReadImages { message })) => {
+                go_back();
+                refusal.set(Some(message));
+            }
+            Some(Err(_)) => {
+                go_back();
+                toast.set(Some("Terjadi kesalahan di server. Coba lagi.".to_owned()));
+            }
+            None => {}
+        }
+    });
+    let testing = move || {
+        task == TaskChoice::Quality
+            && choose.pending().get()
+            && chosen.get() == ModelChoice::CustomLlm
+    };
+
+    view! {
+        <div class="flex flex-col items-end gap-[var(--space-1)]">
+            <SegmentedControl label=control_label>
+                <Segment
+                    label="Claude"
+                    active=Signal::derive(move || chosen.get() == ModelChoice::Claude)
+                    on_select=Callback::new(move |()| pick(ModelChoice::Claude))
+                />
+                <Segment
+                    label="LLM Custom"
+                    active=Signal::derive(move || chosen.get() == ModelChoice::CustomLlm)
+                    on_select=Callback::new(move |()| pick(ModelChoice::CustomLlm))
+                    disabled=!has_account
+                />
+            </SegmentedControl>
+            {(!has_account)
+                .then(|| {
+                    view! {
+                        <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                            {NO_CUSTOM_LLM}
+                        </p>
+                    }
+                })}
+            {move || {
+                testing()
+                    .then(|| {
+                        view! {
+                            <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                                "Mengetes dengan gambar kecil…"
+                            </p>
+                        }
+                    })
+            }}
+        </div>
+    }
+}
+
+/// A task row's title and what the task covers.
+#[component]
+fn TaskText(title: &'static str, detail: &'static str) -> impl IntoView {
+    view! {
+        <div class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]">
+            <h3 class="text-[length:var(--text-body)] font-semibold text-[color:var(--text-primary)]">{title}</h3>
+            <p class="text-[length:var(--text-xs)] leading-[17px] text-[color:var(--text-muted)]">{detail}</p>
+        </div>
     }
 }
 

@@ -28,9 +28,11 @@ mod storyboard;
 mod visuals;
 mod voices;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use providers::claude::ClaudeBackend;
+use providers::language_models::{LanguageModel, LanguageTask};
 use providers::{Billed, Capability, Cost, Provider, ProviderError, Providers};
 use queue::{Job, NewJob, Queue};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -137,6 +139,13 @@ impl Step {
     /// drop out of this list.
     pub fn free_on_claude_subscription(self) -> bool {
         matches!(self, Step::Idea | Step::Story | Step::PublishKit)
+    }
+
+    /// Whether every paid call the step makes is Penulisan, so it is free
+    /// while Penulisan runs on LLM Custom (spec #64, US 18). Research
+    /// (Idea) stays on Claude, so it is not one of them.
+    pub fn only_writes(self) -> bool {
+        matches!(self, Step::Story | Step::PublishKit)
     }
 
     /// Stable identifier, used in the database and job payloads.
@@ -298,7 +307,7 @@ pub(crate) struct StepContext<'a> {
 /// The providers for one paid call, from [`StepContext::paid`]. Keep it
 /// for the length of the call: it holds the provider's concurrency slot.
 pub(crate) struct Paid<'a> {
-    providers: &'a Providers,
+    providers: Cow<'a, Providers>,
     _slot: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
@@ -306,7 +315,28 @@ impl std::ops::Deref for Paid<'_> {
     type Target = Providers;
 
     fn deref(&self) -> &Providers {
-        self.providers
+        &self.providers
+    }
+}
+
+impl Paid<'_> {
+    /// Sends this call's `task` to the adapter of `model`: the choice its
+    /// slot and spending hold were decided on, never a second reading of
+    /// Settings.
+    fn on_model(mut self, task: LanguageTask, model: LanguageModel) -> Self {
+        match task {
+            LanguageTask::Writing => {
+                if let Some(writer) = self.providers.writer.on_model(model) {
+                    self.providers.to_mut().writer = writer;
+                }
+            }
+            LanguageTask::Quality => {
+                if let Some(quality) = self.providers.quality.on_model(model) {
+                    self.providers.to_mut().quality = quality;
+                }
+            }
+        }
+        self
     }
 }
 
@@ -317,8 +347,9 @@ impl Studio {
     /// Spending Limit: once the month's spending has reached it, the call
     /// is refused with [`StepError::SpendingLimit`], so the limit holds
     /// between the calls of a step as well as between jobs (US 68). Calls
-    /// that cost no money are never held: YouTube, and Claude on the
-    /// Operator's subscription (US 10). Dry Runs are never held either.
+    /// that cost no money are never held: YouTube, Claude on the
+    /// Operator's subscription (US 10), and LLM Custom (spec #64, US 18).
+    /// Dry Runs are never held either.
     pub(crate) async fn paid(
         &self,
         provider: Provider,
@@ -326,13 +357,13 @@ impl Studio {
     ) -> Result<Paid<'_>, StepError> {
         if dry_run {
             return Ok(Paid {
-                providers: &self.dry_run_providers,
+                providers: Cow::Borrowed(&self.dry_run_providers),
                 _slot: None,
             });
         }
         let slot = self.provider_slots.take(provider).await;
         let free = match provider {
-            Provider::YouTube => true,
+            Provider::YouTube | Provider::CustomLlm => true,
             Provider::Anthropic => self.claude_backend().await? == ClaudeBackend::Subscription,
             _ => false,
         };
@@ -343,23 +374,30 @@ impl Studio {
             }
         }
         Ok(Paid {
-            providers: &self.providers,
+            providers: Cow::Borrowed(&self.providers),
             _slot: slot,
         })
     }
 
     /// The spending jobs that run while the Monthly Spending Limit holds
     /// the rest: the steps whose calls are all free while Claude runs on
-    /// the Operator's subscription ([`Step::free_on_claude_subscription`]).
+    /// the Operator's subscription ([`Step::free_on_claude_subscription`]),
+    /// or, with Penulisan on LLM Custom, the steps that only write
+    /// ([`Step::only_writes`]).
     pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
-        if self.claude_backend().await? != ClaudeBackend::Subscription {
+        let free: fn(Step) -> bool = if self.claude_backend().await? == ClaudeBackend::Subscription
+        {
+            Step::free_on_claude_subscription
+        } else if self.language_model(LanguageTask::Writing).await? == LanguageModel::CustomLlm {
+            Step::only_writes
+        } else {
             return Ok(None);
-        }
+        };
         Ok(Some(queue::Unheld {
             kind: ADVANCE.to_owned(),
             payloads: Step::ALL
                 .into_iter()
-                .filter(|step| step.free_on_claude_subscription())
+                .filter(|step| free(*step))
                 .map(|step| serde_json::json!({ "step": step.slug() }))
                 .collect(),
         }))
@@ -388,6 +426,28 @@ impl<'a> StepContext<'a> {
     /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
     pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
         self.studio.paid(provider, self.production.dry_run).await
+    }
+
+    /// The providers for one Penulisan call (Story, Story check and fit,
+    /// Publish Kit), on the language model Settings names for it now:
+    /// Claude, or LLM Custom, which costs nothing and is never held by the
+    /// Monthly Spending Limit (spec #64, US 18). The call goes to the
+    /// router's adapter for that model (`providers::language_models`).
+    pub async fn paid_writer(&self) -> Result<Paid<'_>, StepError> {
+        self.paid_language(LanguageTask::Writing).await
+    }
+
+    /// The providers for one Quality Check, on the language model Settings
+    /// names for it now, like [`Self::paid_writer`].
+    pub async fn paid_quality(&self) -> Result<Paid<'_>, StepError> {
+        self.paid_language(LanguageTask::Quality).await
+    }
+
+    /// Reads the choice for `task` once: the slot, the spending hold and
+    /// the call all follow it.
+    async fn paid_language(&self, task: LanguageTask) -> Result<Paid<'_>, StepError> {
+        let model = self.studio.language_model(task).await?;
+        Ok(self.paid(model.provider()).await?.on_model(task, model))
     }
 
     /// The providers for one paid image call, on the provider of the
@@ -504,6 +564,7 @@ impl<'a> StepContext<'a> {
             step: self.step.slug().to_owned(),
             cost: billed.cost,
             estimate: billed.estimate,
+            tokens: billed.tokens,
             note: note.into(),
         };
         ledger::record(tx, &charge, self.now()).await
@@ -1014,18 +1075,26 @@ impl Studio {
     }
 
     /// When `job` should run again after failing with `error`: `None` when
-    /// the error is fatal or the job has used up its attempts.
+    /// the error is fatal or the job has used up its attempts. A provider
+    /// that named a longer wait (Runware's `Retry-After`) gets it.
     pub(crate) fn retry_at(
         &self,
         job: &Job,
         error: &StepError,
         now: OffsetDateTime,
     ) -> Option<OffsetDateTime> {
-        if error.retryable() {
-            self.retry_policy.retry_at(job, now)
-        } else {
-            None
+        if !error.retryable() {
+            return None;
         }
+        let backoff = self.retry_policy.retry_at(job, now)?;
+        let asked = match error {
+            StepError::Provider(ProviderError {
+                retry_after: Some(wait),
+                ..
+            }) => time::Duration::try_from(*wait).ok().map(|wait| now + wait),
+            _ => None,
+        };
+        Some(asked.map_or(backoff, |asked| asked.max(backoff)))
     }
 
     pub(crate) async fn complete_job(&self, job: &Job) -> Result<(), Error> {

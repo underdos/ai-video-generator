@@ -273,3 +273,126 @@ async fn settings_save_a_google_gemini_account_tested_against_google() {
 
     app.shutdown().await;
 }
+
+#[tokio::test]
+async fn settings_save_an_llm_custom_account_tested_against_its_own_server() {
+    let test_db = TestDb::create().await;
+    let llm = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"object":"list","data":[{"id":"qwen3-vl-32b","object":"model"}]}"#,
+            "application/json",
+        ))
+        .mount(&llm)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"{\"ok\": true}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":6}}"#,
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&llm)
+        .await;
+    let app = start_serve(&test_db.url).await;
+    let cookie = signed_in_cookie(&test_db.url).await;
+    let add = |model: &'static str| {
+        let app = &app;
+        let cookie = &cookie;
+        let base_url = llm.uri();
+        async move {
+            request(
+                app,
+                "POST",
+                "/api/provider-accounts/custom-llm/add",
+                Some(cookie),
+                &[
+                    ("label", "Server rumah"),
+                    ("base_url", &base_url),
+                    ("model", model),
+                    ("key", ""),
+                ],
+            )
+            .await
+        }
+    };
+
+    let missing = add("qwen3-vl-8b").await;
+    let added = add("qwen3-vl-32b").await;
+    let settings = request(&app, "GET", "/pengaturan", Some(&cookie), &[]).await;
+
+    assert!(missing.body.contains("ModelMissing"), "{missing:?}");
+    assert!(missing.body.contains("qwen3-vl-32b"), "{missing:?}");
+    assert!(added.body.contains("Done"), "{added:?}");
+    assert!(settings.body.contains(r#"data-pencil-id="ezo3B""#), "group");
+    assert!(settings.body.contains(r#"data-pencil-id="t7sCLq""#), "row");
+    assert!(settings.body.contains("LLM Custom"));
+    assert!(settings.body.contains("Server rumah"));
+    assert!(settings.body.contains("tanpa API key"));
+    assert!(
+        settings
+            .body
+            .contains(&format!("qwen3-vl-32b · {}/v1", llm.uri())),
+        "detail"
+    );
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn settings_save_a_runware_account_tested_against_runware_s8_01() {
+    const RUNWARE_KEY: &str = "rw-test-0123456789abcdefrW9t";
+    let test_db = TestDb::create().await;
+    let runware = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(header("authorization", format!("Bearer {RUNWARE_KEY}").as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"data":[{"taskType":"accountManagement","operation":"getDetails","balance":20.0}]}"#,
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&runware)
+        .await;
+    let mut config = Config::for_tests(&test_db.url);
+    config.provider_endpoints = ProviderEndpoints::all_at(&runware.uri());
+    let app = start_serve_with(config).await;
+    let cookie = signed_in_cookie(&test_db.url).await;
+
+    let added = request(
+        &app,
+        "POST",
+        "/api/provider-accounts/add",
+        Some(&cookie),
+        &[
+            ("provider", "runware"),
+            ("label", "Utama"),
+            ("key", RUNWARE_KEY),
+        ],
+    )
+    .await;
+    let settings = request(&app, "GET", "/pengaturan", Some(&cookie), &[]).await;
+
+    assert!(added.body.contains("Done"), "{added:?}");
+    assert!(added.body.contains("••••••••rW9t"), "{added:?}");
+    assert!(!added.body.contains(RUNWARE_KEY));
+    // The Runware group (`s4Na2J`) shows its account row (`F8qRZk`) and
+    // its note (`z6mJKQ`) even with one account.
+    assert!(
+        settings.body.contains(r#"data-pencil-id="s4Na2J""#),
+        "group"
+    );
+    assert!(settings.body.contains(r#"data-pencil-id="F8qRZk""#), "row");
+    assert!(settings.body.contains(r#"data-pencil-id="z6mJKQ""#), "note");
+    assert!(settings.body.contains("Runware"));
+    assert!(settings.body.contains("Top-up mulai $20."));
+    assert!(
+        settings
+            .body
+            .contains("buat key baru di runware.ai bila itu terjadi.")
+    );
+    assert!(!settings.body.contains(RUNWARE_KEY));
+
+    app.shutdown().await;
+}

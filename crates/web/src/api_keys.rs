@@ -20,6 +20,8 @@ pub enum KeyProvider {
     Fal,
     /// Google Gemini: Nano Banana 2 stills and Omni Flash Motion Clips.
     Google,
+    /// Runware: Seedream stills, Seedance and Kling Motion Clips.
+    Runware,
     ElevenLabs,
     /// Azure Speech: a key and the region it works in.
     #[serde(rename = "azure")]
@@ -30,6 +32,10 @@ pub enum KeyProvider {
     /// The Claude subscription token, on the Claude settings tab.
     #[serde(rename = "claude_subscription")]
     ClaudeSubscription,
+    /// LLM Custom: the Operator's own OpenAI-compatible endpoint, with a
+    /// base URL, a model and an optional API key.
+    #[serde(rename = "custom_llm")]
+    CustomLlm,
 }
 
 impl KeyProvider {
@@ -39,11 +45,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => "anthropic",
             KeyProvider::Fal => "fal",
             KeyProvider::Google => "google",
+            KeyProvider::Runware => "runware",
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::AzureSpeech => "azure",
             KeyProvider::YouTube => "youtube",
             KeyProvider::Telegram => "telegram",
             KeyProvider::ClaudeSubscription => "claude_subscription",
+            KeyProvider::CustomLlm => "custom_llm",
         }
     }
 
@@ -53,11 +61,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic (Claude)",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::Google => "Google Gemini",
+            KeyProvider::Runware => "Runware",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube Data API",
             KeyProvider::Telegram => "Telegram Bot",
             KeyProvider::ClaudeSubscription => "Claude (langganan)",
+            KeyProvider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -69,11 +79,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::Google => "Google Gemini",
+            KeyProvider::Runware => "Runware",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube",
             KeyProvider::Telegram => "Telegram",
             KeyProvider::ClaudeSubscription => "Claude",
+            KeyProvider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -85,11 +97,28 @@ impl KeyProvider {
             KeyProvider::Google => {
                 "Gambar & Motion Clip (Nano Banana 2, Omni Flash) · kredit Google AI Pro $10/bln"
             }
+            KeyProvider::Runware => {
+                "Gambar (Seedream) & Motion Clip (Seedance, Kling) · saldo prabayar"
+            }
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
             KeyProvider::Telegram => "Notifikasi & aksi gate",
             KeyProvider::ClaudeSubscription => "Riset, Story, Publish Kit, Quality Check",
+            KeyProvider::CustomLlm => {
+                "Model bahasa di server Anda (OpenAI-compatible) · untuk Penulisan & Quality Check"
+            }
+        }
+    }
+
+    /// What the Operator should know about the provider's account, shown
+    /// under its account group (S8-01 `z6mJKQ`).
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            KeyProvider::Runware => Some(
+                "Top-up mulai $20. Workspace tanpa aktivitas 6 bulan kehilangan API key-nya — buat key baru di runware.ai bila itu terjadi.",
+            ),
+            _ => None,
         }
     }
 
@@ -101,10 +130,12 @@ impl KeyProvider {
             self,
             KeyProvider::Anthropic
                 | KeyProvider::Google
+                | KeyProvider::Runware
                 | KeyProvider::YouTube
                 | KeyProvider::Telegram
                 | KeyProvider::ClaudeSubscription
                 | KeyProvider::AzureSpeech
+                | KeyProvider::CustomLlm
         )
     }
 
@@ -118,11 +149,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => IconName::Brain,
             KeyProvider::Fal => IconName::Image,
             KeyProvider::Google => IconName::Sparkles,
+            KeyProvider::Runware => IconName::Zap,
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::AzureSpeech => IconName::Mic,
             KeyProvider::YouTube => IconName::Youtube,
             KeyProvider::Telegram => IconName::Send,
             KeyProvider::ClaudeSubscription => IconName::Brain,
+            KeyProvider::CustomLlm => IconName::Server,
         }
     }
 
@@ -150,11 +183,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => "API key Anthropic",
             KeyProvider::Fal => "API key fal.ai",
             KeyProvider::Google => "API key Google Gemini",
+            KeyProvider::Runware => "API key Runware",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::AzureSpeech => "Key Azure Speech",
             KeyProvider::YouTube => "API key YouTube",
             KeyProvider::Telegram => "Token bot Telegram",
             KeyProvider::ClaudeSubscription => "Token langganan Claude",
+            KeyProvider::CustomLlm => "API key LLM Custom",
         }
     }
 
@@ -184,6 +219,11 @@ impl KeyProvider {
                 "account-key-google",
                 "account-region-google",
             ),
+            KeyProvider::Runware => (
+                "account-label-runware",
+                "account-key-runware",
+                "account-region-runware",
+            ),
             KeyProvider::ElevenLabs => (
                 "account-label-elevenlabs",
                 "account-key-elevenlabs",
@@ -209,6 +249,11 @@ impl KeyProvider {
                 "account-key-claude-subscription",
                 "account-region-claude-subscription",
             ),
+            KeyProvider::CustomLlm => (
+                "account-label-custom-llm",
+                "account-key-custom-llm",
+                "account-region-custom-llm",
+            ),
         }
     }
 
@@ -217,6 +262,7 @@ impl KeyProvider {
     pub fn key_placeholder(self) -> &'static str {
         match self {
             KeyProvider::Google => "AIza…",
+            KeyProvider::CustomLlm => "sk-…",
             _ => "Tempel API key…",
         }
     }
@@ -227,11 +273,13 @@ impl KeyProvider {
             KeyProvider::Anthropic => "api-key-anthropic",
             KeyProvider::Fal => "api-key-fal",
             KeyProvider::Google => "api-key-google",
+            KeyProvider::Runware => "api-key-runware",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::AzureSpeech => "api-key-azure",
             KeyProvider::YouTube => "api-key-youtube",
             KeyProvider::Telegram => "api-key-telegram",
             KeyProvider::ClaudeSubscription => "api-key-claude-subscription",
+            KeyProvider::CustomLlm => "api-key-custom-llm",
         }
     }
 }
@@ -243,11 +291,13 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::Anthropic => KeyProvider::Anthropic,
             studio::Provider::Fal => KeyProvider::Fal,
             studio::Provider::Google => KeyProvider::Google,
+            studio::Provider::Runware => KeyProvider::Runware,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::AzureSpeech => KeyProvider::AzureSpeech,
             studio::Provider::YouTube => KeyProvider::YouTube,
             studio::Provider::Telegram => KeyProvider::Telegram,
             studio::Provider::ClaudeSubscription => KeyProvider::ClaudeSubscription,
+            studio::Provider::CustomLlm => KeyProvider::CustomLlm,
         }
     }
 }
@@ -259,11 +309,13 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::Anthropic => studio::Provider::Anthropic,
             KeyProvider::Fal => studio::Provider::Fal,
             KeyProvider::Google => studio::Provider::Google,
+            KeyProvider::Runware => studio::Provider::Runware,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::AzureSpeech => studio::Provider::AzureSpeech,
             KeyProvider::YouTube => studio::Provider::YouTube,
             KeyProvider::Telegram => studio::Provider::Telegram,
             KeyProvider::ClaudeSubscription => studio::Provider::ClaudeSubscription,
+            KeyProvider::CustomLlm => studio::Provider::CustomLlm,
         }
     }
 }
@@ -392,6 +444,15 @@ pub struct AccountView {
     pub region: Option<String>,
     /// When it was added, e.g. `5 Des 2026`.
     pub added: String,
+    /// An LLM Custom account's server, e.g. `http://10.0.0.5:8000/v1`.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// An LLM Custom account's model.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// An LLM Custom account saved without an API key.
+    #[serde(default)]
+    pub keyless: bool,
 }
 
 /// A provider's accounts, oldest first.
@@ -457,6 +518,22 @@ pub enum AccountOutcome {
     ActiveAccountInUse,
     /// The provider keeps a single account (the Telegram bot).
     SingleAccount,
+    /// The LLM Custom base URL is not an `http`/`https` URL.
+    BaseUrl,
+    /// The LLM Custom account has no model name.
+    ModelEmpty,
+    /// The LLM Custom server does not list `model`; it has `available`.
+    ModelMissing {
+        model: String,
+        available: Vec<String>,
+    },
+    /// The LLM Custom server does not answer through a JSON schema.
+    NoJsonSchema {
+        reason: String,
+    },
+    /// The last LLM Custom account can't be deleted while Penulisan or
+    /// Quality Check uses LLM Custom.
+    LanguageModelInUse,
 }
 
 #[cfg(feature = "ssr")]
@@ -471,6 +548,9 @@ pub(crate) fn account_view(account: studio::ProviderAccount) -> AccountView {
         quota_warning,
         region: account.region,
         added: crate::server::wib_date(account.created_at),
+        base_url: account.base_url,
+        model: account.model,
+        keyless: account.keyless,
     }
 }
 
@@ -507,6 +587,13 @@ async fn outcome<T>(
         Err(E::NotFound) => AccountOutcome::NotFound,
         Err(E::ActiveAccountInUse) => AccountOutcome::ActiveAccountInUse,
         Err(E::SingleAccount) => AccountOutcome::SingleAccount,
+        Err(E::BaseUrl) => AccountOutcome::BaseUrl,
+        Err(E::ModelEmpty) => AccountOutcome::ModelEmpty,
+        Err(E::ModelMissing { model, available }) => {
+            AccountOutcome::ModelMissing { model, available }
+        }
+        Err(E::NoJsonSchema { reason }) => AccountOutcome::NoJsonSchema { reason },
+        Err(E::LanguageModelInUse) => AccountOutcome::LanguageModelInUse,
         Err(E::Studio(error)) => return Err(internal(error)),
     })
 }
@@ -583,6 +670,51 @@ pub async fn edit_provider_account(
     outcome(provider, result).await
 }
 
+/// Tests the endpoint and adds LLM Custom account `label`:
+/// `POST /api/provider-accounts/custom-llm/add`.
+#[server(endpoint = "provider-accounts/custom-llm/add")]
+pub async fn add_custom_llm_account(
+    label: String,
+    base_url: String,
+    model: String,
+    #[server(default)] key: String,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?
+        .add_custom_llm_account(studio::CustomLlmFields {
+            label: &label,
+            base_url: &base_url,
+            model: &model,
+            api_key: Some(&key),
+        })
+        .await;
+    outcome(KeyProvider::CustomLlm, result).await
+}
+
+/// Renames LLM Custom account `id` and sets its endpoint; a new base URL,
+/// model or key (an empty key keeps the saved one) is tested first:
+/// `POST /api/provider-accounts/custom-llm/edit`.
+#[server(endpoint = "provider-accounts/custom-llm/edit")]
+pub async fn edit_custom_llm_account(
+    id: i64,
+    label: String,
+    base_url: String,
+    model: String,
+    #[server(default)] key: String,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?
+        .edit_custom_llm_account(
+            id.into(),
+            studio::CustomLlmFields {
+                label: &label,
+                base_url: &base_url,
+                model: &model,
+                api_key: Some(&key),
+            },
+        )
+        .await;
+    outcome(KeyProvider::CustomLlm, result).await
+}
+
 /// Deletes account `id`: `POST /api/provider-accounts/delete`.
 #[server(endpoint = "provider-accounts/delete")]
 pub async fn delete_provider_account(
@@ -602,8 +734,14 @@ mod tests {
         for provider in studio::Provider::ALL.into_iter().chain([
             studio::Provider::Telegram,
             studio::Provider::ClaudeSubscription,
+            studio::Provider::CustomLlm,
         ]) {
             assert_eq!(KeyProvider::from(provider).name(), provider.name());
         }
+    }
+
+    #[test]
+    fn the_setup_wizard_does_not_wait_for_a_runware_key() {
+        assert!(!KeyProvider::Runware.required());
     }
 }

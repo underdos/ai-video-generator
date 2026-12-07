@@ -266,3 +266,62 @@ async fn out_of_credit_while_regenerating_at_the_storyboard_gate_is_reported_the
     assert_eq!(again.scenes[1].regenerate_error, None);
     assert_ne!(again.scenes[1].still, target.still, "a new still");
 }
+
+/// Google's Free Tier refusal as `providers::google` passes it on (spec
+/// #64, US 22): Google's message recorded in production, then the hint.
+const FREE_TIER: &str = "Google Gemini: 429 Too Many Requests: Rate limit exceeded for model \
+                         gemini-3.1-flash-image (limit: 0 requests per day on Free Tier). \
+                         Please upgrade your tier at https://ai.dev/rate-limit \
+                         Upgrade tier Google (perlu billing aktif).";
+
+#[tokio::test]
+async fn the_google_free_tier_stops_the_production_without_retries_until_the_tier_is_upgraded() {
+    let (harness, images, telegram, _fal) = studio_with_pribadi().await;
+    let studio = &harness.studio;
+    let google = studio
+        .add_provider_account(Provider::Google, "Gratis", "AIzaSy-gratis-0123456789", None)
+        .await
+        .unwrap();
+    images.script().pass_next(1);
+    images.script().fail_next(
+        1,
+        ProviderError::out_of_credit(Provider::Google, FREE_TIER).on_account(Some(google.id)),
+    );
+    let id = start(studio).await;
+
+    common::work_through_gates(studio, id).await;
+
+    let stopped = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(stopped.status, ProductionStatus::Failed);
+    // Refused once, never retried automatically.
+    assert_eq!(images.script().calls(), 2);
+    let message = FREE_TIER.strip_prefix("Google Gemini: ").unwrap();
+    let reason = format!("Kredit habis · Google Gemini, akun “Gratis”: {message}");
+    assert_eq!(stopped.error.as_deref(), Some(reason.as_str()));
+    let stop = stopped.out_of_credit.expect("Kredit habis");
+    assert_eq!(stop.provider, Provider::Google);
+    assert_eq!(stop.message, message);
+    let storyboard = stopped
+        .steps
+        .iter()
+        .find(|progress| progress.step == Step::Storyboard)
+        .unwrap();
+    assert_eq!(storyboard.retries, 0);
+
+    studio.deliver_notifications().await.unwrap();
+    studio.deliver_notifications().await.unwrap();
+    let sent = telegram.sent();
+    let failed: Vec<_> = sent
+        .iter()
+        .filter(|sent| sent.message.title.starts_with('⛔'))
+        .collect();
+    assert_eq!(failed.len(), 1, "{sent:#?}");
+    assert_eq!(failed[0].message.title, "⛔ Kredit habis");
+
+    // The Operator upgrades the tier in AI Studio (same key), then Coba lagi.
+    studio.retry_production(id).await.expect("retried");
+    common::work_through_gates(studio, id).await;
+    let done = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(done.status, ProductionStatus::Done, "{:?}", done.error);
+    assert_eq!(done.out_of_credit, None);
+}

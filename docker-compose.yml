@@ -19,6 +19,10 @@ services:
       - appdata:/app/data
     ports:
       - "3000:3000"
+    # An LLM Custom server on this same machine is reached as
+    # http://host.docker.internal:<port>/v1: `localhost` is the container.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

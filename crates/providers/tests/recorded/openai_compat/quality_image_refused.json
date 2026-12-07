@@ -1,0 +1,1 @@
+{"object": "error", "message": "This model does not support image input. Please use a multimodal model.", "type": "BadRequestError", "param": null, "code": 400}

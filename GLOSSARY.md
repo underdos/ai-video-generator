@@ -163,3 +163,7 @@ _Avoid_: Auto mode, mode otomatis
 **Provider Account**:
 One named, saved set of credentials (a key, and a region where the provider needs one) for a provider such as fal.ai or the Claude subscription. A provider can hold several; exactly one is active, every call to that provider uses it, and only the **Operator** switches it.
 _Avoid_: Profile, key slot, credential set
+
+**LLM Custom**:
+The **Operator**'s own language model, reached through an OpenAI-compatible endpoint (vLLM, Ollama, llama.cpp server, LM Studio) and saved as a **Provider Account** with a base URL, a model name, and an optional key. Settings → Claude & LLM can give Penulisan or the **Quality Check** to it instead of Claude; trend research always stays on Claude.
+_Avoid_: Local model, self-hosted LLM, custom provider

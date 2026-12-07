@@ -96,8 +96,8 @@ pub struct Config {
     /// and Publish Kit are kept forever.
     pub working_files_retention: time::Duration,
     /// How many paid calls to each provider run at once per process:
-    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_ELEVENLABS`, `_YOUTUBE`,
-    /// `_AZURE` (1-32 each; defaults in [`ProviderConcurrency::default`]).
+    /// `PROVIDER_CONCURRENCY_ANTHROPIC`, `_FAL`, `_GOOGLE`, `_RUNWARE`,
+    /// `_ELEVENLABS`, `_YOUTUBE`, `_AZURE` (1-32 each; defaults in [`ProviderConcurrency::default`]).
     pub provider_concurrency: ProviderConcurrency,
     /// The Claude Code CLI for the subscription backend (ADR-0007):
     /// `CLAUDE_BIN`, default `claude` on `PATH`.
@@ -229,6 +229,7 @@ pub fn provider_concurrency(
         ("PROVIDER_CONCURRENCY_ANTHROPIC", &mut limits.anthropic),
         ("PROVIDER_CONCURRENCY_FAL", &mut limits.fal),
         ("PROVIDER_CONCURRENCY_GOOGLE", &mut limits.google),
+        ("PROVIDER_CONCURRENCY_RUNWARE", &mut limits.runware),
         ("PROVIDER_CONCURRENCY_ELEVENLABS", &mut limits.elevenlabs),
         ("PROVIDER_CONCURRENCY_YOUTUBE", &mut limits.youtube),
         ("PROVIDER_CONCURRENCY_AZURE", &mut limits.azure),
@@ -274,6 +275,12 @@ mod tests {
         .unwrap();
         assert_eq!(limits.elevenlabs, 1);
         assert_eq!(limits.fal, ProviderConcurrency::default().fal);
+        assert_eq!(ProviderConcurrency::default().runware, 2);
+        let limits = provider_concurrency(|name| {
+            (name == "PROVIDER_CONCURRENCY_RUNWARE").then(|| "3".to_owned())
+        })
+        .unwrap();
+        assert_eq!(limits.runware, 3);
         assert!(provider_concurrency(|_| Some("0".into())).is_err());
         assert!(provider_concurrency(|_| Some("banyak".into())).is_err());
     }

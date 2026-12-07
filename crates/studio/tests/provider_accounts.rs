@@ -466,6 +466,63 @@ async fn the_setup_wizard_saves_each_key_as_the_providers_active_utama_account()
     );
     assert_eq!(s.fal_key().await.as_deref(), Some(FAL_KANTOR));
     let lists = s.studio.all_provider_accounts().await.unwrap();
-    let providers: Vec<_> = lists.iter().map(|list| list.provider).collect();
+    let providers: Vec<_> = lists
+        .iter()
+        .map(|list| list.provider)
+        .filter(|provider| *provider != Provider::CustomLlm)
+        .collect();
     assert_eq!(providers, Provider::ALL);
+}
+
+#[tokio::test]
+async fn runware_accounts_are_tested_activated_and_listed_and_a_rejected_key_is_not_saved() {
+    const RUNWARE_PRIBADI: &str = "rw-pribadi-1a2b3c4d5e6f-rW9t";
+    const RUNWARE_KANTOR: &str = "rw-kantor-6f5e4d3c2b1a-k4N7";
+    const RUNWARE_REVOKED: &str = "rw-revoked-000000000000-dead";
+    let s = setup().await;
+    s.add(Provider::Runware, "Pribadi", RUNWARE_PRIBADI).await;
+    let kantor = s.add(Provider::Runware, "Kantor", RUNWARE_KANTOR).await;
+    s.validator.answer(
+        Provider::Runware,
+        KeyCheck::Rejected {
+            reason: "401 Unauthorized: Invalid API key. Get one at https://runware.ai/signup"
+                .into(),
+        },
+    );
+
+    let refused = s
+        .studio
+        .add_provider_account(Provider::Runware, "Lama", RUNWARE_REVOKED, None)
+        .await;
+    s.studio.activate_provider_account(kantor.id).await.unwrap();
+
+    assert!(
+        matches!(refused, Err(ProviderAccountError::Rejected { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        s.validator.checks(),
+        vec![Provider::Runware, Provider::Runware, Provider::Runware]
+    );
+    assert_eq!(
+        s.labels(Provider::Runware).await,
+        vec![("Pribadi".into(), false), ("Kantor".into(), true)]
+    );
+    assert_eq!(
+        s.studio
+            .key_store()
+            .api_key(Provider::Runware)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(RUNWARE_KANTOR)
+    );
+    // Listed on the API Keys tab right after Google Gemini (S8-01).
+    let listed = s.studio.all_provider_accounts().await.unwrap();
+    let google = listed
+        .iter()
+        .position(|list| list.provider == Provider::Google)
+        .unwrap();
+    assert_eq!(listed[google + 1].provider, Provider::Runware);
+    assert_eq!(listed[google + 1].accounts.len(), 2);
 }

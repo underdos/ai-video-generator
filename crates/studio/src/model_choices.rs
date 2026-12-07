@@ -17,6 +17,8 @@ pub struct ModelChoice {
     /// ([`crate::ImageModel::estimate_per_video`]); for a video model, one
     /// 5 s clip ([`crate::VideoModel::estimate_per_clip`]).
     pub estimate: Cost,
+    /// Its option's node in the design ([`crate::ImageModel::design_node`]).
+    pub design_node: Option<&'static str>,
 }
 
 /// One provider's models in a picker, in the order offered.
@@ -37,30 +39,66 @@ pub struct ModelChoices {
 }
 
 impl Studio {
-    /// The image and video models a Niche can choose, grouped by provider
-    /// in [`MediaProvider::ALL`] order. A provider with no models of a
-    /// kind has no group in that picker.
+    /// The image and video models a Niche can choose, grouped by provider.
+    /// Each picker lists its providers in the order their models first
+    /// come in [`IMAGE_MODELS`] / [`VIDEO_MODELS`], so the default's
+    /// provider is first. A provider with no models of a kind has no group
+    /// in that picker.
     pub async fn media_model_choices(&self) -> Result<ModelChoices, Error> {
-        let mut images = Vec::new();
-        let mut video = Vec::new();
+        let mut accounts = Vec::new();
         for provider in MediaProvider::ALL {
             let account = self
                 .active_account(provider.key_provider())
                 .await?
                 .map(|account| account.label);
-            let image_choices = IMAGE_MODELS
-                .iter()
-                .filter(|model| model.provider() == provider)
-                .map(|model| choice(model.id, model.name, model.note, model.estimate_per_video()));
-            let video_choices = VIDEO_MODELS
-                .iter()
-                .filter(|model| model.provider() == provider)
-                .map(|model| choice(model.id, model.name, model.note, model.estimate_per_clip()));
-            images.extend(group(provider, &account, image_choices));
-            video.extend(group(provider, &account, video_choices));
+            accounts.push((provider, account));
         }
+        let images = groups(
+            &accounts,
+            IMAGE_MODELS.iter().map(|model| {
+                let estimate = model.estimate_per_video();
+                let choice = ModelChoice {
+                    design_node: model.design_node,
+                    ..choice(model.id, model.name, model.note, estimate)
+                };
+                (model.provider(), choice)
+            }),
+        );
+        let video = groups(
+            &accounts,
+            VIDEO_MODELS.iter().map(|model| {
+                let estimate = model.estimate_per_clip();
+                (
+                    model.provider(),
+                    choice(model.id, model.name, model.note, estimate),
+                )
+            }),
+        );
         Ok(ModelChoices { images, video })
     }
+}
+
+/// `models` grouped by provider, providers in the order of their first
+/// model, each with its active account from `accounts`.
+fn groups(
+    accounts: &[(MediaProvider, Option<String>)],
+    models: impl Iterator<Item = (MediaProvider, ModelChoice)>,
+) -> Vec<ModelGroup> {
+    let mut groups: Vec<ModelGroup> = Vec::new();
+    for (provider, model) in models {
+        match groups.iter_mut().find(|group| group.provider == provider) {
+            Some(group) => group.models.push(model),
+            None => groups.push(ModelGroup {
+                provider,
+                account: accounts
+                    .iter()
+                    .find(|(p, _)| *p == provider)
+                    .and_then(|(_, account)| account.clone()),
+                models: vec![model],
+            }),
+        }
+    }
+    groups
 }
 
 fn choice(id: &'static str, name: &'static str, note: &'static str, estimate: Cost) -> ModelChoice {
@@ -69,19 +107,6 @@ fn choice(id: &'static str, name: &'static str, note: &'static str, estimate: Co
         name,
         note,
         estimate,
+        design_node: None,
     }
-}
-
-/// `provider`'s group of `models`; `None` when it has none of the kind.
-fn group(
-    provider: MediaProvider,
-    account: &Option<String>,
-    models: impl Iterator<Item = ModelChoice>,
-) -> Option<ModelGroup> {
-    let models: Vec<ModelChoice> = models.collect();
-    (!models.is_empty()).then(|| ModelGroup {
-        provider,
-        account: account.clone(),
-        models,
-    })
 }

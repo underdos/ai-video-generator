@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 429,
+    "message": "Rate limit exceeded for model gemini-3.1-flash-image (limit: 0 requests per day on Free Tier). Please upgrade your tier at https://ai.dev/rate-limit",
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}

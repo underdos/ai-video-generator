@@ -1,0 +1,1 @@
+{"id":"chatcmpl-1a2b3c4d5e6f7081","object":"chat.completion","created":1765090813,"model":"qwen3-vl-32b","choices":[{"index":0,"message":{"role":"assistant","content":"Sure! Here is the JSON you asked for: ok = true","tool_calls":[]},"logprobs":null,"finish_reason":"stop"}],"usage":{"prompt_tokens":41,"total_tokens":58,"completion_tokens":17}}

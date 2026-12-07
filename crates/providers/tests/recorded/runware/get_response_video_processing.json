@@ -1,0 +1,10 @@
+{
+  "data": [
+    {
+      "taskType": "videoInference",
+      "taskUUID": "24cd5dff-cb81-4db5-8506-b72a9425f9d1",
+      "status": "processing",
+      "progress": 47
+    }
+  ]
+}

@@ -1,12 +1,19 @@
-//! Writing with a language model (Claude): the Story, its automatic check,
-//! and the Publish Kit.
+//! Writing with a language model (Claude, or LLM Custom): the Story, its
+//! automatic check, and the Publish Kit.
 //!
-//! The real adapter ([`crate::claude::ClaudeWriter`]) turns a brief into a
-//! prompt and parses the answer back into these plain types; the pipeline
-//! never sees prompt wording.
+//! The real adapters ([`crate::claude::ClaudeWriter`], and
+//! [`crate::openai_compat::OpenAiCompatModel`] for LLM Custom) turn a brief
+//! into a prompt and parse the answer back into these plain types, with the
+//! prompts and schemas they share in `prompts`; the pipeline never sees
+//! prompt wording.
 
+use std::sync::Arc;
+
+use crate::language_models::LanguageModel;
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::{Billed, BoxFuture, ProviderError};
+
+pub(crate) mod prompts;
 
 /// Writes Stories and Publish Kits.
 pub trait Writer: Send + Sync + 'static {
@@ -47,6 +54,15 @@ pub trait Writer: Send + Sync + 'static {
         &'a self,
         brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>>;
+
+    /// The adapter that writes on `model`, when this writer routes between
+    /// language models ([`crate::language_models::LanguageModels`]): the
+    /// caller that resolved the choice sends the call there. `None` for a
+    /// writer that is one model.
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn Writer>> {
+        let _ = model;
+        None
+    }
 }
 
 /// Everything the writer needs to write a Story.

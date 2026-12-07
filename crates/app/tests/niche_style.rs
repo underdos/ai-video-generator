@@ -125,6 +125,7 @@ async fn the_style_tab_shows_the_niches_style_and_music_library() {
     assert!(html.contains(r#"data-pencil-id="Wzui9""#), "{html}");
     assert!(html.contains(r#"data-pencil-id="hXFIy""#), "{html}");
     assert!(html.contains("FLUX.2 Dev · ≈$0.29/video"), "{html}");
+    assert!(html.contains("Seedream 5.5 · ≈$0.25/video"), "{html}");
     assert!(
         html.contains("Seedance 1.0 Pro Fast · ≈$0.11/klip 5 dtk"),
         "{html}"
@@ -283,6 +284,169 @@ async fn the_image_picker_offers_nano_banana_2_under_google_gemini() {
     ] {
         assert!(with_account.body.contains(option), "{option}");
     }
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_image_picker_offers_seedream_under_runware_first_as_s8_03_draws_it() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    let id = horror(&studio).await;
+
+    let without_account = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+    studio
+        .add_provider_account(
+            Provider::Runware,
+            "Utama",
+            "rw-test-0123456789abcdefrW9t",
+            None,
+        )
+        .await
+        .unwrap();
+    let with_account = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    // S8-03 `u1dxVa`: the image select `cw3zX`, its menu `SJXr1`.
+    let image_select = |html: &str| -> String {
+        let start = html
+            .find(r#"data-pencil-id="cw3zX""#)
+            .unwrap_or_else(|| panic!("the image select cw3zX: {html}"));
+        let menu = &html[start..];
+        let end = menu.find("</select>").expect("the end of the select");
+        menu[..end].to_owned()
+    };
+    let menu = image_select(&without_account.body);
+    assert!(menu.contains(r#"data-pencil-id="SJXr1""#), "{menu}");
+    let first_group = menu
+        .split("<optgroup")
+        .nth(1)
+        .and_then(|group| group.split('>').next())
+        .expect("a provider group");
+    // The Runware group `iXQmQ` comes first; with no account it is shown
+    // disabled, saying where to add one, and still holds the default.
+    assert!(
+        first_group.contains(r#"data-pencil-id="iXQmQ""#),
+        "{first_group}"
+    );
+    assert!(first_group.contains("disabled"), "{first_group}");
+    assert!(
+        first_group.contains("Runware · Tambahkan akun di Pengaturan → API Keys"),
+        "{first_group}"
+    );
+    let seedream = menu
+        .split("<option")
+        .find(|option| option.contains(r#"value="runware:bytedance:seedream@5.5""#))
+        .expect("a Seedream 5.5 option");
+    assert!(seedream.contains(r#"data-pencil-id="V8Qqn""#), "{seedream}");
+    assert!(
+        seedream.contains("selected"),
+        "the new Niche's default: {seedream}"
+    );
+    assert!(
+        seedream.contains("Seedream 5.5 · ≈$0.25/video"),
+        "{seedream}"
+    );
+    let flash = menu
+        .split("<option")
+        .find(|option| option.contains(r#"value="runware:bytedance:seedream@5.0-flash""#))
+        .expect("a Seedream 5.0 Flash option");
+    assert!(flash.contains(r#"data-pencil-id="o5HcC""#), "{flash}");
+    assert!(
+        flash.contains("Seedream 5.0 Flash · hemat · ≈$0.19/video"),
+        "{flash}"
+    );
+    assert!(
+        without_account
+            .body
+            .contains("Still &amp; Character (≤10 referensi) dalam satu model · default"),
+        "the default's note under the select"
+    );
+
+    let menu = image_select(&with_account.body);
+    let first_group = menu
+        .split("<optgroup")
+        .nth(1)
+        .and_then(|group| group.split('>').next())
+        .unwrap();
+    assert!(
+        first_group.contains("Runware · akun aktif: Utama"),
+        "{first_group}"
+    );
+    assert!(!first_group.contains("disabled"), "{first_group}");
+
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_video_picker_offers_seedance_and_kling_under_runware_first() {
+    let test_db = TestDb::create().await;
+    let config = Config::for_tests(&test_db.url);
+    let master_key = config.master_key.clone();
+    let app = start_serve_with(config).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = Studio::new(db::connect(&test_db.url).await.unwrap())
+        .with_master_key(master_key)
+        .with_key_validator(StandInKeyValidator::new());
+    let id = horror(&studio).await;
+    studio
+        .add_provider_account(
+            Provider::Runware,
+            "Utama",
+            "rw-test-0123456789abcdefrW9t",
+            None,
+        )
+        .await
+        .unwrap();
+
+    let page = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    // S8-03 `u1dxVa`: the video select `a14Ig`, its groups following the
+    // image menu's pattern.
+    let start = page
+        .body
+        .find(r#"data-pencil-id="a14Ig""#)
+        .unwrap_or_else(|| panic!("the video select a14Ig: {}", page.body));
+    let video_picker = &page.body[start..];
+    let video_picker = &video_picker[..video_picker.find("</select>").unwrap()];
+    assert!(
+        video_picker.contains(r#"name="video_model""#),
+        "{video_picker}"
+    );
+    let first_group = video_picker
+        .split("<optgroup")
+        .nth(1)
+        .and_then(|group| group.split('>').next())
+        .expect("a provider group");
+    assert!(
+        first_group.contains("Runware · akun aktif: Utama"),
+        "Runware first: {first_group}"
+    );
+    let seedance = video_picker
+        .split("<option")
+        .find(|option| option.contains(r#"value="runware:bytedance:2@2""#))
+        .expect("a Seedance option on Runware");
+    assert!(
+        seedance.contains("selected"),
+        "the new Niche's default: {seedance}"
+    );
+    assert!(
+        seedance.contains("Seedance 1.0 Pro Fast · 720p · ≈$0.10/klip 5 dtk"),
+        "{seedance}"
+    );
+    assert!(
+        video_picker.contains(r#"value="runware:klingai:6@0""#),
+        "{video_picker}"
+    );
+    assert!(
+        video_picker.contains("Kling 2.5 Turbo · ≈$0.21/klip 5 dtk"),
+        "{video_picker}"
+    );
 
     app.shutdown().await;
 }

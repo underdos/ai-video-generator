@@ -6,9 +6,16 @@
 //! The verdict's summary and defects are written for the Operator, in
 //! Bahasa Indonesia.
 //!
-//! `claude::ClaudeQualityCheck` is the real adapter;
-//! `stand_in::StandInQuality` is the scriptable stand-in.
+//! `claude::ClaudeQualityCheck` and, on LLM Custom,
+//! `openai_compat::OpenAiCompatModel` are the real adapters, asking with
+//! the same [`prompts`]; `stand_in::StandInQuality` is the scriptable
+//! stand-in.
 
+pub(crate) mod prompts;
+
+use std::sync::Arc;
+
+use crate::language_models::LanguageModel;
 use crate::{Billed, BoxFuture, Media, ProviderError};
 
 /// Quality Checks generated Scene visuals.
@@ -17,6 +24,13 @@ pub trait QualityChecker: Send + Sync + 'static {
         &'a self,
         request: &'a QualityRequest,
     ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>>;
+
+    /// The adapter that judges on `model`, when this checker routes between
+    /// language models, like [`crate::writer::Writer::on_model`].
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn QualityChecker>> {
+        let _ = model;
+        None
+    }
 }
 
 /// Which kind of Scene visual is judged.
@@ -38,6 +52,17 @@ pub struct QualityRequest {
     pub style: String,
     /// The still, or frames of the Motion Clip in playing order.
     pub frames: Vec<Media>,
+}
+
+impl QualityRequest {
+    /// This request, refused when it has no frame: nothing to Quality
+    /// Check.
+    pub(crate) fn with_frames(&self) -> Result<&Self, ProviderError> {
+        if self.frames.is_empty() {
+            return Err(ProviderError::fatal("nothing to Quality Check: no image"));
+        }
+        Ok(self)
+    }
 }
 
 /// What the Quality Check found.

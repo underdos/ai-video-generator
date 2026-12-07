@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "code": "invalidApiKey",
+      "message": "Invalid API key. Get one at https://runware.ai/signup",
+      "parameter": "apiKey",
+      "taskType": "authentication"
+    }
+  ]
+}

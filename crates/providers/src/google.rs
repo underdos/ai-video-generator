@@ -227,11 +227,31 @@ struct FileError {
 /// rate limit.
 const CREDIT_WORDS: [&str; 4] = ["spend cap", "billing", "prepay", "credit"];
 
+/// Words in a 429's message that mean the key is on the Free Tier, which
+/// has 0 quota for every image and video model: no retry can succeed until
+/// the Operator upgrades the tier, so it is out of credit too.
+const FREE_TIER_WORDS: [&str; 2] = ["free tier", "limit: 0"];
+
+/// Google's page for upgrading the tier, which its own Free Tier message
+/// usually names.
+const UPGRADE_PAGE: &str = "https://ai.dev/rate-limit";
+
+/// Appended to Google's own message when the Free Tier refuses: with the
+/// page, unless the message already names it.
+fn upgrade_hint(message: &str) -> String {
+    if message.contains(UPGRADE_PAGE) {
+        "Upgrade tier Google (perlu billing aktif).".to_owned()
+    } else {
+        format!("Upgrade tier Google di {UPGRADE_PAGE} (perlu billing aktif).")
+    }
+}
+
 /// Google's refusal with `status` and error `body`:
 ///
 /// - out of credit ([`out_of_credit`]): 402 or the `payment_required`
-///   code (a depleted prepaid balance), and a 429 whose message says spend
-///   cap, billing, prepay or credit;
+///   code (a depleted prepaid balance), a 429 whose message says spend
+///   cap, billing, prepay or credit, and a 429 whose message says free tier
+///   or limit: 0 (the Free Tier, passed on with [`upgrade_hint`]);
 /// - retryable: every other 429 (Google's standard error format reports
 ///   every 429, rate limits included, as `RESOURCE_EXHAUSTED`), and
 ///   outages;
@@ -253,8 +273,11 @@ fn refusal(status: StatusCode, body: &Value, key: &str) -> ProviderError {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_lowercase();
-    let spent = status == StatusCode::TOO_MANY_REQUESTS
-        && CREDIT_WORDS.iter().any(|word| message.contains(word));
+    let too_many = status == StatusCode::TOO_MANY_REQUESTS;
+    if too_many && FREE_TIER_WORDS.iter().any(|word| message.contains(word)) {
+        return out_of_credit(&format!("{reason} {}", upgrade_hint(&reason)));
+    }
+    let spent = too_many && CREDIT_WORDS.iter().any(|word| message.contains(word));
     if status == StatusCode::PAYMENT_REQUIRED || payment_required || spent {
         return out_of_credit(&reason);
     }

@@ -22,7 +22,9 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 12. [Merekam suara sendiri](#12-merekam-suara-sendiri)
 13. [Provider Account: beberapa akun per provider](#13-provider-account-beberapa-akun-per-provider)
 14. [Google Gemini](#14-google-gemini)
-15. [Daftar istilah](#daftar-istilah)
+15. [Runware](#15-runware)
+16. [LLM Custom: model bahasa Anda sendiri](#16-llm-custom-model-bahasa-anda-sendiri)
+17. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -97,6 +99,7 @@ Anda sendiri, jadi setiap provider butuh API key.
 | **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check, hanya kalau backend Claude = **API key** | Tidak | console.anthropic.com, menu API Keys |
 | **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
 | **Google Gemini** | Gambar (Nano Banana 2) dan video (Omni Flash), dibayar dari kredit Google AI Pro $10/bulan | Tidak | aistudio.google.com, menu API keys (lihat [bagian 14](#14-google-gemini)) |
+| **Runware** | Gambar (Seedream) dan video (Seedance, Kling), saldo prabayar. Model bawaan Niche baru | Tidak | runware.ai, menu API Keys di dashboard (lihat [bagian 15](#15-runware)) |
 | **ElevenLabs** | Suara, musik, sound effect, dan penyelarasan kata untuk suara yang Anda rekam sendiri | Ya | elevenlabs.io, menu API Keys di akun Anda |
 | **Azure Speech** | Suara gratis (tier F0, 500 ribu karakter per bulan) | Tidak | portal.azure.com: buat resource **Speech** dengan pricing tier **Free F0**, lalu buka **Keys and Endpoint** |
 | **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
@@ -128,6 +131,9 @@ Key disimpan terenkripsi dengan master key server. Setelah tersimpan, key hanya 
 dan tidak bisa dibaca lagi dari layar. Setiap key yang disimpan di setup menjadi Provider Account bernama **Utama** dan
 langsung aktif. Akun lain untuk provider yang sama bisa ditambahkan nanti di Pengaturan (lihat
 [bagian 13](#13-provider-account-beberapa-akun-per-provider)).
+
+Niche baru memakai model Runware (Seedream 5.5 dan Seedance 1.0 Pro Fast), jadi tambahkan juga akun Runware, atau ganti
+model Niche ke fal.ai. Cara mendaftar dan mengisi saldo Runware ada di [bagian 15](#15-runware).
 
 Tombol **Selesai** baru aktif setelah kedua key wajib (fal.ai dan ElevenLabs) valid. Tanpa key YouTube, riset tren
 tetap berjalan, hanya tanpa sumber YouTube. Tanpa key Azure, hanya suara ElevenLabs yang bisa dipilih.
@@ -257,7 +263,7 @@ sama persis. Biayanya $0 selama masih dalam kuota gratis (lihat [bagian 11](#11-
 - **Aktifkan Captions**: disarankan untuk 9:16, karena banyak penonton menonton tanpa suara.
 - **Gaya Captions**: **Bold Pop**, **Minimal**, atau **Karaoke**.
 
-**Quality Check**: Claude memeriksa setiap visual Scene, apakah sesuai deskripsinya dan bebas cacat yang terlihat (tangan
+**Quality Check**: Claude (atau LLM Custom, lihat [bagian 16.5](#165-memindahkan-quality-check-ke-llm-custom)) memeriksa setiap visual Scene, apakah sesuai deskripsinya dan bebas cacat yang terlihat (tangan
 rusak, teks kacau, dan sejenisnya).
 
 - **Aktifkan Quality Check**: nyalakan atau matikan. Mematikannya menghemat biaya.
@@ -963,9 +969,10 @@ tersentuh. Di langkah API key setup, key yang sudah tersimpan langsung tampil **
 
 ## 10. Claude lewat langganan
 
-Claude meriset tren, menilai Idea, menulis dan mengecek Story, membuat Publish Kit, dan menjalankan Quality Check. Studio
-bisa memanggil Claude dengan dua cara, yang dipilih di **Pengaturan**, tab **Claude** (`/pengaturan/claude`), bagian
-**Backend Claude**:
+Claude meriset tren, menilai Idea, menulis dan mengecek Story, membuat Publish Kit, dan menjalankan Quality Check
+(Penulisan dan Quality Check bisa dipindah ke model Anda sendiri, lihat [bagian 16](#16-llm-custom-model-bahasa-anda-sendiri)).
+Studio bisa memanggil Claude dengan dua cara, yang dipilih di **Pengaturan**, tab **Claude & LLM** (`/pengaturan/claude`),
+bagian **Backend Claude**:
 
 | Backend | Cara kerja | Biaya |
 |---|---|---|
@@ -1128,7 +1135,10 @@ atau air yang mengalir. Untuk Niche cerita atau fakta dengan narasi kuat, ini bi
 Ada dua setelan murah. Keduanya dipilih di tab **Gaya & Suara** (lihat
 [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)).
 
-**fal.ai murah** (default untuk Niche baru):
+**Runware** (default untuk Niche baru): Seedream 5.5 dan Seedance 1.0 Pro Fast, sekitar $0.25 per video untuk still
+saja dan $0.56 dengan 3 Motion Clip. Lihat [bagian 15](#15-runware).
+
+**fal.ai murah** (default sebelum Runware):
 
 - **Model gambar** = **FLUX.2 Dev**: sekitar 2,4 sen per still 1080×1920.
 - Still yang menampilkan Character dibuat oleh **Seedream 4.5 Edit**, otomatis untuk semua model gambar fal.ai: 4 sen per
@@ -1675,6 +1685,211 @@ bisa lebih sedikit. Setelah kredit habis, Google lebih mahal daripada setelan fa
 lihat [bagian 11.2](#112-model-gambar-dan-video-murah)). Pindahkan Niche ke model fal.ai sampai kredit bulan berikutnya
 masuk.
 
+## 15. Runware
+
+**Runware** menjual model gambar dan video yang sama keluarganya dengan fal.ai, dengan harga lebih murah. Niche baru
+memakai Runware:
+
+- **Seedream 5.5** membuat still dan still dengan Character (paling banyak 10 Character Reference) dalam satu model.
+- **Seedance 1.0 Pro Fast** (720p) membuat Motion Clip dari still Scene.
+
+Runware tidak berlangganan. Anda mengisi saldo dulu, dan setiap gambar atau klip memotong saldo itu.
+
+Fakta Runware di bab ini dibaca dari dokumentasi resmi Runware pada **2026-12-07**
+([rewind-runware.md](research/rewind-runware.md)). Studio belum pernah dicoba dengan key Runware sungguhan. Nama menu di
+situs Runware bisa berbeda dari yang tertulis di sini.
+
+### 15.1 Mendaftar dan kredit uji coba $2
+
+1. Buka runware.ai, lalu daftar (Sign up).
+2. Daftar dengan **email kantor** (bukan Gmail atau email gratis lain) untuk mendapat **kredit uji coba $2**, tanpa kartu
+   kredit. Kredit ini cukup untuk mencoba beberapa video.
+
+### 15.2 Isi saldo dan isi saldo otomatis
+
+- Isi saldo **mulai $20**. Saldo tidak kedaluwarsa, dan tidak ada biaya bulanan.
+- **Isi saldo otomatis** (auto top-up) juga mulai $20. Anda bisa memberi batas isi saldo otomatis per bulan, juga mulai
+  $20.
+- Runware mengirim email saat saldo turun di bawah 10% dari isi saldo terakhir.
+- Pengembalian dana, kalau ada, hanya berupa kredit Runware.
+
+Saat saldo habis, Runware menolak permintaan, dan Production berhenti dengan **Kredit habis** (lihat
+[bagian 13.4](#134-saat-kredit-akun-habis)). Isi saldo, atau aktifkan akun Runware lain, lalu klik **Coba lagi**.
+
+### 15.3 Membuat API key dan menambahkannya di Pengaturan
+
+1. Di dashboard Runware, buka menu **API Keys**, lalu buat key baru. Salin key-nya.
+2. Di studio, buka **Pengaturan → API Keys**. Cari baris **Runware** ("Gambar (Seedream) & Motion Clip (Seedance,
+   Kling) · saldo prabayar").
+3. Kalau belum ada akun, klik **Isi**, tempel key, lalu **Tes & Simpan**. Key menjadi akun **Utama**. Untuk akun Runware
+   kedua, klik **Kelola akun**, lalu **Tambah akun** (lihat [bagian 13.2](#132-menambah-akun)).
+4. Studio mengetes key dengan panggilan yang tidak membuat apa pun dan tidak memotong saldo (membaca data akun). Key
+   yang ditolak tidak disimpan.
+
+Runware tidak wajib. Tanpa akun Runware, model Runware tetap tampil di Niche editor dengan grup yang tidak bisa dipilih,
+dan Production di Niche yang memakainya berhenti dengan pesan "no Runware API key is saved".
+
+### 15.4 Memilih model Runware di Niche
+
+Buka Niche, tab **Gaya & Suara** (lihat [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)). Grup **Runware** ada
+paling atas di kedua daftar model:
+
+| Kolom | Pilihan Runware | Harga daftar (2026-12-07) |
+|---|---|---|
+| **Model gambar** | **Seedream 5.5** (default) | $0.02 per still 1080×1920, ditambah $0.008 per Character Reference; sekitar $0.25 per video |
+| | **Seedream 5.0 Flash · hemat** | $0.0193 per still, Character Reference gratis; sekitar $0.19 per video |
+| **Model video (Motion Clip)** | **Seedance 1.0 Pro Fast · 720p** (default) | $0.0206 per detik, sekitar $0.10 per klip 5 detik |
+| | **Kling 2.5 Turbo** (Standard) | $0.042 per detik, $0.21 per klip 5 detik |
+
+Klik **Simpan**. Pilihan ini hanya berlaku untuk Niche itu. Niche yang sudah ada sebelum pembaruan ini tetap memakai
+model yang dipilihnya.
+
+- Klip **Seedance** dibuat sepanjang Scene, dibulatkan ke atas ke detik penuh, paling panjang 12 detik, jadi Anda hanya
+  membayar detik yang dipakai.
+- **Kling 2.5 Turbo** hanya membuat klip 5 atau 10 detik. Scene yang lebih panjang dari 5 detik memakai klip 10 detik,
+  dan sisanya dipotong saat penggabungan.
+- Studio mencatat biaya yang dilaporkan Runware untuk setiap gambar dan klip. Kalau Runware tidak melaporkannya, harga
+  daftar di atas yang dicatat.
+- Motion Clip Runware dibuat di latar belakang, dan studio menanyakan hasilnya setiap 5 detik. Kalau sambungan ke Runware
+  putus, atau Runware sedang gangguan (error 5xx), studio menanyakan klip yang sama lagi, tidak mengirimnya ulang, jadi
+  satu klip tidak pernah dibayar dua kali. Klip yang belum selesai dalam 10 menit dicoba lagi nanti, dan percobaan itu
+  menanyakan klip yang sama.
+- Still Runware diperlakukan sama: kalau sambungan putus saat still dibuat, studio menanyakan still itu, tidak membuatnya
+  ulang. Still yang belum selesai dalam 5 menit dicoba lagi nanti dengan still yang sama.
+
+**Biaya per video** dengan harga daftar, untuk 10 still (3 dengan Character, masing-masing 2 Character Reference), dan
+untuk 10 still ditambah 3 Motion Clip 5 detik:
+
+| Setelan | Still saja | Dengan 3 Motion Clip |
+|---|---|---|
+| fal.ai FLUX.2 Dev + Seedance (default sebelum Runware) | $0.29 | $0.61 |
+| Runware Seedream 5.5 + Seedance | $0.25 | $0.56 |
+| Runware Seedream 5.0 Flash + Seedance | $0.19 | $0.50 |
+| Google 0.5K + Omni Flash 360p | $0.45 | $0.80 |
+
+Dengan Kling 2.5 Turbo sebagai ganti Seedance, 3 klip 5 detik menambah $0.63, bukan $0.31.
+
+### 15.5 Workspace yang tidak dipakai 6 bulan
+
+Setelah **6 bulan tanpa aktivitas**, workspace Runware **kehilangan API key-nya**, dan isi saldo otomatis dimatikan.
+Catatan ini juga tampil di bawah grup Runware di Pengaturan → API Keys. Kalau itu terjadi, Production berhenti karena key
+ditolak. Buat key baru di runware.ai, lalu ganti key akun itu di Pengaturan (lihat
+[bagian 13.3](#133-mengaktifkan-mengganti-dan-menghapus-akun)).
+
+---
+
+## 16. LLM Custom: model bahasa Anda sendiri
+
+**LLM Custom** adalah model bahasa yang Anda jalankan sendiri, di server Anda, dan dipanggil studio lewat endpoint yang
+kompatibel dengan OpenAI. Di **Pengaturan → Claude & LLM** (`/pengaturan/claude`) Anda memilih, per tugas, apakah Claude
+atau LLM Custom yang mengerjakannya:
+
+| Tugas | Isinya | Bisa LLM Custom? |
+|---|---|---|
+| **Penulisan** | Menulis Story, mengecek Story, menyesuaikan durasi Story, Publish Kit. | Ya. |
+| **Quality Check** | Menilai still dan Motion Clip. | Ya, dengan model yang bisa membaca gambar (model vision, mis. `qwen3-vl`). Diuji dulu dengan gambar kecil, lihat bagian 16.5. |
+| **Riset tren** | Mencari Idea dari web. | **Tidak.** Selalu Claude, karena butuh web search yang tidak dimiliki LLM Custom. |
+
+Kedua tugas memakai Claude sampai Anda menggantinya. Studio tidak pernah berpindah sendiri antara Claude dan LLM Custom:
+kalau server Anda mati, langkahnya dicoba ulang lalu berhenti, tidak diam-diam pindah ke Claude. Alasannya dicatat di
+[ADR-0008](adr/0008-language-model-per-task.md).
+
+### 16.1 Server yang bisa dipakai
+
+Server apa pun yang melayani `POST /v1/chat/completions` ala OpenAI **dan** mendukung keluaran JSON schema
+(`response_format: {"type": "json_schema", ...}`). Setiap langkah Penulisan meminta jawaban JSON dengan schema tertentu;
+server yang mengabaikan schema itu akan sering gagal.
+
+| Server | Base URL biasanya | Catatan |
+|---|---|---|
+| **vLLM** | `http://<alamat>:8000/v1` | `vllm serve <model>`; JSON schema lewat guided decoding. |
+| **Ollama** (endpoint OpenAI) | `http://<alamat>:11434/v1` | Pakai endpoint `/v1`, bukan `/api/chat`. Nama model persis seperti di `ollama list`, mis. `qwen3:32b`. |
+| **llama.cpp server** | `http://<alamat>:8080/v1` | `llama-server -m <file.gguf>`. |
+| **LM Studio** | `http://<alamat>:1234/v1` | Nyalakan server lokal di tab Developer. |
+
+**Belum dipastikan:** studio belum pernah dicoba dengan server-server ini sungguhan. Saat akun disimpan, studio sendiri
+menguji apakah server mendukung JSON schema (bagian 16.3), jadi server yang tidak cocok ketahuan sebelum dipakai.
+
+Model kecil kadang menjawab di luar format. Studio mencoba lagi beberapa kali seperti kegagalan provider lain. Kalau
+masih gagal, pakai model yang lebih besar atau kembalikan Penulisan ke Claude.
+
+### 16.2 `localhost` di dalam Docker
+
+Studio berjalan di dalam container Docker. Di dalam container, `localhost` berarti **container itu sendiri**, bukan mesin
+tempat Docker berjalan. Jadi:
+
+- **Server LLM di mesin yang sama dengan studio:** pakai `http://host.docker.internal:<port>/v1`. File
+  `docker-compose.yml` studio sudah memetakan nama itu ke mesin host. Server LLM-nya juga harus mendengarkan di alamat yang
+  bisa dijangkau container, bukan hanya `127.0.0.1` (mis. vLLM `--host 0.0.0.0`, Ollama `OLLAMA_HOST=0.0.0.0`,
+  llama.cpp `--host 0.0.0.0`, LM Studio "Serve on Local Network").
+- **Server LLM di mesin lain:** pakai alamat mesin itu, mis. `http://10.0.0.5:8000/v1`. Alamat jaringan lokal dan privat
+  boleh, karena server itu milik Anda.
+- `http://localhost:...` hanya benar kalau studio dijalankan tanpa Docker di mesin yang sama.
+
+Kalau server memakai API key, isi di form akun. Kalau tidak, biarkan kosong; studio lalu tidak mengirim header
+`Authorization`.
+
+### 16.3 Menambah akun LLM Custom
+
+1. Buka **Pengaturan → API Keys**, grup **LLM Custom**, lalu **Tambah akun**.
+2. Isi **nama** (mis. `Server rumah`), **base URL**, **nama model** persis seperti yang didaftarkan server, dan API key
+   kalau perlu. `/v1` ditambahkan otomatis kalau tidak ada.
+3. Klik **Tes & simpan**. Studio menguji server dulu: daftar modelnya harus memuat model itu, lalu satu jawaban JSON kecil
+   lewat JSON schema. Kalau server tidak bisa dihubungi, menolak key, tidak punya model itu, atau tidak menjawab dengan
+   JSON schema, tidak ada yang disimpan dan pesannya menjelaskan sebabnya.
+
+Seperti provider lain, Anda bisa menyimpan beberapa akun dan mengaktifkan salah satunya (bagian 13). Tugas yang memakai
+LLM Custom selalu memakai **akun yang aktif** saat langkahnya berjalan.
+
+### 16.4 Memindahkan Penulisan ke LLM Custom
+
+1. Buka **Pengaturan → Claude & LLM**. Kartu **Model per tugas** ada di atas kartu Claude.
+2. Di baris **Penulisan**, pilih **LLM Custom**. Pilihan ini nonaktif dengan tulisan "Tambahkan akun LLM Custom di
+   Pengaturan → API Keys" selama belum ada akun yang disimpan.
+
+Pilihan berlaku mulai **langkah berikutnya**, juga untuk Production yang sedang berjalan. Production tidak menyimpan
+salinan pilihan ini. Mengembalikan ke **Claude** juga langsung berlaku untuk langkah berikutnya.
+
+Baris **Riset tren** selalu bertuliskan **Selalu Claude**.
+
+### 16.5 Memindahkan Quality Check ke LLM Custom
+
+Quality Check mengirim still, atau beberapa frame Motion Clip, sebagai gambar. Jadi modelnya harus bisa **membaca gambar**
+(model vision, mis. `qwen3-vl-32b`, `gemma3`, `llava`), dan servernya harus menerima gambar di pesan chat
+(`image_url` berisi data URL base64). Model teks biasa tidak bisa.
+
+1. Di kartu **Model per tugas**, baris **Quality Check**, pilih **LLM Custom**.
+2. Studio langsung menguji akun yang aktif: satu gambar kecil (kotak merah di latar putih) dengan pertanyaan Quality Check
+   yang sama seperti untuk Claude. Selama pengujian tertulis "Mengetes dengan gambar kecil…".
+3. Kalau model menjawab dengan penilaian yang valid, pilihan disimpan dan berlaku mulai langkah berikutnya.
+4. Kalau model menolak gambar, server gagal, atau jawabannya bukan penilaian, Quality Check **tetap memakai Claude** dan
+   muncul peringatan merah "LLM Custom belum dipakai untuk Quality Check": "“<nama>” (<model>) menolak gambar uji: model ini
+   tidak bisa membaca gambar. Quality Check tetap memakai Claude.", diikuti pesan server.
+
+Pengujian hanya dijalankan saat Anda memilih LLM Custom. Kalau nanti Anda mengaktifkan akun LLM Custom lain, akun itu
+**tidak** diuji ulang; pilih **Claude** lalu **LLM Custom** lagi untuk mengujinya.
+
+Penulisan dan Quality Check dipilih terpisah: Quality Check bisa di LLM Custom sementara Penulisan tetap di Claude, atau
+sebaliknya.
+
+### 16.6 Biaya
+
+Panggilan LLM Custom dicatat di Pengeluaran dengan biaya **$0** di bawah provider LLM Custom, bersama jumlah token prompt
+dan jawabannya. Panggilan ini tidak menambah Video Budget maupun Monthly Spending Limit, dan tidak pernah ditahan oleh
+Monthly Spending Limit. Listrik dan GPU server Anda tentu tidak tercatat.
+
+Kuota langganan Claude yang habis tidak menjeda langkah yang dikerjakan LLM Custom.
+
+### 16.7 Kalau ada masalah
+
+| Gejala | Artinya dan solusinya |
+|---|---|
+| Gagal dengan **LLM Custom “<nama>” tidak bisa dihubungi: …** | Server mati, alamatnya salah, atau terlalu lama menjawab (batas 10 menit per panggilan). Studio sudah mencoba ulang beberapa kali. Nyalakan server (cek juga bagian 16.2), lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” menjawab bukan JSON yang valid** | Model menjawab di luar schema berulang kali. Pakai model yang lebih besar atau yang mendukung JSON schema, atau kembalikan Penulisan ke Claude, lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” menolak API key** | Key di akun salah atau server meminta key. Perbarui akun di **Pengaturan → API Keys**, lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” gagal menjawab: 400 …** saat Quality Check | Model atau server menolak permintaan, biasanya karena tidak menerima gambar (mis. akun aktif diganti ke model teks). Ini tidak dicoba ulang. Pindahkan Quality Check ke Claude, atau aktifkan akun dengan model vision, lalu **Coba lagi**. |
+| Akun LLM Custom terakhir tidak bisa dihapus: "Pindahkan Penulisan/Quality Check ke Claude dulu" | Masih ada tugas yang memakai LLM Custom. Pilih **Claude** di **Pengaturan → Claude & LLM**, lalu hapus akunnya. |
+
 ---
 
 ## Daftar istilah
@@ -1717,6 +1932,7 @@ masuk.
 | **Format** | Rasio (9:16 atau 16:9) dan durasi target sebuah video. |
 | **Final Video** | File video jadi, dengan visual, suara, dan Background Music yang sudah digabung. |
 | **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
+| **LLM Custom** | Model bahasa milik Operator sendiri di endpoint yang kompatibel dengan OpenAI (vLLM, Ollama, llama.cpp, LM Studio), disimpan sebagai Provider Account. Bisa mengerjakan Penulisan atau Quality Check; riset tren selalu Claude. |
 | **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. Recording Gate juga ditampilkan bersama Review Gate, tetapi tidak bisa di-Autopilot. |
 | **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |
 | **Provider Account** | Satu set kredensial bernama yang tersimpan untuk satu provider (key, dan region kalau perlu), misalnya akun fal.ai "Kantor" atau token langganan Claude. Satu provider bisa punya beberapa; tepat satu yang aktif dan dipakai semua panggilan, dan hanya Operator yang memindahkannya. |

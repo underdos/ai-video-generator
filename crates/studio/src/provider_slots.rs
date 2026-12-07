@@ -19,6 +19,9 @@ pub struct ProviderConcurrency {
     pub fal: usize,
     /// The Gemini API (Nano Banana 2 stills).
     pub google: usize,
+    /// Runware. It sets no concurrency limit of its own and recommends 2
+    /// to 4 requests at once.
+    pub runware: usize,
     pub elevenlabs: usize,
     pub youtube: usize,
     /// Azure Speech. Its free tier also allows only 20 requests a minute,
@@ -28,7 +31,7 @@ pub struct ProviderConcurrency {
 
 impl Default for ProviderConcurrency {
     /// Claude and fal.ai 4 each; Google 2 (a new paid tier allows few
-    /// images a minute); ElevenLabs 2 (its smaller plans allow 2
+    /// images a minute); Runware 2; ElevenLabs 2 (its smaller plans allow 2
     /// to 3 requests at once); YouTube 2; Azure Speech 1 (the free tier's
     /// 20 requests a minute leave no room for more).
     fn default() -> Self {
@@ -36,6 +39,7 @@ impl Default for ProviderConcurrency {
             anthropic: 4,
             fal: 4,
             google: 2,
+            runware: 2,
             elevenlabs: 2,
             youtube: 2,
             azure: 1,
@@ -45,17 +49,19 @@ impl Default for ProviderConcurrency {
 
 impl ProviderConcurrency {
     /// The limit for `provider`; `None` for one that is never limited (the
-    /// Telegram bot spends nothing).
+    /// Telegram bot spends nothing; LLM Custom is the Operator's own server).
     pub fn limit(&self, provider: Provider) -> Option<usize> {
         match provider {
             // Claude calls take Anthropic's slots on either backend.
             Provider::Anthropic | Provider::ClaudeSubscription => Some(self.anthropic),
             Provider::Fal => Some(self.fal),
             Provider::Google => Some(self.google),
+            Provider::Runware => Some(self.runware),
             Provider::ElevenLabs => Some(self.elevenlabs),
             Provider::YouTube => Some(self.youtube),
             Provider::AzureSpeech => Some(self.azure),
-            Provider::Telegram => None,
+            // The Operator's own server; not limited yet.
+            Provider::Telegram | Provider::CustomLlm => None,
         }
     }
 }

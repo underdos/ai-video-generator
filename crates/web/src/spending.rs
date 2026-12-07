@@ -207,6 +207,7 @@ pub(crate) mod convert {
             Provider::Anthropic => "riset, Story, QC",
             Provider::Fal => "gambar & video",
             Provider::Google => "gambar & Motion Clip",
+            Provider::Runware => "gambar & Motion Clip",
             Provider::ElevenLabs => "suara & musik",
             Provider::AzureSpeech => "suara (gratis F0)",
             Provider::YouTube => return "YouTube Data API".into(),
@@ -214,6 +215,7 @@ pub(crate) mod convert {
             Provider::ClaudeSubscription => {
                 return "Claude langganan · $0, estimasi di Pengaturan".into();
             }
+            Provider::CustomLlm => return "LLM Custom · $0, server Anda".into(),
         };
         format!("{} · {what}", provider.name())
     }

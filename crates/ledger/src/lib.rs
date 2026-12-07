@@ -18,7 +18,7 @@
 //! within its Video Budget.
 
 use db::PgPool;
-use providers::{Capability, Cost, Provider};
+use providers::{Capability, Cost, Provider, Tokens};
 use sqlx::{PgConnection, Row};
 use time::{Date, Month, OffsetDateTime, Time};
 
@@ -36,6 +36,9 @@ pub struct Charge {
     /// another way (the Claude subscription's `total_cost_usd`, ADR-0007).
     /// Shown as information; never counted as spending.
     pub estimate: Option<Cost>,
+    /// The tokens a language model call used, when it reports them and
+    /// they are not priced into `cost` (LLM Custom, at $0).
+    pub tokens: Option<Tokens>,
     /// What was bought, for the Operator, e.g. `Scene 3 · still`.
     pub note: String,
 }
@@ -55,8 +58,8 @@ pub async fn record(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO spending (production_id, niche_id, provider, capability, step, \
-         cost_micros, note, recorded_at, estimate_micros) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+         cost_micros, note, recorded_at, estimate_micros, prompt_tokens, completion_tokens) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(charge.production_id)
     .bind(charge.niche_id)
@@ -67,6 +70,16 @@ pub async fn record(
     .bind(&charge.note)
     .bind(at)
     .bind(charge.estimate.map(Cost::micros))
+    .bind(
+        charge
+            .tokens
+            .map(|tokens| i32::try_from(tokens.prompt).unwrap_or(i32::MAX)),
+    )
+    .bind(
+        charge
+            .tokens
+            .map(|tokens| i32::try_from(tokens.completion).unwrap_or(i32::MAX)),
+    )
     .execute(conn)
     .await?;
     Ok(())
@@ -192,7 +205,8 @@ impl Ledger {
     pub async fn production_entries(&self, production_id: i64) -> Result<Vec<Entry>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT production_id, niche_id, provider, capability, step, cost_micros, note, \
-             recorded_at, estimate_micros FROM spending WHERE production_id = $1 ORDER BY id",
+             recorded_at, estimate_micros, prompt_tokens, completion_tokens \
+             FROM spending WHERE production_id = $1 ORDER BY id",
         )
         .bind(production_id)
         .fetch_all(&self.pool)
@@ -385,10 +399,29 @@ fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<Entry, sqlx::Error> {
             estimate: row
                 .try_get::<Option<i64>, _>("estimate_micros")?
                 .map(Cost::from_micros),
+            tokens: tokens_of(row)?,
             note: row.try_get("note")?,
         },
         recorded_at: row.try_get("recorded_at")?,
     })
+}
+
+/// The tokens of a spending row, when it has them.
+fn tokens_of(row: &sqlx::postgres::PgRow) -> Result<Option<Tokens>, sqlx::Error> {
+    let count = |column: &str| -> Result<Option<u32>, sqlx::Error> {
+        Ok(row
+            .try_get::<Option<i32>, _>(column)?
+            .map(|tokens| u32::try_from(tokens).unwrap_or(0)))
+    };
+    Ok(
+        match (count("prompt_tokens")?, count("completion_tokens")?) {
+            (None, None) => None,
+            (prompt, completion) => Some(Tokens {
+                prompt: prompt.unwrap_or(0),
+                completion: completion.unwrap_or(0),
+            }),
+        },
+    )
 }
 
 #[cfg(test)]

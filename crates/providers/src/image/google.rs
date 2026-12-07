@@ -21,7 +21,7 @@ use serde_json::json;
 use super::{ImageGenerator, ImageRequest};
 use crate::google::{Interactions, NAME, image_part};
 use crate::keys::ProviderEndpoints;
-use crate::media::aspect_ratio;
+use crate::media::{aspect_ratio, image_extension};
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// Nano Banana 2, the only Google image model a Niche can choose.
@@ -112,7 +112,7 @@ impl GoogleImages {
         let Some(image) = interaction.output("image")? else {
             return Err(key.tag(interaction.missing("image")));
         };
-        let extension = extension(image.mime_type.as_deref(), &image.bytes);
+        let extension = image_extension(image.mime_type.as_deref(), &image.bytes);
         Ok(Billed::new(
             Media {
                 bytes: image.bytes,
@@ -134,19 +134,5 @@ impl ImageGenerator for GoogleImages {
 
     fn quote(&self, request: &ImageRequest) -> Cost {
         list_price(&request.model)
-    }
-}
-
-/// The file extension of an image Google returned: from its MIME type, or
-/// from its first bytes when it has none (Google's docs do not say which
-/// format a still comes in by default).
-fn extension(mime_type: Option<&str>, bytes: &[u8]) -> &'static str {
-    match mime_type {
-        Some("image/png") => "png",
-        Some("image/jpeg") => "jpg",
-        Some("image/webp") => "webp",
-        _ if bytes.starts_with(b"\xff\xd8\xff") => "jpg",
-        _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => "webp",
-        _ => "png",
     }
 }

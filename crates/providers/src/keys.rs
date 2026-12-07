@@ -14,6 +14,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use crate::openai_compat::{self, Endpoint, EndpointCheck, VisionCheck};
+
 /// A boxed `Send` future, so validators can sit behind `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -27,6 +29,8 @@ pub enum Provider {
     Fal,
     /// Google Gemini API: image (Nano Banana 2) and video generation.
     Google,
+    /// Runware: image and video generation from a prepaid balance.
+    Runware,
     /// ElevenLabs: speech, music, sound effects.
     ElevenLabs,
     /// YouTube Data API: trend signals.
@@ -42,15 +46,21 @@ pub enum Provider {
     /// in Settings → Claude, so it is not in [`Provider::ALL`]. Its calls
     /// are charged $0.
     ClaudeSubscription,
+    /// LLM Custom: the Operator's own OpenAI-compatible language model
+    /// servers (spec #64). Each account keeps a base URL and a model next
+    /// to an optional key, so it is not in [`Provider::ALL`]; it is tested
+    /// with [`KeyValidator::check_endpoint`].
+    CustomLlm,
 }
 
 impl Provider {
     /// Every provider on the API Keys tab, in the order the UI lists them
     /// (the Telegram bot has a tab of its own, and spends nothing).
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::Anthropic,
         Provider::Fal,
         Provider::Google,
+        Provider::Runware,
         Provider::ElevenLabs,
         Provider::AzureSpeech,
         Provider::YouTube,
@@ -62,11 +72,13 @@ impl Provider {
             Provider::Anthropic => "anthropic",
             Provider::Fal => "fal",
             Provider::Google => "google",
+            Provider::Runware => "runware",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
             Provider::AzureSpeech => "azure",
             Provider::Telegram => "telegram",
             Provider::ClaudeSubscription => "claude_subscription",
+            Provider::CustomLlm => "custom_llm",
         }
     }
 
@@ -76,11 +88,13 @@ impl Provider {
             Provider::Anthropic => "Anthropic",
             Provider::Fal => "fal.ai",
             Provider::Google => "Google Gemini",
+            Provider::Runware => "Runware",
             Provider::ElevenLabs => "ElevenLabs",
             Provider::YouTube => "YouTube",
             Provider::AzureSpeech => "Azure Speech",
             Provider::Telegram => "Telegram",
             Provider::ClaudeSubscription => "Claude",
+            Provider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -93,7 +107,11 @@ impl Provider {
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .chain([Provider::Telegram, Provider::ClaudeSubscription])
+            .chain([
+                Provider::Telegram,
+                Provider::ClaudeSubscription,
+                Provider::CustomLlm,
+            ])
             .find(|provider| provider.slug() == slug)
     }
 }
@@ -222,6 +240,24 @@ pub trait KeyValidator: Send + Sync + 'static {
     ) -> BoxFuture<'a, KeyCheck> {
         self.check(provider, &credentials.key)
     }
+
+    /// Tests an LLM Custom endpoint: its models list and one chat with a
+    /// JSON schema ([`openai_compat::Client::check`]).
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        let _ = endpoint;
+        Box::pin(std::future::ready(EndpointCheck::Unreachable {
+            reason: "this validator cannot check LLM Custom endpoints".into(),
+        }))
+    }
+
+    /// Tests whether an LLM Custom endpoint's model reads images, before
+    /// Quality Check moves to it ([`openai_compat::Client::check_vision`]).
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        let _ = endpoint;
+        Box::pin(std::future::ready(VisionCheck::Failed {
+            reason: "this validator cannot test LLM Custom endpoints with an image".into(),
+        }))
+    }
 }
 
 /// Base URLs of the providers' APIs (no trailing slash).
@@ -234,6 +270,8 @@ pub struct ProviderEndpoints {
     pub fal_queue: String,
     /// The Gemini API (`generativelanguage.googleapis.com`).
     pub google: String,
+    /// Runware's REST API, where every task is posted.
+    pub runware: String,
     pub elevenlabs: String,
     pub youtube: String,
     /// The Telegram Bot API.
@@ -251,6 +289,7 @@ impl ProviderEndpoints {
             fal: "https://api.fal.ai".into(),
             fal_queue: "https://queue.fal.run".into(),
             google: "https://generativelanguage.googleapis.com".into(),
+            runware: "https://api.runware.ai/v1".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
             telegram: "https://api.telegram.org".into(),
@@ -271,6 +310,7 @@ impl ProviderEndpoints {
             fal: base.clone(),
             fal_queue: base.clone(),
             google: base.clone(),
+            runware: base.clone(),
             elevenlabs: base.clone(),
             youtube: base.clone(),
             telegram: base.clone(),
@@ -298,6 +338,9 @@ impl Default for ProviderEndpoints {
 pub struct HttpKeyValidator {
     client: reqwest::Client,
     endpoints: ProviderEndpoints,
+    /// For LLM Custom endpoints, whose calls may take
+    /// [`openai_compat::CHECK_TIMEOUT`] each.
+    llm: openai_compat::Client,
 }
 
 /// How long one key check may take before the provider counts as unavailable.
@@ -313,16 +356,21 @@ impl HttpKeyValidator {
             .timeout(TIMEOUT)
             .build()
             .unwrap_or_default();
-        Self { client, endpoints }
+        Self {
+            client,
+            endpoints,
+            llm: openai_compat::Client::default(),
+        }
     }
 
     /// How long one key check may take before the provider counts as
-    /// unavailable (15 s unless set).
+    /// unavailable (15 s unless set; each LLM Custom call 60 s unless set).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.client = reqwest::Client::builder()
             .timeout(timeout)
             .build()
             .unwrap_or_default();
+        self.llm = openai_compat::Client::new(timeout);
         self
     }
 
@@ -333,6 +381,12 @@ impl HttpKeyValidator {
             Provider::ClaudeSubscription => {
                 return KeyCheck::Unavailable {
                     reason: "the subscription token is checked with the Claude Code CLI".into(),
+                };
+            }
+            // Checked with its base URL and model (`check_endpoint`).
+            Provider::CustomLlm => {
+                return KeyCheck::Unavailable {
+                    reason: "an LLM Custom account is checked with its endpoint".into(),
                 };
             }
             // Listing models is free and needs a valid key.
@@ -355,6 +409,17 @@ impl HttpKeyValidator {
                 .get(format!("{}/v1beta/models", self.endpoints.google))
                 .query(&[("pageSize", "1")])
                 .header("x-goog-api-key", key),
+            // The account's details: a free task that needs a valid key
+            // (`docs/research/rewind-runware.md` §2.7).
+            Provider::Runware => self
+                .client
+                .post(&self.endpoints.runware)
+                .bearer_auth(key)
+                .json(&serde_json::json!([{
+                    "taskType": "accountManagement",
+                    "taskUUID": uuid::Uuid::new_v4().to_string(),
+                    "operation": "getDetails",
+                }])),
             // The subscription also tells how much of the quota is used.
             Provider::ElevenLabs => self
                 .client
@@ -437,6 +502,14 @@ impl KeyValidator for HttpKeyValidator {
     ) -> BoxFuture<'a, KeyCheck> {
         Box::pin(self.check_now(provider, &credentials.key, credentials.region.as_deref()))
     }
+
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        Box::pin(self.llm.check(endpoint))
+    }
+
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        Box::pin(self.llm.check_vision(endpoint))
+    }
 }
 
 /// A failed request, described without its URL (YouTube's and Telegram's
@@ -468,10 +541,12 @@ pub(crate) fn reason(status: StatusCode, body: &Value) -> String {
     };
     let message = [
         "/error/message",
+        "/errors/0/message",
         "/detail/message",
         "/detail",
         "/message",
         "/description",
+        "/error",
     ]
     .into_iter()
     .find_map(|pointer| body.pointer(pointer).and_then(Value::as_str));
@@ -521,6 +596,10 @@ pub struct StandInKeyValidator {
 struct StandInState {
     answers: HashMap<Provider, KeyCheck>,
     checks: Vec<Provider>,
+    endpoint_answer: Option<EndpointCheck>,
+    endpoints: Vec<Endpoint>,
+    vision_answer: Option<VisionCheck>,
+    visions: Vec<Endpoint>,
 }
 
 impl StandInKeyValidator {
@@ -536,6 +615,28 @@ impl StandInKeyValidator {
     /// The providers asked so far, in order.
     pub fn checks(&self) -> Vec<Provider> {
         self.lock().checks.clone()
+    }
+
+    /// From now on, every LLM Custom endpoint gets `answer` (until then,
+    /// every endpoint is valid).
+    pub fn answer_endpoint(&self, answer: EndpointCheck) {
+        self.lock().endpoint_answer = Some(answer);
+    }
+
+    /// The LLM Custom endpoints checked so far, in order.
+    pub fn endpoints_checked(&self) -> Vec<Endpoint> {
+        self.lock().endpoints.clone()
+    }
+
+    /// From now on, every image test gets `answer` (until then, every
+    /// endpoint reads images).
+    pub fn answer_vision(&self, answer: VisionCheck) {
+        self.lock().vision_answer = Some(answer);
+    }
+
+    /// The LLM Custom endpoints tested with an image so far, in order.
+    pub fn visions_checked(&self) -> Vec<Endpoint> {
+        self.lock().visions.clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, StandInState> {
@@ -557,6 +658,28 @@ impl KeyValidator for StandInKeyValidator {
                 .unwrap_or(KeyCheck::Valid {
                     quota_used_percent: None,
                 })
+        };
+        Box::pin(std::future::ready(answer))
+    }
+
+    fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
+        let answer = {
+            let mut state = self.lock();
+            state.checks.push(Provider::CustomLlm);
+            state.endpoints.push(endpoint.clone());
+            state
+                .endpoint_answer
+                .clone()
+                .unwrap_or(EndpointCheck::Valid)
+        };
+        Box::pin(std::future::ready(answer))
+    }
+
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        let answer = {
+            let mut state = self.lock();
+            state.visions.push(endpoint.clone());
+            state.vision_answer.clone().unwrap_or(VisionCheck::Valid)
         };
         Box::pin(std::future::ready(answer))
     }
