@@ -1,0 +1,12 @@
+{
+  "errors": [
+    {
+      "code": "serviceOverloaded",
+      "message": "The model's queue is over capacity. Retry after the wait in retryAfter.",
+      "taskType": "imageInference",
+      "taskUUID": "39d7207a-87ef-4c93-8082-1431f9c1dc97",
+      "retryAfter": 30,
+      "documentation": "https://runware.ai/docs/models-api/rate-limits"
+    }
+  ]
+}

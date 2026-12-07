@@ -121,5 +121,7 @@ pub fn list_price(model: &str, width: u32, height: u32, references: usize) -> Op
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), width, height, references)),
         MediaProvider::Google => Some(google::list_price(id.name())),
+        // Runware's stills come with their adapter (#68).
+        MediaProvider::Runware => None,
     }
 }

@@ -1014,18 +1014,26 @@ impl Studio {
     }
 
     /// When `job` should run again after failing with `error`: `None` when
-    /// the error is fatal or the job has used up its attempts.
+    /// the error is fatal or the job has used up its attempts. A provider
+    /// that named a longer wait (Runware's `Retry-After`) gets it.
     pub(crate) fn retry_at(
         &self,
         job: &Job,
         error: &StepError,
         now: OffsetDateTime,
     ) -> Option<OffsetDateTime> {
-        if error.retryable() {
-            self.retry_policy.retry_at(job, now)
-        } else {
-            None
+        if !error.retryable() {
+            return None;
         }
+        let backoff = self.retry_policy.retry_at(job, now)?;
+        let asked = match error {
+            StepError::Provider(ProviderError {
+                retry_after: Some(wait),
+                ..
+            }) => time::Duration::try_from(*wait).ok().map(|wait| now + wait),
+            _ => None,
+        };
+        Some(asked.map_or(backoff, |asked| asked.max(backoff)))
     }
 
     pub(crate) async fn complete_job(&self, job: &Job) -> Result<(), Error> {

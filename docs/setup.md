@@ -210,6 +210,7 @@ Tambahkan ke `app.env`, lalu `docker compose up -d` (Compose membuat ulang conta
 | `CLAUDE_BIN` | `claude` (image: `/usr/local/bin/claude`) | CLI Claude Code untuk backend langganan. Hanya diubah saat menjalankan tanpa Docker. |
 | `PROVIDER_CONCURRENCY_FAL` | `4` | Sama, untuk fal.ai. |
 | `PROVIDER_CONCURRENCY_GOOGLE` | `2` | Sama, untuk Google Gemini. |
+| `PROVIDER_CONCURRENCY_RUNWARE` | `2` | Sama, untuk Runware. |
 | `PROVIDER_CONCURRENCY_ELEVENLABS` | `2` | Sama, untuk ElevenLabs. Turunkan kalau paket ElevenLabs Anda membatasi request bersamaan. |
 | `PROVIDER_CONCURRENCY_YOUTUBE` | `2` | Sama, untuk YouTube Data API. |
 | `PROVIDER_CONCURRENCY_AZURE` | `1` | Sama, untuk Azure Speech. Tier gratis (F0) juga dibatasi 20 permintaan per menit; aplikasi menjaga batas itu sendiri. |

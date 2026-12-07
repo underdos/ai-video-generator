@@ -1061,6 +1061,15 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   browser as data (`EstimateBasis`, `AccountOutcome::LabelTooLong { max }`). Claude token rows are
   `provider_accounts::AccountRow` with a `RowStatus` and detail line.
 
+## Runware (from spec #64, #65)
+
+- `Provider::Runware` (slug `runware`, after Google in `Provider::ALL`), `MediaProvider::Runware`, `ProviderEndpoints.runware` (`https://api.runware.ai/v1`; `all_at` points it at the mock server's root, so mocks match `POST /`), `ProviderConcurrency.runware` (`PROVIDER_CONCURRENCY_RUNWARE`, default 2).
+- `providers::runware::Runware` is the shared client: `key()` reads the active account once per generation, `run(&key, task)` posts the task alone in a JSON array with a bearer key, adds a fresh `taskUUID` (unless the task names one, e.g. `getResponse`) and `includeCost: true`, and returns `TaskResult { data (= data[0]), task_uuid, cost }`. Image (#68) and video (#69) adapters build only the task object.
+- Every Runware refusal is mapped in `providers::runware::refusal`: 402 → out of credit (by status; the raw code is undocumented), 429/5xx and the codes `timeoutProvider`, `providerRateLimitExceeded`, `serviceOverloaded`, `inferenceRateLimitExceeded` → retryable, `inferenceRateLimitRequestTooLarge` and other 4xx → fatal.
+- `ProviderError::retry_after` carries a wait the provider named (`retryAfter` or `Retry-After`). `Studio::retry_at` waits the longer of it and the backoff.
+- Model ids are `runware:<AIR>` with the AIR's own `:`/`@` kept (`runware:bytedance:seedream@5.5`). `image::list_price` / `video::list_price` return `None` for Runware until the adapters add price tables.
+- Web: `KeyProvider::note()` adds a note under a provider's account group (`z6mJKQ`); a provider with a note always shows its group. Runware's group is `s4Na2J`, its active row `F8qRZk` (`provider_accounts::group_pencil_id`, `row_look`).
+
 ## LLM Custom accounts (from spec #64, #66)
 
 - `Provider::CustomLlm` (slug `custom_llm`, name "LLM Custom") is **not** in `Provider::ALL` (no setup-wizard row, no concurrency slot); `from_slug` knows it and `Studio::all_provider_accounts` lists it before ElevenLabs.

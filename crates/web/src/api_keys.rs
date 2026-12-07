@@ -20,6 +20,8 @@ pub enum KeyProvider {
     Fal,
     /// Google Gemini: Nano Banana 2 stills and Omni Flash Motion Clips.
     Google,
+    /// Runware: Seedream stills, Seedance and Kling Motion Clips.
+    Runware,
     ElevenLabs,
     /// Azure Speech: a key and the region it works in.
     #[serde(rename = "azure")]
@@ -43,6 +45,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => "anthropic",
             KeyProvider::Fal => "fal",
             KeyProvider::Google => "google",
+            KeyProvider::Runware => "runware",
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::AzureSpeech => "azure",
             KeyProvider::YouTube => "youtube",
@@ -58,6 +61,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic (Claude)",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::Google => "Google Gemini",
+            KeyProvider::Runware => "Runware",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube Data API",
@@ -75,6 +79,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => "Anthropic",
             KeyProvider::Fal => "fal.ai",
             KeyProvider::Google => "Google Gemini",
+            KeyProvider::Runware => "Runware",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube",
@@ -92,6 +97,9 @@ impl KeyProvider {
             KeyProvider::Google => {
                 "Gambar & Motion Clip (Nano Banana 2, Omni Flash) · kredit Google AI Pro $10/bln"
             }
+            KeyProvider::Runware => {
+                "Gambar (Seedream) & Motion Clip (Seedance, Kling) · saldo prabayar"
+            }
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
@@ -103,6 +111,17 @@ impl KeyProvider {
         }
     }
 
+    /// What the Operator should know about the provider's account, shown
+    /// under its account group (S8-01 `z6mJKQ`).
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            KeyProvider::Runware => Some(
+                "Top-up mulai $20. Workspace tanpa aktivitas 6 bulan kehilangan API key-nya — buat key baru di runware.ai bila itu terjadi.",
+            ),
+            _ => None,
+        }
+    }
+
     /// Productions cannot run without this key; the wizard waits for it.
     pub fn required(self) -> bool {
         // Claude runs on the subscription by default (ADR-0007), so the
@@ -111,6 +130,7 @@ impl KeyProvider {
             self,
             KeyProvider::Anthropic
                 | KeyProvider::Google
+                | KeyProvider::Runware
                 | KeyProvider::YouTube
                 | KeyProvider::Telegram
                 | KeyProvider::ClaudeSubscription
@@ -129,6 +149,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => IconName::Brain,
             KeyProvider::Fal => IconName::Image,
             KeyProvider::Google => IconName::Sparkles,
+            KeyProvider::Runware => IconName::Zap,
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::AzureSpeech => IconName::Mic,
             KeyProvider::YouTube => IconName::Youtube,
@@ -162,6 +183,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => "API key Anthropic",
             KeyProvider::Fal => "API key fal.ai",
             KeyProvider::Google => "API key Google Gemini",
+            KeyProvider::Runware => "API key Runware",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::AzureSpeech => "Key Azure Speech",
             KeyProvider::YouTube => "API key YouTube",
@@ -196,6 +218,11 @@ impl KeyProvider {
                 "account-label-google",
                 "account-key-google",
                 "account-region-google",
+            ),
+            KeyProvider::Runware => (
+                "account-label-runware",
+                "account-key-runware",
+                "account-region-runware",
             ),
             KeyProvider::ElevenLabs => (
                 "account-label-elevenlabs",
@@ -246,6 +273,7 @@ impl KeyProvider {
             KeyProvider::Anthropic => "api-key-anthropic",
             KeyProvider::Fal => "api-key-fal",
             KeyProvider::Google => "api-key-google",
+            KeyProvider::Runware => "api-key-runware",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::AzureSpeech => "api-key-azure",
             KeyProvider::YouTube => "api-key-youtube",
@@ -263,6 +291,7 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::Anthropic => KeyProvider::Anthropic,
             studio::Provider::Fal => KeyProvider::Fal,
             studio::Provider::Google => KeyProvider::Google,
+            studio::Provider::Runware => KeyProvider::Runware,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::AzureSpeech => KeyProvider::AzureSpeech,
             studio::Provider::YouTube => KeyProvider::YouTube,
@@ -280,6 +309,7 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::Anthropic => studio::Provider::Anthropic,
             KeyProvider::Fal => studio::Provider::Fal,
             KeyProvider::Google => studio::Provider::Google,
+            KeyProvider::Runware => studio::Provider::Runware,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::AzureSpeech => studio::Provider::AzureSpeech,
             KeyProvider::YouTube => studio::Provider::YouTube,
@@ -704,5 +734,10 @@ mod tests {
         ]) {
             assert_eq!(KeyProvider::from(provider).name(), provider.name());
         }
+    }
+
+    #[test]
+    fn the_setup_wizard_does_not_wait_for_a_runware_key() {
+        assert!(!KeyProvider::Runware.required());
     }
 }

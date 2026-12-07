@@ -20,6 +20,7 @@ pub mod music;
 pub mod openai_compat;
 pub mod quality;
 pub mod research;
+pub mod runware;
 pub mod sound_effects;
 pub mod speech;
 pub mod stand_in;
@@ -118,6 +119,10 @@ pub struct ProviderError {
     /// an out-of-credit stop is recorded on this account, not on whichever
     /// is active when the error arrives.
     pub account: Option<keys::ProviderAccountId>,
+    /// How long the provider asked to wait before the call is tried again
+    /// (Runware's `Retry-After`), when it named a wait. Only set on a
+    /// retryable error.
+    pub retry_after: Option<std::time::Duration>,
 }
 
 impl ProviderError {
@@ -128,6 +133,7 @@ impl ProviderError {
             usage_limit_until: None,
             out_of_credit: None,
             account: None,
+            retry_after: None,
         }
     }
 
@@ -138,6 +144,7 @@ impl ProviderError {
             usage_limit_until: None,
             out_of_credit: None,
             account: None,
+            retry_after: None,
         }
     }
 
@@ -152,6 +159,7 @@ impl ProviderError {
             usage_limit_until: Some(resets_at),
             out_of_credit: None,
             account: None,
+            retry_after: None,
         }
     }
 
@@ -164,7 +172,14 @@ impl ProviderError {
             usage_limit_until: None,
             out_of_credit: Some(provider),
             account: None,
+            retry_after: None,
         }
+    }
+
+    /// The same error, worth trying again no sooner than `wait` from now.
+    pub(crate) fn after(mut self, wait: Option<std::time::Duration>) -> Self {
+        self.retry_after = wait;
+        self
     }
 
     /// The same error, made with `account`'s credentials. An account

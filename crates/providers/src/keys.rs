@@ -29,6 +29,8 @@ pub enum Provider {
     Fal,
     /// Google Gemini API: image (Nano Banana 2) and video generation.
     Google,
+    /// Runware: image and video generation from a prepaid balance.
+    Runware,
     /// ElevenLabs: speech, music, sound effects.
     ElevenLabs,
     /// YouTube Data API: trend signals.
@@ -54,10 +56,11 @@ pub enum Provider {
 impl Provider {
     /// Every provider on the API Keys tab, in the order the UI lists them
     /// (the Telegram bot has a tab of its own, and spends nothing).
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::Anthropic,
         Provider::Fal,
         Provider::Google,
+        Provider::Runware,
         Provider::ElevenLabs,
         Provider::AzureSpeech,
         Provider::YouTube,
@@ -69,6 +72,7 @@ impl Provider {
             Provider::Anthropic => "anthropic",
             Provider::Fal => "fal",
             Provider::Google => "google",
+            Provider::Runware => "runware",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
             Provider::AzureSpeech => "azure",
@@ -84,6 +88,7 @@ impl Provider {
             Provider::Anthropic => "Anthropic",
             Provider::Fal => "fal.ai",
             Provider::Google => "Google Gemini",
+            Provider::Runware => "Runware",
             Provider::ElevenLabs => "ElevenLabs",
             Provider::YouTube => "YouTube",
             Provider::AzureSpeech => "Azure Speech",
@@ -256,6 +261,8 @@ pub struct ProviderEndpoints {
     pub fal_queue: String,
     /// The Gemini API (`generativelanguage.googleapis.com`).
     pub google: String,
+    /// Runware's REST API, where every task is posted.
+    pub runware: String,
     pub elevenlabs: String,
     pub youtube: String,
     /// The Telegram Bot API.
@@ -273,6 +280,7 @@ impl ProviderEndpoints {
             fal: "https://api.fal.ai".into(),
             fal_queue: "https://queue.fal.run".into(),
             google: "https://generativelanguage.googleapis.com".into(),
+            runware: "https://api.runware.ai/v1".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
             telegram: "https://api.telegram.org".into(),
@@ -293,6 +301,7 @@ impl ProviderEndpoints {
             fal: base.clone(),
             fal_queue: base.clone(),
             google: base.clone(),
+            runware: base.clone(),
             elevenlabs: base.clone(),
             youtube: base.clone(),
             telegram: base.clone(),
@@ -391,6 +400,17 @@ impl HttpKeyValidator {
                 .get(format!("{}/v1beta/models", self.endpoints.google))
                 .query(&[("pageSize", "1")])
                 .header("x-goog-api-key", key),
+            // The account's details: a free task that needs a valid key
+            // (`docs/research/rewind-runware.md` §2.7).
+            Provider::Runware => self
+                .client
+                .post(&self.endpoints.runware)
+                .bearer_auth(key)
+                .json(&serde_json::json!([{
+                    "taskType": "accountManagement",
+                    "taskUUID": uuid::Uuid::new_v4().to_string(),
+                    "operation": "getDetails",
+                }])),
             // The subscription also tells how much of the quota is used.
             Provider::ElevenLabs => self
                 .client
@@ -508,6 +528,7 @@ pub(crate) fn reason(status: StatusCode, body: &Value) -> String {
     };
     let message = [
         "/error/message",
+        "/errors/0/message",
         "/detail/message",
         "/detail",
         "/message",

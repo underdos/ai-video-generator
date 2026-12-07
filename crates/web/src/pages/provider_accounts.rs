@@ -99,9 +99,12 @@ fn ProviderAccounts(list: ProviderAccountsView, toast: RwSignal<Option<String>>)
             )
         })
     });
+    // LLM Custom needs fields the single-key row lacks, and a provider with
+    // a note always shows its group, so the note is seen (S8-01 `z6mJKQ`).
     let grouped = move || {
         provider == KeyProvider::CustomLlm
             || managing.get()
+            || provider.note().is_some()
             || accounts.with(|accounts| accounts.len() > 1)
     };
 
@@ -215,9 +218,19 @@ fn AccountGroup(
             .collect_view()
     };
 
+    let note = provider.note().map(|note| {
+        view! {
+            <p
+                data-pencil-id="z6mJKQ"
+                class="px-[16px] pb-[14px] text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+            >
+                {note}
+            </p>
+        }
+    });
     view! {
         <section
-            data-pencil-id=if provider == KeyProvider::CustomLlm { "ezo3B" } else { "Hae3K" }
+            data-pencil-id=group_pencil_id(provider)
             aria-label=provider.title()
             class="flex w-full flex-col gap-[12px] rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[var(--surface)] p-[16px]"
         >
@@ -269,6 +282,7 @@ fn AccountGroup(
                         }
                     })
             }}
+            {note}
         </section>
     }
 }
@@ -290,6 +304,16 @@ struct RowLook {
     replace: &'static str,
 }
 
+/// A provider's account group node: S8-01 `s4Na2J` for Runware and
+/// `ezo3B` for LLM Custom, S7-01 `Hae3K` for the others.
+fn group_pencil_id(provider: KeyProvider) -> &'static str {
+    match provider {
+        KeyProvider::Runware => "s4Na2J",
+        KeyProvider::CustomLlm => "ezo3B",
+        _ => "Hae3K",
+    }
+}
+
 fn row_look(provider: KeyProvider) -> RowLook {
     match provider {
         KeyProvider::ClaudeSubscription => RowLook {
@@ -306,6 +330,14 @@ fn row_look(provider: KeyProvider) -> RowLook {
             list: "eSaV0",
             noun: "akun",
             replace: "Ubah",
+        },
+        // S8-01 draws only the active row; inactive rows look like S7-01's.
+        KeyProvider::Runware => RowLook {
+            row: ("F8qRZk", "LKKtI"),
+            delete: ("SjWgD", "SKCoZ"),
+            list: "rN1bO",
+            noun: "akun",
+            replace: "Ganti key",
         },
         _ => RowLook {
             row: ("D791Zg", "LKKtI"),
