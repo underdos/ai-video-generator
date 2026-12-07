@@ -126,6 +126,10 @@ fn ProviderAccounts(list: ProviderAccountsView, toast: RwSignal<Option<String>>)
     }
 }
 
+/// Why the last LLM Custom account stays (spec #64, US 21).
+pub(crate) const LANGUAGE_MODEL_IN_USE: &str = "Pindahkan Penulisan/Quality Check ke Claude dulu \
+     (Pengaturan → Claude & LLM): akun LLM Custom terakhir masih dipakai.";
+
 /// `Hae3K` · a provider's account group: head, accounts, add-account form.
 #[component]
 fn AccountGroup(
@@ -153,6 +157,9 @@ fn AccountGroup(
             "Akun aktif tidak bisa dihapus selama masih ada akun lain. Aktifkan akun lain dulu."
                 .into(),
         )),
+        Ok(AccountOutcome::LanguageModelInUse) => {
+            problem.set(Some(LANGUAGE_MODEL_IN_USE.into()));
+        }
         Ok(AccountOutcome::NotFound) => {
             problem.set(Some("Akun ini sudah tidak ada. Muat ulang halaman.".into()));
         }
@@ -628,7 +635,8 @@ pub(crate) fn form_errors(
         Some(Ok(AccountOutcome::NotFound)) => {
             errors.label = Some("Akun ini sudah tidak ada. Muat ulang halaman.".into());
         }
-        Some(Ok(AccountOutcome::ActiveAccountInUse)) | Some(Err(_)) => {
+        Some(Ok(AccountOutcome::ActiveAccountInUse | AccountOutcome::LanguageModelInUse))
+        | Some(Err(_)) => {
             errors.key = Some("Terjadi kesalahan di server. Coba lagi.".into());
         }
         // LLM Custom only (see `llm_errors`).

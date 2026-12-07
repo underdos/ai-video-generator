@@ -22,7 +22,8 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 12. [Merekam suara sendiri](#12-merekam-suara-sendiri)
 13. [Provider Account: beberapa akun per provider](#13-provider-account-beberapa-akun-per-provider)
 14. [Google Gemini](#14-google-gemini)
-15. [Daftar istilah](#daftar-istilah)
+15. [LLM Custom: model bahasa Anda sendiri](#15-llm-custom-model-bahasa-anda-sendiri)
+16. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -963,9 +964,10 @@ tersentuh. Di langkah API key setup, key yang sudah tersimpan langsung tampil **
 
 ## 10. Claude lewat langganan
 
-Claude meriset tren, menilai Idea, menulis dan mengecek Story, membuat Publish Kit, dan menjalankan Quality Check. Studio
-bisa memanggil Claude dengan dua cara, yang dipilih di **Pengaturan**, tab **Claude** (`/pengaturan/claude`), bagian
-**Backend Claude**:
+Claude meriset tren, menilai Idea, menulis dan mengecek Story, membuat Publish Kit, dan menjalankan Quality Check
+(Penulisan dan Quality Check bisa dipindah ke model Anda sendiri, lihat [bagian 15](#15-llm-custom-model-bahasa-anda-sendiri)).
+Studio bisa memanggil Claude dengan dua cara, yang dipilih di **Pengaturan**, tab **Claude & LLM** (`/pengaturan/claude`),
+bagian **Backend Claude**:
 
 | Backend | Cara kerja | Biaya |
 |---|---|---|
@@ -1675,6 +1677,97 @@ bisa lebih sedikit. Setelah kredit habis, Google lebih mahal daripada setelan fa
 lihat [bagian 11.2](#112-model-gambar-dan-video-murah)). Pindahkan Niche ke model fal.ai sampai kredit bulan berikutnya
 masuk.
 
+## 15. LLM Custom: model bahasa Anda sendiri
+
+**LLM Custom** adalah model bahasa yang Anda jalankan sendiri, di server Anda, dan dipanggil studio lewat endpoint yang
+kompatibel dengan OpenAI. Di **Pengaturan → Claude & LLM** (`/pengaturan/claude`) Anda memilih, per tugas, apakah Claude
+atau LLM Custom yang mengerjakannya:
+
+| Tugas | Isinya | Bisa LLM Custom? |
+|---|---|---|
+| **Penulisan** | Menulis Story, mengecek Story, menyesuaikan durasi Story, Publish Kit. | Ya. |
+| **Quality Check** | Menilai still dan Motion Clip. | Ya, setelah fitur berikutnya ada; perlu model yang bisa membaca gambar. |
+| **Riset tren** | Mencari Idea dari web. | **Tidak.** Selalu Claude, karena butuh web search yang tidak dimiliki LLM Custom. |
+
+Kedua tugas memakai Claude sampai Anda menggantinya. Studio tidak pernah berpindah sendiri antara Claude dan LLM Custom:
+kalau server Anda mati, langkahnya dicoba ulang lalu berhenti, tidak diam-diam pindah ke Claude. Alasannya dicatat di
+[ADR-0008](adr/0008-language-model-per-task.md).
+
+### 15.1 Server yang bisa dipakai
+
+Server apa pun yang melayani `POST /v1/chat/completions` ala OpenAI **dan** mendukung keluaran JSON schema
+(`response_format: {"type": "json_schema", ...}`). Setiap langkah Penulisan meminta jawaban JSON dengan schema tertentu;
+server yang mengabaikan schema itu akan sering gagal.
+
+| Server | Base URL biasanya | Catatan |
+|---|---|---|
+| **vLLM** | `http://<alamat>:8000/v1` | `vllm serve <model>`; JSON schema lewat guided decoding. |
+| **Ollama** (endpoint OpenAI) | `http://<alamat>:11434/v1` | Pakai endpoint `/v1`, bukan `/api/chat`. Nama model persis seperti di `ollama list`, mis. `qwen3:32b`. |
+| **llama.cpp server** | `http://<alamat>:8080/v1` | `llama-server -m <file.gguf>`. |
+| **LM Studio** | `http://<alamat>:1234/v1` | Nyalakan server lokal di tab Developer. |
+
+**Belum dipastikan:** studio belum pernah dicoba dengan server-server ini sungguhan. Saat akun disimpan, studio sendiri
+menguji apakah server mendukung JSON schema (bagian 15.3), jadi server yang tidak cocok ketahuan sebelum dipakai.
+
+Model kecil kadang menjawab di luar format. Studio mencoba lagi beberapa kali seperti kegagalan provider lain. Kalau
+masih gagal, pakai model yang lebih besar atau kembalikan Penulisan ke Claude.
+
+### 15.2 `localhost` di dalam Docker
+
+Studio berjalan di dalam container Docker. Di dalam container, `localhost` berarti **container itu sendiri**, bukan mesin
+tempat Docker berjalan. Jadi:
+
+- **Server LLM di mesin yang sama dengan studio:** pakai `http://host.docker.internal:<port>/v1`. File
+  `docker-compose.yml` studio sudah memetakan nama itu ke mesin host. Server LLM-nya juga harus mendengarkan di alamat yang
+  bisa dijangkau container, bukan hanya `127.0.0.1` (mis. vLLM `--host 0.0.0.0`, Ollama `OLLAMA_HOST=0.0.0.0`,
+  llama.cpp `--host 0.0.0.0`, LM Studio "Serve on Local Network").
+- **Server LLM di mesin lain:** pakai alamat mesin itu, mis. `http://10.0.0.5:8000/v1`. Alamat jaringan lokal dan privat
+  boleh, karena server itu milik Anda.
+- `http://localhost:...` hanya benar kalau studio dijalankan tanpa Docker di mesin yang sama.
+
+Kalau server memakai API key, isi di form akun. Kalau tidak, biarkan kosong; studio lalu tidak mengirim header
+`Authorization`.
+
+### 15.3 Menambah akun LLM Custom
+
+1. Buka **Pengaturan → API Keys**, grup **LLM Custom**, lalu **Tambah akun**.
+2. Isi **nama** (mis. `Server rumah`), **base URL**, **nama model** persis seperti yang didaftarkan server, dan API key
+   kalau perlu. `/v1` ditambahkan otomatis kalau tidak ada.
+3. Klik **Tes & simpan**. Studio menguji server dulu: daftar modelnya harus memuat model itu, lalu satu jawaban JSON kecil
+   lewat JSON schema. Kalau server tidak bisa dihubungi, menolak key, tidak punya model itu, atau tidak menjawab dengan
+   JSON schema, tidak ada yang disimpan dan pesannya menjelaskan sebabnya.
+
+Seperti provider lain, Anda bisa menyimpan beberapa akun dan mengaktifkan salah satunya (bagian 13). Tugas yang memakai
+LLM Custom selalu memakai **akun yang aktif** saat langkahnya berjalan.
+
+### 15.4 Memindahkan Penulisan ke LLM Custom
+
+1. Buka **Pengaturan → Claude & LLM**. Kartu **Model per tugas** ada di atas kartu Claude.
+2. Di baris **Penulisan**, pilih **LLM Custom**. Pilihan ini nonaktif dengan tulisan "Tambahkan akun LLM Custom di
+   Pengaturan → API Keys" selama belum ada akun yang disimpan.
+
+Pilihan berlaku mulai **langkah berikutnya**, juga untuk Production yang sedang berjalan. Production tidak menyimpan
+salinan pilihan ini. Mengembalikan ke **Claude** juga langsung berlaku untuk langkah berikutnya.
+
+Baris **Riset tren** selalu bertuliskan **Selalu Claude**.
+
+### 15.5 Biaya
+
+Panggilan LLM Custom dicatat di Pengeluaran dengan biaya **$0** di bawah provider LLM Custom, bersama jumlah token prompt
+dan jawabannya. Panggilan ini tidak menambah Video Budget maupun Monthly Spending Limit, dan tidak pernah ditahan oleh
+Monthly Spending Limit. Listrik dan GPU server Anda tentu tidak tercatat.
+
+Kuota langganan Claude yang habis tidak menjeda langkah yang dikerjakan LLM Custom.
+
+### 15.6 Kalau ada masalah
+
+| Gejala | Artinya dan solusinya |
+|---|---|
+| Gagal dengan **LLM Custom “<nama>” tidak bisa dihubungi: …** | Server mati, alamatnya salah, atau terlalu lama menjawab (batas 10 menit per panggilan). Studio sudah mencoba ulang beberapa kali. Nyalakan server (cek juga bagian 15.2), lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” menjawab bukan JSON yang valid** | Model menjawab di luar schema berulang kali. Pakai model yang lebih besar atau yang mendukung JSON schema, atau kembalikan Penulisan ke Claude, lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” menolak API key** | Key di akun salah atau server meminta key. Perbarui akun di **Pengaturan → API Keys**, lalu **Coba lagi**. |
+| Akun LLM Custom terakhir tidak bisa dihapus: "Pindahkan Penulisan/Quality Check ke Claude dulu" | Masih ada tugas yang memakai LLM Custom. Pilih **Claude** di **Pengaturan → Claude & LLM**, lalu hapus akunnya. |
+
 ---
 
 ## Daftar istilah
@@ -1717,6 +1810,7 @@ masuk.
 | **Format** | Rasio (9:16 atau 16:9) dan durasi target sebuah video. |
 | **Final Video** | File video jadi, dengan visual, suara, dan Background Music yang sudah digabung. |
 | **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
+| **LLM Custom** | Model bahasa milik Operator sendiri di endpoint yang kompatibel dengan OpenAI (vLLM, Ollama, llama.cpp, LM Studio), disimpan sebagai Provider Account. Bisa mengerjakan Penulisan atau Quality Check; riset tren selalu Claude. |
 | **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. Recording Gate juga ditampilkan bersama Review Gate, tetapi tidak bisa di-Autopilot. |
 | **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |
 | **Provider Account** | Satu set kredensial bernama yang tersimpan untuk satu provider (key, dan region kalau perlu), misalnya akun fal.ai "Kantor" atau token langganan Claude. Satu provider bisa punya beberapa; tepat satu yang aktif dan dipakai semua panggilan, dan hanya Operator yang memindahkannya. |

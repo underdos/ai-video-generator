@@ -11,6 +11,8 @@
 use providers::claude::TokenCheck;
 pub use providers::keys::ProviderAccountId;
 use providers::keys::{AccountKey, ActiveAccount, Credentials, KeyCheck, Provider, valid_region};
+use providers::language_models::{LanguageModel, LanguageTask};
+use providers::openai_compat::CustomLlmAccount;
 use time::OffsetDateTime;
 
 use crate::{Error, Studio};
@@ -477,6 +479,12 @@ pub enum ProviderAccountError {
     /// The LLM Custom server did not answer a chat through a JSON schema.
     #[error("the server does not support JSON schema output: {reason}")]
     NoJsonSchema { reason: String },
+    /// The last LLM Custom account can't go while Penulisan or Quality
+    /// Check uses LLM Custom (spec #64, US 21): move them to Claude first.
+    #[error(
+        "move Penulisan and Quality Check to Claude before deleting the last LLM Custom account"
+    )]
+    LanguageModelInUse,
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -813,6 +821,12 @@ impl Studio {
             Some((true, others)) if others > 0 => {
                 return Err(ProviderAccountError::ActiveAccountInUse);
             }
+            Some((_, 0))
+                if provider == Provider::CustomLlm
+                    && crate::claude_settings::custom_llm_in_use(&mut tx).await? =>
+            {
+                return Err(ProviderAccountError::LanguageModelInUse);
+            }
             Some(_) => {}
         }
         sqlx::query("DELETE FROM provider_accounts WHERE id = $1")
@@ -1101,6 +1115,29 @@ impl providers::KeyStore for StoredKeys {
         Box::pin(async move {
             self.0.claude_backend().await.map_err(|error| {
                 providers::ProviderError::retryable(format!("Claude backend unavailable: {error}"))
+            })
+        })
+    }
+
+    fn language_model(
+        &self,
+        task: LanguageTask,
+    ) -> providers::BoxFuture<'_, Result<LanguageModel, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0.language_model(task).await.map_err(|error| {
+                providers::ProviderError::retryable(format!("language model unavailable: {error}"))
+            })
+        })
+    }
+
+    fn custom_llm(
+        &self,
+    ) -> providers::BoxFuture<'_, Result<Option<CustomLlmAccount>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0.active_custom_llm().await.map_err(|error| {
+                providers::ProviderError::retryable(format!(
+                    "LLM Custom account unavailable: {error}"
+                ))
             })
         })
     }

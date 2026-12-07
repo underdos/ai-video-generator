@@ -1,4 +1,5 @@
-//! Smoke tests: Pengaturan · Claude (S6-02 `kydox`, S7-02 `pa3h5`) renders
+//! Smoke tests: Pengaturan · Claude & LLM (S6-02 `kydox`, S7-02 `pa3h5`,
+//! S8-02 `BtCy5`) renders
 //! and reaches Studio. Token checks, accounts and the backend switch are
 //! tested at the Studio seam, the CLI adapter at Seam 2 with a fake
 //! `claude`. Here either no CLI is installed, so a pasted token cannot be
@@ -187,6 +188,55 @@ async fn saved_tokens_are_listed_and_the_usage_limit_alert_names_the_active_acco
     );
     assert!(page.body.contains("Aktifkan akun lain"));
     assert!(!page.body.contains(TOKEN));
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_tab_shows_the_model_per_task_card_with_llm_custom_disabled_until_an_account_is_saved()
+{
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let cookie = signed_in_cookie(&test_db.url).await;
+
+    let page = request(&app, "GET", "/pengaturan/claude", Some(&cookie), &[]).await;
+    let moved = request_json(
+        &app,
+        "/api/claude/language-model",
+        &cookie,
+        &serde_json::json!({ "task": "Writing", "model": "CustomLlm" }),
+    )
+    .await;
+    let settings = request(&app, "POST", "/api/claude", Some(&cookie), &[]).await;
+
+    assert_eq!(page.status, 200);
+    for id in ["F7jAi", "H3R0m", "uM4yo", "iDK9r"] {
+        assert!(
+            page.body.contains(&format!(r#"data-pencil-id="{id}""#)),
+            "{id}"
+        );
+    }
+    assert!(page.body.contains("Claude &amp; LLM"), "tab and crumbs");
+    assert!(page.body.contains("Model per tugas"));
+    assert!(page.body.contains("Penulisan"));
+    assert!(page.body.contains("Selalu Claude"));
+    assert!(
+        page.body
+            .contains("Tambahkan akun LLM Custom di Pengaturan → API Keys")
+    );
+    assert!(
+        page.body.find("F7jAi") < page.body.find("iDK9r"),
+        "the card sits above the Claude card"
+    );
+    assert_eq!(moved.status, 200, "{moved:?}");
+    assert!(moved.body.contains("NoCustomLlmAccount"), "{moved:?}");
+    assert!(
+        settings.body.contains(r#""writer_model":"Claude""#),
+        "{settings:?}"
+    );
+    assert!(
+        settings.body.contains(r#""custom_llm":null"#),
+        "{settings:?}"
+    );
     app.shutdown().await;
 }
 

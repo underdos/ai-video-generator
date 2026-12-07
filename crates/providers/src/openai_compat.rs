@@ -20,7 +20,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::ProviderError;
-use crate::keys::{reason, redact};
+use crate::keys::{ProviderAccountId, reason, redact};
+
+mod writer;
+
+pub use writer::{OpenAiCompatWriter, WRITER_TIMEOUT};
 
 /// How long one call of [`Client::check`] may take (each of its two).
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -130,6 +134,16 @@ impl std::fmt::Debug for Endpoint {
             .field("api_key", &self.api_key.as_ref().map(|_| ".."))
             .finish()
     }
+}
+
+/// The active LLM Custom account, as an adapter reads it for one call:
+/// which account (for errors), its name (for messages), and its endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomLlmAccount {
+    pub id: ProviderAccountId,
+    /// The Operator's name for it, e.g. `Server rumah`.
+    pub label: String,
+    pub endpoint: Endpoint,
 }
 
 /// Who says a chat message.
