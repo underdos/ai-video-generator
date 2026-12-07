@@ -1,0 +1,37 @@
+# Progress: implementing spec #64 (handoff)
+
+## How the work is run
+- **Skill:** `implement-spec`, vendored in `.claude/skills/`.
+- **Closing work:** tickets are closed with `gh issue close`, so they get no PRs of their own. A draft PR (integration branch → `spec/3-google-media-accounts` while PR #63 is open, then → `main`) runs CI and is opened after the first merge. Marking it ready and merging it closes #64–#71.
+- **Integration branch:** `spec/4-runware-custom-llm`, branched from `spec/3-google-media-accounts` @ d2f66af (PR #63 not merged yet). It is checked out in the primary checkout and pushed to origin.
+- **Implementers:** one delegate per ticket, each in its own worktree, briefed with `docs/agents/spec-4/IMPLEMENTER.md`.
+- **Merging:** if the implementer's branch already contains the integration tip and all its checks passed, fast-forward it. Otherwise use a merger briefed with `docs/agents/spec-4/MERGER.md`.
+- **Run rules** (from the user, still in force):
+  - At most two agents at once on the 4-core server, each with `CARGO_BUILD_JOBS=2` and a `target/` size cap.
+  - Remove each worktree and branch right after its merge.
+- **Credentials** (Runware, LLM servers, Google, fal, Claude) are entered only in the app's Settings by the Operator. Agents work from docs and mock servers and never call paid APIs.
+
+## Operator decisions (2026-12-07)
+- Custom provider endpoint is for language models only: an OpenAI-compatible endpoint. Self-hosted image and video models are out of scope.
+- Claude or LLM Custom is chosen per task: Penulisan and Quality Check. Riset stays on Claude.
+- New Niches default to Runware: Seedream 5.5 and Seedance 1.0 Pro Fast.
+- The Google Free Tier 429 fix ships in this spec (#67).
+
+## Design
+S8 row in `design/ai-video-studio.pen`: S8-01 `taBso`, S8-02 `BtCy5`, S8-03 `u1dxVa`. Out of credit reuses S7-04 `MANmR`. Node IDs per ticket are in each ticket.
+
+## Blocking graph (ticket <- blockers)
+- 65 Runware provider (no blockers)
+- 66 LLM Custom accounts (no blockers)
+- 67 Google Free Tier 429 (no blockers)
+- 68 Runware stills <- 65
+- 69 Runware Motion Clips + manual <- 65
+- 70 Penulisan on LLM Custom + settings + ADR-0008 <- 66
+- 71 Quality Check on LLM Custom <- 70
+- 72 Live check (Operator, ready-for-human) <- 68, 69, 71, 67
+
+## Status
+Not started.
+
+## Decisions made by implementers, for the user to review
+(none yet)

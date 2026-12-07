@@ -111,6 +111,9 @@ UI copy is in Bahasa Indonesia. US numbers refer to the user stories in spec iss
 | S7-02 | `pa3h5` | Pengaturan · Claude · Multi-akun | #54: 7–8 |
 | S7-03 | `GY1Bp` | Niche Editor · Model per Penyedia | #54: 10, 12, 16–22 |
 | S7-04 | `MANmR` | Produksi · Kredit Habis | #54: 23–25 |
+| S8-01 | `taBso` | Pengaturan · API Keys · Runware & LLM Custom | #64: 1–3, 11–13 |
+| S8-02 | `BtCy5` | Pengaturan · Claude & LLM · Model per Tugas | #64: 14–17, 21 |
+| S8-03 | `u1dxVa` | Niche Editor · Model Runware | #64: 4–6, 10 |
 
 Spec #41 also edited two Spec 1 screens in place: S1-04 (`HqoXy`) gained the Azure Speech key row (`G9P7V`) and a Claude tab, and S1-11 (`gycBB`) shows each Line's delivery note. There is no S6-03; the Azure row lives on S1-04.
 
