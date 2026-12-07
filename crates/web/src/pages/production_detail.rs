@@ -10,6 +10,7 @@ use crate::components::{
 use crate::final_video::final_video_path;
 use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
+use crate::niche_style::SETTINGS_PATH;
 use crate::productions::{
     BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
     ProductionView, RetryProduction, SceneThumbView, StepView, claude_pause_label, load_production,
@@ -173,7 +174,9 @@ fn status_tone(status: &str) -> BadgeTone {
 }
 
 /// S1-16 `qDEr3`: what failed, the error, and the retry from that step.
-/// Retrying reloads the page.
+/// A stop for lack of credit is S7-04 `w5YWW`: the provider and account in
+/// the title, where it goes on from, and a link to the API Keys instead of
+/// the log. Retrying reloads the page.
 #[component]
 fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl IntoView {
     let retry = ServerAction::<RetryProduction>::new();
@@ -183,17 +186,46 @@ fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl In
         Some(_) => refused.set(true),
         None => {}
     });
-    let detail = match &failure.at {
-        Some(at) => format!("langkah: {} · {at}", failure.step),
-        None => format!("langkah: {}", failure.step),
+    let out_of_credit = failure.out_of_credit.is_some();
+    // The card's pen.dev nodes: S7-04 `w5YWW` for "Kredit habis", S1-16
+    // `qDEr3` for any other failure.
+    let [card_id, head_id, detail_id, note_id, actions_id] = if out_of_credit {
+        ["w5YWW", "yoOiG", "HRe7R", "R4YEE", "hY6c6"]
+    } else {
+        ["qDEr3", "kkEUq", "h3N113", "jHDng", "rnM5R"]
+    };
+    // The action next to Coba lagi.
+    let other_action = if out_of_credit {
+        view! {
+            <a
+                href=SETTINGS_PATH
+                data-pencil-id="m4eZa"
+                class="inline-flex items-center justify-center gap-[var(--space-2)] px-[20px] py-[10px] rounded-[var(--radius-pill)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+            >
+                <Icon name=IconName::KeyRound size=16 />
+                "Buka API Keys"
+            </a>
+        }
+        .into_any()
+    } else {
+        view! {
+            <a
+                href="#aktivitas"
+                data-pencil-id="JmGBh"
+                class="inline-flex items-center justify-center gap-[var(--space-2)] px-[20px] py-[10px] rounded-[var(--radius-pill)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
+            >
+                "Lihat log lengkap"
+            </a>
+        }
+        .into_any()
     };
     view! {
         <section
-            data-pencil-id="qDEr3"
+            data-pencil-id=card_id
             aria-labelledby="failure-title"
             class="flex w-full flex-col gap-[14px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-failure-card border border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]"
         >
-            <div data-pencil-id="kkEUq" class="flex w-full items-center gap-[10px]">
+            <div data-pencil-id=head_id class="flex w-full items-center gap-[10px]">
                 <Icon name=IconName::OctagonAlert size=20 class="text-[color:var(--danger)]" />
                 <h2
                     id="failure-title"
@@ -203,18 +235,18 @@ fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl In
                 </h2>
             </div>
             <pre
-                data-pencil-id="h3N113"
+                data-pencil-id=detail_id
                 class="w-full whitespace-pre-wrap break-words p-[12px] rounded-[var(--radius-sm)] bg-[var(--bg)] border border-[color:var(--border)] font-[family-name:var(--font-mono)] text-[length:var(--text-xs)] leading-[1.6] text-[color:var(--text-secondary)]"
             >
-                {format!("{}\n{detail}", failure.error)}
+                {failure.detail()}
             </pre>
             <p
-                data-pencil-id="jHDng"
+                data-pencil-id=note_id
                 class="text-[length:var(--text-sm)] leading-[1.5] text-[color:var(--text-secondary)]"
             >
-                "Coba lagi melanjutkan dari langkah ini. Suara, still, dan visual yang sudah jadi dipakai ulang — tidak dibuat atau ditagih dua kali."
+                {failure.resume_note()}
             </p>
-            <div data-pencil-id="rnM5R" class="flex flex-wrap gap-[var(--space-2)]">
+            <div data-pencil-id=actions_id class="flex flex-wrap gap-[var(--space-2)]">
                 <Button
                     icon=IconName::RotateCcw
                     disabled=retry.pending()
@@ -225,13 +257,7 @@ fn FailureCard(id: i64, failure: FailureView, version: RwSignal<u32>) -> impl In
                 >
                     {format!("Coba lagi dari {}", failure.step_label)}
                 </Button>
-                <a
-                    href="#aktivitas"
-                    data-pencil-id="JmGBh"
-                    class="inline-flex items-center justify-center gap-[var(--space-2)] px-[20px] py-[10px] rounded-[var(--radius-pill)] bg-[var(--surface-2)] border border-[color:var(--border-strong)] text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]"
-                >
-                    "Lihat log lengkap"
-                </a>
+                {other_action}
             </div>
             <Show when=move || refused.get()>
                 <p role="alert" class="text-[length:var(--text-sm)] text-[color:var(--danger)]">
@@ -967,6 +993,13 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                                     .into_any()
                             } else if quality_paused {
                                 view! { <Badge tone=BadgeTone::Warning label="Dijeda · QC" /> }
+                                    .into_any()
+                            } else if production
+                                .failure
+                                .as_ref()
+                                .is_some_and(|failure| failure.out_of_credit.is_some())
+                            {
+                                view! { <Badge tone=BadgeTone::Warning label="Kredit habis" /> }
                                     .into_any()
                             } else {
                                 view! {

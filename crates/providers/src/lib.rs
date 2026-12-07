@@ -15,6 +15,7 @@ pub mod alignment;
 pub mod claude;
 pub mod image;
 pub mod keys;
+pub mod media_model;
 pub mod music;
 pub mod quality;
 pub mod research;
@@ -28,12 +29,13 @@ pub mod writer;
 
 mod cost;
 mod fal;
+mod google;
 mod media;
 
 use std::sync::Arc;
 
 pub use cost::Cost;
-pub use keys::{BoxFuture, Provider};
+pub use keys::{AccountKey, BoxFuture, Provider, ProviderAccountId};
 pub use media::Media;
 
 /// What a provider is asked to do. Recorded with every charge, so spending
@@ -105,6 +107,16 @@ pub struct ProviderError {
     /// when the limit resets. The call is worth repeating then, and not
     /// before (ADR-0007).
     pub usage_limit_until: Option<time::OffsetDateTime>,
+    /// Set when the provider refused because the active account is out of
+    /// credit (spec #54, US 23): which provider. Always fatal; the
+    /// Production stops as "Kredit habis" until the Operator tops up or
+    /// activates another account.
+    pub out_of_credit: Option<Provider>,
+    /// The Provider Account whose credentials the failed call used, when
+    /// the adapter knows it ([`KeyStore::account_key`]). A usage limit or
+    /// an out-of-credit stop is recorded on this account, not on whichever
+    /// is active when the error arrives.
+    pub account: Option<keys::ProviderAccountId>,
 }
 
 impl ProviderError {
@@ -113,6 +125,8 @@ impl ProviderError {
             retryable: true,
             message: message.into(),
             usage_limit_until: None,
+            out_of_credit: None,
+            account: None,
         }
     }
 
@@ -121,6 +135,8 @@ impl ProviderError {
             retryable: false,
             message: message.into(),
             usage_limit_until: None,
+            out_of_credit: None,
+            account: None,
         }
     }
 
@@ -133,7 +149,30 @@ impl ProviderError {
             retryable: true,
             message: message.into(),
             usage_limit_until: Some(resets_at),
+            out_of_credit: None,
+            account: None,
         }
+    }
+
+    /// `provider` refused because the active account has no credit left:
+    /// fatal, never retried.
+    pub fn out_of_credit(provider: Provider, message: impl Into<String>) -> Self {
+        Self {
+            retryable: false,
+            message: message.into(),
+            usage_limit_until: None,
+            out_of_credit: Some(provider),
+            account: None,
+        }
+    }
+
+    /// The same error, made with `account`'s credentials. An account
+    /// already named stays.
+    pub fn on_account(mut self, account: Option<keys::ProviderAccountId>) -> Self {
+        if self.account.is_none() {
+            self.account = account;
+        }
+        self
     }
 
     /// A provider's refusal with the HTTP `status`: retryable when the
@@ -192,13 +231,44 @@ impl<T> Billed<T> {
 
 /// Where real adapters get the Operator's API keys (stored encrypted by
 /// Studio, ADR-0005). Studio implements it; see `Studio::key_store`.
+/// Every answer comes from the provider's active Provider Account, read at
+/// the time of the call, so activating another account changes the next
+/// call.
 pub trait KeyStore: Send + Sync + 'static {
     /// The decrypted key for `provider`, or `None` when none is saved.
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>>;
 
+    /// The decrypted key for `provider` with the id of the account it
+    /// belongs to, read together: what a call that may hit a usage limit or
+    /// run out of credit reads, so its errors can name the account it used
+    /// ([`keys::AccountKey::tag`]). Stores that keep no accounts answer with
+    /// [`KeyStore::api_key`] and no account.
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<keys::AccountKey>, ProviderError>> {
+        Box::pin(async move {
+            Ok(self
+                .api_key(provider)
+                .await?
+                .map(|key| keys::AccountKey { key, account: None }))
+        })
+    }
+
     /// The region saved with `provider`'s key, for a provider that
     /// [needs one](Provider::needs_region); `None` otherwise.
     fn region(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+        let _ = provider;
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// The id and label of `provider`'s active account, for error
+    /// messages; `None` when the provider has no account (or the store
+    /// keeps no accounts).
+    fn active_account(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<keys::ActiveAccount>, ProviderError>> {
         let _ = provider;
         Box::pin(std::future::ready(Ok(None)))
     }

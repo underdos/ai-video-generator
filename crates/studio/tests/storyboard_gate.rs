@@ -76,7 +76,7 @@ async fn a_production_waits_at_the_storyboard_gate_with_one_still_per_scene() {
     let studio = &setup.harness.studio;
     let mut style = studio.niche(setup.niche).await.unwrap().unwrap().style;
     style.visual_style = VisualStyle::Watercolor;
-    style.image_model = "fal-ai/flux/schnell".into();
+    style.image_model = "fal:fal-ai/flux/schnell".into();
     studio.edit_niche_style(setup.niche, style).await.unwrap();
 
     let id = setup.at_gate().await;
@@ -98,7 +98,7 @@ async fn a_production_waits_at_the_storyboard_gate_with_one_still_per_scene() {
     assert_eq!(requests.len(), storyboard.scenes.len());
     for request in &requests {
         assert_eq!(request.style, VisualStyle::Watercolor.prompt());
-        assert_eq!(request.model, "fal-ai/flux/schnell");
+        assert_eq!(request.model, "fal:fal-ai/flux/schnell");
         assert_eq!((request.width, request.height), (1080, 1920));
     }
     for (scene, number) in storyboard.scenes.iter().zip(1..) {

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "permission_denied",
+    "message": "Your API key lacks permission for this resource, or your project is restricted."
+  }
+}

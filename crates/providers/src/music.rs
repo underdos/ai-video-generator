@@ -98,15 +98,25 @@ impl ElevenLabsMusic {
     async fn compose(&self, request: &MusicRequest) -> Result<Billed<Media>, ProviderError> {
         let key = self
             .keys
-            .api_key(Provider::ElevenLabs)
+            .account_key(Provider::ElevenLabs)
             .await?
             .ok_or_else(|| ProviderError::fatal("no ElevenLabs API key is saved"))?;
+        self.compose_with(&key.key, request)
+            .await
+            .map_err(|error| key.tag(error))
+    }
+
+    async fn compose_with(
+        &self,
+        key: &str,
+        request: &MusicRequest,
+    ) -> Result<Billed<Media>, ProviderError> {
         let length = Self::length_ms(request.duration_ms);
         let response = self
             .client
             .post(format!("{}/v1/music", self.base_url))
             .query(&[("output_format", Self::OUTPUT_FORMAT)])
-            .header("xi-api-key", &key)
+            .header("xi-api-key", key)
             .json(&serde_json::json!({
                 "prompt": prompt(&request.mood),
                 "music_length_ms": length,
@@ -122,7 +132,7 @@ impl ElevenLabsMusic {
             .await
             .map_err(|_| ProviderError::retryable("ElevenLabs broke off its answer"))?;
         if !status.is_success() {
-            return Err(refusal("the music", status, &bytes, &key));
+            return Err(refusal("the music", status, &bytes, key));
         }
         if bytes.is_empty() {
             return Err(ProviderError::retryable(
@@ -185,14 +195,17 @@ pub(crate) fn request_failed(error: &reqwest::Error) -> ProviderError {
 }
 
 /// An error answer to a request for `what` (e.g. `the music`): busy or
-/// down is worth retrying; a refused key, an exhausted quota, a refused
-/// prompt, or an invalid request is not.
+/// down is worth retrying; a refused key, a refused prompt, or an invalid
+/// request is not; an exhausted quota (`quota_exceeded`) is out of credit.
 pub(crate) fn refusal(what: &str, status: StatusCode, body: &[u8], key: &str) -> ProviderError {
     let json: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let message = format!(
         "ElevenLabs refused {what}: {}",
         redact(&describe(status, &json), key)
     );
+    if json.pointer("/detail/status").and_then(Value::as_str) == Some("quota_exceeded") {
+        return ProviderError::out_of_credit(Provider::ElevenLabs, message);
+    }
     ProviderError::from_status(status, message)
 }
 

@@ -308,6 +308,36 @@ impl Queue {
         Ok(updated == 1)
     }
 
+    /// Makes the queued jobs of `kind` whose payload contains `payload`
+    /// (`@>`) due at `now`, e.g. jobs [deferred](Queue::defer) to a later
+    /// time that may run sooner after all, and wakes listening workers
+    /// when the caller's transaction commits. Returns how many moved.
+    pub async fn run_now(
+        conn: &mut PgConnection,
+        kind: &str,
+        payload: &serde_json::Value,
+        now: OffsetDateTime,
+    ) -> Result<u64, sqlx::Error> {
+        let moved = sqlx::query(
+            "UPDATE jobs SET run_at = $3, updated_at = $3 \
+             WHERE kind = $1 AND payload @> $2 AND state = 'queued' AND run_at > $3",
+        )
+        .bind(kind)
+        .bind(payload)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if moved > 0 {
+            sqlx::query("SELECT pg_notify($1, $2)")
+                .bind(CHANNEL)
+                .bind(kind)
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(moved)
+    }
+
     async fn finish(
         conn: &mut PgConnection,
         job: &Job,

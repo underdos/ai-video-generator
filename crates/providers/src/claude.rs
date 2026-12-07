@@ -222,12 +222,23 @@ async fn post_messages(
     body: &Value,
 ) -> Result<Value, ProviderError> {
     let key = keys
-        .api_key(Provider::Anthropic)
+        .account_key(Provider::Anthropic)
         .await?
         .ok_or_else(|| ProviderError::fatal("no Anthropic API key is saved"))?;
+    send_messages(client, base_url, &key.key, body)
+        .await
+        .map_err(|error| key.tag(error))
+}
+
+async fn send_messages(
+    client: &reqwest::Client,
+    base_url: &str,
+    key: &str,
+    body: &Value,
+) -> Result<Value, ProviderError> {
     let response = client
         .post(format!("{base_url}/v1/messages"))
-        .header("x-api-key", &key)
+        .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)
         .header("anthropic-beta", FALLBACK_BETA)
         .json(body)
@@ -238,7 +249,12 @@ async fn post_messages(
     let text = response.text().await.unwrap_or_default();
     let answer: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
-        let message = format!("Claude: {}", redact(&reason(status, &answer), &key));
+        let message = format!("Claude: {}", redact(&reason(status, &answer), key));
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && message.contains("credit balance is too low")
+        {
+            return Err(ProviderError::out_of_credit(Provider::Anthropic, message));
+        }
         return Err(ProviderError::from_status(status, message));
     }
     Ok(answer)

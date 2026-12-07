@@ -18,6 +18,8 @@ use crate::components::IconName;
 pub enum KeyProvider {
     Anthropic,
     Fal,
+    /// Google Gemini: Nano Banana 2 stills and Omni Flash Motion Clips.
+    Google,
     ElevenLabs,
     /// Azure Speech: a key and the region it works in.
     #[serde(rename = "azure")]
@@ -36,6 +38,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "anthropic",
             KeyProvider::Fal => "fal",
+            KeyProvider::Google => "google",
             KeyProvider::ElevenLabs => "elevenlabs",
             KeyProvider::AzureSpeech => "azure",
             KeyProvider::YouTube => "youtube",
@@ -49,6 +52,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Anthropic (Claude)",
             KeyProvider::Fal => "fal.ai",
+            KeyProvider::Google => "Google Gemini",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube Data API",
@@ -57,11 +61,14 @@ impl KeyProvider {
         }
     }
 
-    /// Name in messages ("Key ElevenLabs valid dan tersimpan").
+    /// Name in messages ("Key ElevenLabs valid dan tersimpan"): the
+    /// browser's copy of `studio::Provider::name` (a test keeps them
+    /// equal).
     pub fn name(self) -> &'static str {
         match self {
             KeyProvider::Anthropic => "Anthropic",
             KeyProvider::Fal => "fal.ai",
+            KeyProvider::Google => "Google Gemini",
             KeyProvider::ElevenLabs => "ElevenLabs",
             KeyProvider::AzureSpeech => "Azure Speech",
             KeyProvider::YouTube => "YouTube",
@@ -75,6 +82,9 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => "Dipakai bila backend Claude = API key (lihat tab Claude)",
             KeyProvider::Fal => "Gambar & video generatif",
+            KeyProvider::Google => {
+                "Gambar & Motion Clip (Nano Banana 2, Omni Flash) · kredit Google AI Pro $10/bln"
+            }
             KeyProvider::ElevenLabs => "Suara, musik, sound effect",
             KeyProvider::AzureSpeech => "Suara (gratis F0, 500 rb karakter/bulan)",
             KeyProvider::YouTube => "Sinyal tren",
@@ -90,6 +100,7 @@ impl KeyProvider {
         !matches!(
             self,
             KeyProvider::Anthropic
+                | KeyProvider::Google
                 | KeyProvider::YouTube
                 | KeyProvider::Telegram
                 | KeyProvider::ClaudeSubscription
@@ -106,6 +117,7 @@ impl KeyProvider {
         match self {
             KeyProvider::Anthropic => IconName::Brain,
             KeyProvider::Fal => IconName::Image,
+            KeyProvider::Google => IconName::Sparkles,
             KeyProvider::ElevenLabs => IconName::AudioLines,
             KeyProvider::AzureSpeech => IconName::Mic,
             KeyProvider::YouTube => IconName::Youtube,
@@ -114,11 +126,30 @@ impl KeyProvider {
         }
     }
 
+    /// What the Operator pastes for an account, in a sentence: `API key`,
+    /// or `token` for the Claude subscription and the Telegram bot.
+    pub fn secret_noun(self) -> &'static str {
+        match self {
+            KeyProvider::Telegram | KeyProvider::ClaudeSubscription => "token",
+            _ => "API key",
+        }
+    }
+
+    /// The secret field's label in an account form.
+    pub fn account_secret_label(self) -> &'static str {
+        match self {
+            KeyProvider::Telegram => "Token bot",
+            KeyProvider::ClaudeSubscription => "Token langganan",
+            _ => "API key",
+        }
+    }
+
     /// The key field's (visually hidden) label.
     pub fn field_label(self) -> &'static str {
         match self {
             KeyProvider::Anthropic => "API key Anthropic",
             KeyProvider::Fal => "API key fal.ai",
+            KeyProvider::Google => "API key Google Gemini",
             KeyProvider::ElevenLabs => "API key ElevenLabs",
             KeyProvider::AzureSpeech => "Key Azure Speech",
             KeyProvider::YouTube => "API key YouTube",
@@ -127,11 +158,75 @@ impl KeyProvider {
         }
     }
 
+    /// What the studio uses the provider for, inside a sentence
+    /// ("1 akun · Utama · gambar & video generatif").
+    pub fn usage_inline(self) -> String {
+        let usage = self.usage();
+        let mut chars = usage.chars();
+        match chars.next() {
+            Some(first) => first.to_lowercase().chain(chars).collect(),
+            None => String::new(),
+        }
+    }
+
+    /// Element ids of the account form's fields (one form per provider is
+    /// open at a time): name, key, region.
+    pub fn account_field_ids(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            KeyProvider::Anthropic => (
+                "account-label-anthropic",
+                "account-key-anthropic",
+                "account-region-anthropic",
+            ),
+            KeyProvider::Fal => ("account-label-fal", "account-key-fal", "account-region-fal"),
+            KeyProvider::Google => (
+                "account-label-google",
+                "account-key-google",
+                "account-region-google",
+            ),
+            KeyProvider::ElevenLabs => (
+                "account-label-elevenlabs",
+                "account-key-elevenlabs",
+                "account-region-elevenlabs",
+            ),
+            KeyProvider::AzureSpeech => (
+                "account-label-azure",
+                "account-key-azure",
+                "account-region-azure",
+            ),
+            KeyProvider::YouTube => (
+                "account-label-youtube",
+                "account-key-youtube",
+                "account-region-youtube",
+            ),
+            KeyProvider::Telegram => (
+                "account-label-telegram",
+                "account-key-telegram",
+                "account-region-telegram",
+            ),
+            KeyProvider::ClaudeSubscription => (
+                "account-label-claude-subscription",
+                "account-key-claude-subscription",
+                "account-region-claude-subscription",
+            ),
+        }
+    }
+
+    /// The new account form's key placeholder: how the provider's keys
+    /// start, where that helps (S7-01 `XOxke`).
+    pub fn key_placeholder(self) -> &'static str {
+        match self {
+            KeyProvider::Google => "AIza…",
+            _ => "Tempel API key…",
+        }
+    }
+
     /// The key field's element id (unique per page).
     pub fn field_id(self) -> &'static str {
         match self {
             KeyProvider::Anthropic => "api-key-anthropic",
             KeyProvider::Fal => "api-key-fal",
+            KeyProvider::Google => "api-key-google",
             KeyProvider::ElevenLabs => "api-key-elevenlabs",
             KeyProvider::AzureSpeech => "api-key-azure",
             KeyProvider::YouTube => "api-key-youtube",
@@ -147,6 +242,7 @@ impl From<studio::Provider> for KeyProvider {
         match provider {
             studio::Provider::Anthropic => KeyProvider::Anthropic,
             studio::Provider::Fal => KeyProvider::Fal,
+            studio::Provider::Google => KeyProvider::Google,
             studio::Provider::ElevenLabs => KeyProvider::ElevenLabs,
             studio::Provider::AzureSpeech => KeyProvider::AzureSpeech,
             studio::Provider::YouTube => KeyProvider::YouTube,
@@ -162,6 +258,7 @@ impl From<KeyProvider> for studio::Provider {
         match provider {
             KeyProvider::Anthropic => studio::Provider::Anthropic,
             KeyProvider::Fal => studio::Provider::Fal,
+            KeyProvider::Google => studio::Provider::Google,
             KeyProvider::ElevenLabs => studio::Provider::ElevenLabs,
             KeyProvider::AzureSpeech => studio::Provider::AzureSpeech,
             KeyProvider::YouTube => studio::Provider::YouTube,
@@ -276,4 +373,237 @@ pub fn mask(key: &str) -> String {
     }
     let last_four: String = key.chars().skip(count - 4).collect();
     format!("••••••••{last_four}")
+}
+
+/// One Provider Account as the browser sees it (spec #54, US 1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountView {
+    pub id: i64,
+    /// The Operator's name for it, e.g. `Utama` or `Kantor`.
+    pub label: String,
+    /// Every call to the provider uses this account.
+    pub active: bool,
+    /// `••••••••` and the key's last four characters; `None` when the
+    /// server's master key cannot read the key (it must be replaced).
+    pub masked: Option<String>,
+    pub quota_used_percent: Option<u8>,
+    pub quota_warning: bool,
+    /// The region the key works in (Azure Speech).
+    pub region: Option<String>,
+    /// When it was added, e.g. `5 Des 2026`.
+    pub added: String,
+}
+
+/// A provider's accounts, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderAccountsView {
+    pub provider: KeyProvider,
+    pub accounts: Vec<AccountView>,
+}
+
+impl ProviderAccountsView {
+    /// The account every call uses.
+    pub fn active(&self) -> Option<&AccountView> {
+        active_account(&self.accounts)
+    }
+}
+
+/// The account of `accounts` every call uses.
+pub fn active_account(accounts: &[AccountView]) -> Option<&AccountView> {
+    accounts.iter().find(|account| account.active)
+}
+
+impl AccountView {
+    /// The account's key in the shape of a single-key row.
+    pub fn saved_key(&self) -> Option<SavedKey> {
+        self.masked.as_ref().map(|masked| SavedKey {
+            masked: masked.clone(),
+            quota_used_percent: self.quota_used_percent,
+            quota_warning: self.quota_warning,
+            region: self.region.clone(),
+        })
+    }
+}
+
+/// What became of a Provider Account command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccountOutcome {
+    /// Done; the provider's accounts as they are now.
+    Done(ProviderAccountsView),
+    /// No key was given.
+    Empty,
+    /// The provider needs a region with the key and none (or not a region
+    /// name) was given.
+    Region,
+    LabelMissing,
+    /// The name is longer than `max` characters
+    /// (`studio::ACCOUNT_LABEL_MAX_CHARS`).
+    LabelTooLong {
+        max: usize,
+    },
+    /// Another account of the provider has this name.
+    LabelTaken,
+    /// The provider refused the key, with its reason; nothing was saved.
+    Rejected {
+        reason: String,
+    },
+    /// The provider could not be reached; nothing was saved.
+    Unavailable {
+        reason: String,
+    },
+    /// The account is gone (deleted elsewhere).
+    NotFound,
+    /// The active account cannot be deleted while others exist.
+    ActiveAccountInUse,
+    /// The provider keeps a single account (the Telegram bot).
+    SingleAccount,
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn account_view(account: studio::ProviderAccount) -> AccountView {
+    let quota_warning = account.quota_warning();
+    AccountView {
+        id: account.id.get(),
+        label: account.label,
+        active: account.active,
+        masked: account.masked,
+        quota_used_percent: account.quota_used_percent,
+        quota_warning,
+        region: account.region,
+        added: crate::server::wib_date(account.created_at),
+    }
+}
+
+#[cfg(feature = "ssr")]
+async fn accounts_of(provider: KeyProvider) -> Result<ProviderAccountsView, ServerFnError> {
+    let accounts = studio()?
+        .provider_accounts(provider.into())
+        .await
+        .map_err(internal)?;
+    Ok(ProviderAccountsView {
+        provider,
+        accounts: accounts.into_iter().map(account_view).collect(),
+    })
+}
+
+/// The outcome of a command on `provider`'s accounts.
+#[cfg(feature = "ssr")]
+async fn outcome<T>(
+    provider: KeyProvider,
+    result: Result<T, studio::ProviderAccountError>,
+) -> Result<AccountOutcome, ServerFnError> {
+    use studio::ProviderAccountError as E;
+    Ok(match result {
+        Ok(_) => AccountOutcome::Done(accounts_of(provider).await?),
+        Err(E::Empty) => AccountOutcome::Empty,
+        Err(E::Region) => AccountOutcome::Region,
+        Err(E::LabelMissing) => AccountOutcome::LabelMissing,
+        Err(E::LabelTooLong) => AccountOutcome::LabelTooLong {
+            max: studio::ACCOUNT_LABEL_MAX_CHARS,
+        },
+        Err(E::LabelTaken) => AccountOutcome::LabelTaken,
+        Err(E::Rejected { reason }) => AccountOutcome::Rejected { reason },
+        Err(E::ProviderUnavailable { reason }) => AccountOutcome::Unavailable { reason },
+        Err(E::NotFound) => AccountOutcome::NotFound,
+        Err(E::ActiveAccountInUse) => AccountOutcome::ActiveAccountInUse,
+        Err(E::SingleAccount) => AccountOutcome::SingleAccount,
+        Err(E::Studio(error)) => return Err(internal(error)),
+    })
+}
+
+/// The accounts of every provider on the API Keys tab:
+/// `POST /api/provider-accounts`.
+#[server(endpoint = "provider-accounts")]
+pub async fn list_provider_accounts() -> Result<Vec<ProviderAccountsView>, ServerFnError> {
+    let lists = studio()?.all_provider_accounts().await.map_err(internal)?;
+    Ok(lists
+        .into_iter()
+        .map(|list| ProviderAccountsView {
+            provider: list.provider.into(),
+            accounts: list.accounts.into_iter().map(account_view).collect(),
+        })
+        .collect())
+}
+
+/// One provider's accounts: `POST /api/provider-accounts/provider`.
+#[server(endpoint = "provider-accounts/provider")]
+pub async fn provider_accounts(
+    provider: KeyProvider,
+) -> Result<ProviderAccountsView, ServerFnError> {
+    accounts_of(provider).await
+}
+
+/// Tests the key and adds account `label` (with its region, for Azure
+/// Speech): `POST /api/provider-accounts/add`.
+#[server(endpoint = "provider-accounts/add")]
+pub async fn add_provider_account(
+    provider: KeyProvider,
+    label: String,
+    key: String,
+    #[server(default)] region: Option<String>,
+) -> Result<AccountOutcome, ServerFnError> {
+    let region = region.filter(|region| !region.trim().is_empty());
+    let result = studio()?
+        .add_provider_account(provider.into(), &label, &key, region.as_deref())
+        .await;
+    outcome(provider, result).await
+}
+
+/// Makes account `id` the provider's active one:
+/// `POST /api/provider-accounts/activate`.
+#[server(endpoint = "provider-accounts/activate")]
+pub async fn activate_provider_account(
+    provider: KeyProvider,
+    id: i64,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?.activate_provider_account(id.into()).await;
+    outcome(provider, result).await
+}
+
+/// Renames account `id` and, when a key is given, tests it and replaces
+/// the account's key: `POST /api/provider-accounts/edit`.
+#[server(endpoint = "provider-accounts/edit")]
+pub async fn edit_provider_account(
+    provider: KeyProvider,
+    id: i64,
+    label: String,
+    #[server(default)] key: String,
+    #[server(default)] region: Option<String>,
+) -> Result<AccountOutcome, ServerFnError> {
+    let studio = studio()?;
+    let id = studio::ProviderAccountId::from(id);
+    let renamed = studio.rename_provider_account(id, &label).await;
+    if renamed.is_err() || key.trim().is_empty() {
+        return outcome(provider, renamed).await;
+    }
+    let region = region.filter(|region| !region.trim().is_empty());
+    let result = studio
+        .replace_provider_account_key(id, &key, region.as_deref())
+        .await;
+    outcome(provider, result).await
+}
+
+/// Deletes account `id`: `POST /api/provider-accounts/delete`.
+#[server(endpoint = "provider-accounts/delete")]
+pub async fn delete_provider_account(
+    provider: KeyProvider,
+    id: i64,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?.delete_provider_account(id.into()).await;
+    outcome(provider, result).await
+}
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use super::KeyProvider;
+
+    #[test]
+    fn provider_names_are_studios() {
+        for provider in studio::Provider::ALL.into_iter().chain([
+            studio::Provider::Telegram,
+            studio::Provider::ClaudeSubscription,
+        ]) {
+            assert_eq!(KeyProvider::from(provider).name(), provider.name());
+        }
+    }
 }

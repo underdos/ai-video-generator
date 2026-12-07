@@ -16,12 +16,14 @@ mod dashboard;
 mod final_video;
 mod idea_backlog;
 mod idea_gate;
+mod model_choices;
 mod music_library;
 mod narrator_voices;
 mod niche_music;
 mod niche_style;
 mod niches;
 mod operator_access;
+mod out_of_credit;
 mod pipeline;
 mod productions;
 mod provider_slots;
@@ -45,12 +47,16 @@ use std::sync::Arc;
 
 use db::PgPool;
 
-pub use api_keys::{ApiKey, ApiKeyState, ApiKeyStatus, QUOTA_WARNING_PERCENT, SaveApiKeyError};
+pub use api_keys::{
+    ACCOUNT_LABEL_MAX_CHARS, ApiKey, ApiKeyState, ApiKeyStatus, MAIN_ACCOUNT_LABEL,
+    ProviderAccount, ProviderAccountError, ProviderAccountId, ProviderAccountList,
+    QUOTA_WARNING_PERCENT, SaveApiKeyError,
+};
 pub use assets::{AssetKind, AssetStore};
 pub use budget_pause::{BudgetDecision, BudgetDecisionError, BudgetPause};
 pub use cast::{AZURE_CHARACTER_VOICES, CHARACTER_VOICES, CastMember, CastRole};
 pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacter};
-pub use claude_settings::{ClaudeSettings, ClaudeTokenStatus, SaveClaudeTokenError, wib_clock};
+pub use claude_settings::{ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, wib_clock};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};
@@ -64,6 +70,7 @@ pub use idea_gate::{
     ResearchedIdea, StageState,
 };
 pub use ledger::{Charge, Entry as SpendingEntry};
+pub use model_choices::{ModelChoice, ModelChoices, ModelGroup};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
 pub use narrator_voices::{NarratorVoicesError, VoiceGroup, VoiceGroupState};
 pub use niche_music::{
@@ -71,9 +78,10 @@ pub use niche_music::{
     generated_music_cost,
 };
 pub use niche_style::{
-    CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, IMAGE_MODELS, ImageModel, NarratorVoice,
-    NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS, QualityCheckSettings,
-    SaveNicheStyleError, VIDEO_MODELS, VideoModel, VisualStyle,
+    CHARACTER_STILLS_PER_VIDEO, CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, ESTIMATE_CLIP,
+    IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS,
+    QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError, VIDEO_MODELS, VideoModel,
+    VisualStyle,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
@@ -84,6 +92,7 @@ pub use operator_access::{
     ChangePasswordError, CreatePasswordError, LOCKOUT, MAX_FAILED_SIGN_INS, MIN_PASSWORD_LENGTH,
     PasswordChanged, PasswordReset, SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
+pub use out_of_credit::OutOfCredit;
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
@@ -92,7 +101,9 @@ pub use productions::{
 pub use provider_slots::ProviderConcurrency;
 pub use providers::ProviderError;
 pub use providers::claude::{ClaudeBackend, TokenCheck, TokenChecker};
+pub use providers::keys::ActiveAccount;
 pub use providers::keys::Provider;
+pub use providers::media_model::{MediaProvider, ModelId};
 pub use providers::research::{Evidence, SignalKind, TrendSourceKind};
 pub use providers::telegram::{
     Chat as TelegramChat, Message as TelegramMessage, Update as TelegramUpdate,

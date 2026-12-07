@@ -2,8 +2,16 @@
 //! in the UI; each is tested against its provider before it is saved,
 //! stored encrypted under the master key, and afterwards shown only masked.
 //! A saved key can be replaced, never revealed.
+//!
+//! Keys live in Provider Accounts (spec #54, US 1–6): several named
+//! accounts per provider, exactly one active. Everything that reads "the
+//! provider's key" reads its active account's; only the Operator switches
+//! accounts.
 
-use providers::keys::{Credentials, KeyCheck, Provider, valid_region};
+use providers::claude::TokenCheck;
+pub use providers::keys::ProviderAccountId;
+use providers::keys::{AccountKey, ActiveAccount, Credentials, KeyCheck, Provider, valid_region};
+use time::OffsetDateTime;
 
 use crate::{Error, Studio};
 
@@ -86,17 +94,27 @@ impl std::fmt::Debug for ApiKey {
     }
 }
 
-type StoredKey = (Vec<u8>, Vec<u8>, Option<i16>, Option<String>);
-
 /// A decrypted key with what was saved next to it.
 struct Stored {
+    account: ProviderAccountId,
     key: ApiKey,
     quota_used_percent: Option<u8>,
     region: Option<String>,
 }
 
+/// One provider's key, tested and normalised, ready to be sealed.
+struct CheckedKey {
+    key: String,
+    region: Option<String>,
+    quota_used_percent: Option<u8>,
+    /// A Claude subscription token that works, but whose subscription is
+    /// at its usage limit until then.
+    usage_limit_until: Option<OffsetDateTime>,
+}
+
 impl Studio {
-    /// Every provider's key status, in [`Provider::ALL`] order.
+    /// Every provider's key status, in [`Provider::ALL`] order: the key of
+    /// its active Provider Account.
     pub async fn api_keys(&self) -> Result<Vec<ApiKeyStatus>, Error> {
         let mut statuses = Vec::with_capacity(Provider::ALL.len());
         for provider in Provider::ALL {
@@ -106,7 +124,7 @@ impl Studio {
         Ok(statuses)
     }
 
-    /// What the Operator sees of `provider`'s key.
+    /// What the Operator sees of `provider`'s key (its active account's).
     pub(crate) async fn api_key_state(&self, provider: Provider) -> Result<ApiKeyState, Error> {
         Ok(match self.stored_key(provider).await? {
             Some(stored) => ApiKeyState::Saved {
@@ -118,9 +136,12 @@ impl Studio {
         })
     }
 
-    /// Tests `key` against `provider` and, if accepted, saves it encrypted,
-    /// replacing any previous key. A refused key leaves the old one in place.
-    /// For a provider that [needs a region](Provider::needs_region), use
+    /// Tests `key` against `provider` and, if accepted, saves it encrypted
+    /// as the key of the provider's active account; a provider without
+    /// accounts gets its first, active account
+    /// [`"Utama"`](MAIN_ACCOUNT_LABEL) (the setup wizard and the Telegram
+    /// bot). A refused key leaves the old one in place. For a provider that
+    /// [needs a region](Provider::needs_region), use
     /// [`Studio::save_api_key_in_region`].
     pub async fn save_api_key(
         &self,
@@ -141,6 +162,35 @@ impl Studio {
         key: &str,
         region: Option<&str>,
     ) -> Result<ApiKeyStatus, SaveApiKeyError> {
+        let checked = self.check_key(provider, key, region).await?;
+        self.store_key(
+            provider,
+            &checked.key,
+            checked.quota_used_percent,
+            checked.region.as_deref(),
+        )
+        .await?;
+        if provider == Provider::Telegram {
+            self.telegram_bot_changed().await?;
+        }
+
+        Ok(ApiKeyStatus {
+            provider,
+            state: ApiKeyState::Saved {
+                masked: mask(&checked.key),
+                quota_used_percent: checked.quota_used_percent,
+                region: checked.region,
+            },
+        })
+    }
+
+    /// Validates `key` (and its region) and asks the provider about it.
+    async fn check_key(
+        &self,
+        provider: Provider,
+        key: &str,
+        region: Option<&str>,
+    ) -> Result<CheckedKey, SaveApiKeyError> {
         let key = key.trim();
         if key.is_empty() {
             return Err(SaveApiKeyError::Empty);
@@ -155,6 +205,9 @@ impl Studio {
             None
         };
         self.master_key()?;
+        if provider == Provider::ClaudeSubscription {
+            return self.check_claude_token(key).await;
+        }
 
         let credentials = Credentials {
             key: key.to_owned(),
@@ -175,26 +228,42 @@ impl Studio {
                 return Err(SaveApiKeyError::ProviderUnavailable { reason });
             }
         };
-
-        self.store_key(provider, key, quota_used_percent, region.as_deref())
-            .await?;
-        if provider == Provider::Telegram {
-            self.telegram_bot_changed().await?;
-        }
-
-        Ok(ApiKeyStatus {
-            provider,
-            state: ApiKeyState::Saved {
-                masked: mask(key),
-                quota_used_percent,
-                region,
-            },
+        Ok(CheckedKey {
+            key: key.to_owned(),
+            region,
+            quota_used_percent,
+            usage_limit_until: None,
         })
     }
 
-    /// Seals `key` under the master key and saves it as `provider`'s,
-    /// replacing any previous one (ADR-0005). The region, if any, is kept
-    /// in plain text beside it.
+    /// Tests a Claude subscription token (from `claude setup-token`) with
+    /// a minimal CLI call (ADR-0007). A token whose subscription is at its
+    /// usage limit works, so it is kept with the limit's reset time.
+    async fn check_claude_token(&self, token: &str) -> Result<CheckedKey, SaveApiKeyError> {
+        let usage_limit_until = match self.claude_token_checker.check_token(token).await {
+            TokenCheck::Valid => None,
+            TokenCheck::LimitReached { resets_at } => Some(resets_at),
+            TokenCheck::Rejected { reason } => {
+                tracing::info!(%reason, "Claude subscription token rejected");
+                return Err(SaveApiKeyError::Rejected { reason });
+            }
+            TokenCheck::Unavailable { reason } => {
+                tracing::warn!(%reason, "Claude subscription token not checked");
+                return Err(SaveApiKeyError::ProviderUnavailable { reason });
+            }
+        };
+        Ok(CheckedKey {
+            key: token.to_owned(),
+            region: None,
+            quota_used_percent: None,
+            usage_limit_until,
+        })
+    }
+
+    /// Seals `key` under the master key as the key of `provider`'s active
+    /// account, replacing its previous key, or as a new active account
+    /// [`"Utama"`](MAIN_ACCOUNT_LABEL) when the provider has none
+    /// (ADR-0005). The region, if any, is kept in plain text beside it.
     pub(crate) async fn store_key(
         &self,
         provider: Provider,
@@ -202,28 +271,61 @@ impl Studio {
         quota_used_percent: Option<u8>,
         region: Option<&str>,
     ) -> Result<(), Error> {
-        let (nonce, ciphertext) = self.master_key()?.seal(provider.slug(), key);
-        sqlx::query(
-            "INSERT INTO provider_keys (provider, nonce, ciphertext, quota_used_percent, checked_at, \
-             region) VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (provider) DO UPDATE SET nonce = EXCLUDED.nonce, \
-             ciphertext = EXCLUDED.ciphertext, quota_used_percent = EXCLUDED.quota_used_percent, \
-             checked_at = EXCLUDED.checked_at, region = EXCLUDED.region",
-        )
-        .bind(provider.slug())
-        .bind(nonce)
-        .bind(ciphertext)
-        .bind(quota_used_percent.map(i16::from))
-        .bind(self.clock.now())
-        .bind(region)
-        .execute(&self.pool)
-        .await?;
+        let master_key = self.master_key()?;
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        lock_provider(&mut tx, provider).await?;
+        let active: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM provider_accounts WHERE provider = $1 AND active")
+                .bind(provider.slug())
+                .fetch_optional(&mut *tx)
+                .await?;
+        match active {
+            Some(id) => {
+                let (nonce, ciphertext) = master_key.seal(&sealed_for(provider, id), key);
+                sqlx::query(
+                    "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, \
+                     legacy_seal = false, quota_used_percent = $4, region = $5, \
+                     check_result = 'valid', checked_at = $6 WHERE id = $1",
+                )
+                .bind(id)
+                .bind(nonce)
+                .bind(ciphertext)
+                .bind(quota_used_percent.map(i16::from))
+                .bind(region)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            None => {
+                let id = next_account_id(&mut tx).await?;
+                let (nonce, ciphertext) = master_key.seal(&sealed_for(provider, id), key);
+                insert_account(
+                    &mut tx,
+                    NewAccount {
+                        id,
+                        provider,
+                        label: MAIN_ACCOUNT_LABEL,
+                        nonce,
+                        ciphertext,
+                        region,
+                        quota_used_percent,
+                        usage_limit_until: None,
+                        now,
+                        active: true,
+                    },
+                )
+                .await?;
+            }
+        }
+        tx.commit().await?;
         tracing::info!(provider = provider.slug(), "API key saved");
         Ok(())
     }
 
-    /// The decrypted key for `provider`, for its adapter. `None` when no key
-    /// is saved or the current master key cannot read it.
+    /// The decrypted key for `provider`, for its adapter: its active
+    /// account's. `None` when no account is saved or the current master
+    /// key cannot read the active one.
     pub async fn api_key(&self, provider: Provider) -> Result<Option<ApiKey>, Error> {
         Ok(self.stored_key(provider).await?.map(|stored| stored.key))
     }
@@ -241,31 +343,21 @@ impl Studio {
     }
 
     async fn stored_key(&self, provider: Provider) -> Result<Option<Stored>, Error> {
-        let row: Option<StoredKey> = sqlx::query_as(
-            "SELECT nonce, ciphertext, quota_used_percent, region FROM provider_keys \
-             WHERE provider = $1",
-        )
+        let row: Option<AccountRow> = sqlx::query_as(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE provider = $1 AND active"
+        ))
         .bind(provider.slug())
         .fetch_optional(&self.pool)
         .await?;
-        let Some((nonce, ciphertext, quota_used_percent, region)) = row else {
+        let Some(row) = row else {
             return Ok(None);
         };
-        let Some(key) = self
-            .master_key()?
-            .open(provider.slug(), &nonce, &ciphertext)
-        else {
-            tracing::warn!(
-                provider = provider.slug(),
-                "saved API key cannot be decrypted with this master key; it must be entered again"
-            );
-            return Ok(None);
-        };
-        let quota_used_percent = quota_used_percent.and_then(|used| u8::try_from(used).ok());
-        Ok(Some(Stored {
-            key: ApiKey(key),
-            quota_used_percent,
-            region,
+        let (account, key) = self.open_account(row).await?;
+        Ok(key.map(|key| Stored {
+            account: account.id,
+            key,
+            quota_used_percent: account.quota_used_percent,
+            region: account.region,
         }))
     }
 
@@ -274,6 +366,594 @@ impl Studio {
             .as_deref()
             .ok_or_else(|| Error::Internal("no master key configured".into()))
     }
+}
+
+/// The name of the account a provider's first key gets when it is saved
+/// without one: by the setup wizard, and for every key saved before
+/// Provider Accounts existed.
+pub const MAIN_ACCOUNT_LABEL: &str = "Utama";
+
+/// The longest account label, in characters.
+pub const ACCOUNT_LABEL_MAX_CHARS: usize = 40;
+
+/// One named, saved set of credentials for a provider, as the Operator
+/// sees it (spec #54, US 1). The key itself is never shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderAccount {
+    pub id: ProviderAccountId,
+    pub provider: Provider,
+    /// The Operator's name for it, e.g. `Utama`, `Pribadi`, `Kantor`.
+    pub label: String,
+    /// Every call to the provider uses this account.
+    pub active: bool,
+    /// `••••••••` and the key's last four characters; `None` when the
+    /// current master key cannot read the key (it must be replaced).
+    pub masked: Option<String>,
+    /// Share of the provider's quota in use when the key was checked.
+    pub quota_used_percent: Option<u8>,
+    /// The region the key works in, for a provider that
+    /// [needs one](Provider::needs_region).
+    pub region: Option<String>,
+    /// When the provider last accepted the key.
+    pub checked_at: OffsetDateTime,
+    pub created_at: OffsetDateTime,
+    /// A Claude subscription account at its usage limit: when the limit
+    /// resets (it may have passed). `None` for every other provider.
+    pub usage_limit_until: Option<OffsetDateTime>,
+}
+
+impl ProviderAccount {
+    /// The key has used [`QUOTA_WARNING_PERCENT`] or more of its quota.
+    pub fn quota_warning(&self) -> bool {
+        matches!(self.quota_used_percent, Some(used) if used >= QUOTA_WARNING_PERCENT)
+    }
+}
+
+/// A provider's saved accounts, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderAccountList {
+    pub provider: Provider,
+    pub accounts: Vec<ProviderAccount>,
+}
+
+/// Why a Provider Account command did nothing.
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderAccountError {
+    #[error("the key is empty")]
+    Empty,
+    /// The provider needs a region (Azure Speech) and none, or not a
+    /// region name, was given.
+    #[error("a valid region is needed with this key")]
+    Region,
+    #[error("the account needs a name")]
+    LabelMissing,
+    #[error("the account name is longer than {ACCOUNT_LABEL_MAX_CHARS} characters")]
+    LabelTooLong,
+    /// Another account of the same provider has this name (ignoring case).
+    #[error("another account of this provider has that name")]
+    LabelTaken,
+    #[error("the provider rejected the key: {reason}")]
+    Rejected { reason: String },
+    #[error("the provider could not check the key: {reason}")]
+    ProviderUnavailable { reason: String },
+    #[error("no such account")]
+    NotFound,
+    /// The active account cannot be deleted while the provider has other
+    /// accounts: another one must be activated first.
+    #[error("activate another account before deleting the active one")]
+    ActiveAccountInUse,
+    /// The provider keeps one account only (the Telegram bot).
+    #[error("this provider keeps a single account")]
+    SingleAccount,
+    #[error(transparent)]
+    Studio(#[from] Error),
+}
+
+impl From<sqlx::Error> for ProviderAccountError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Studio(error.into())
+    }
+}
+
+impl From<SaveApiKeyError> for ProviderAccountError {
+    fn from(error: SaveApiKeyError) -> Self {
+        match error {
+            SaveApiKeyError::Empty => Self::Empty,
+            SaveApiKeyError::Region => Self::Region,
+            SaveApiKeyError::Rejected { reason } => Self::Rejected { reason },
+            SaveApiKeyError::ProviderUnavailable { reason } => Self::ProviderUnavailable { reason },
+            SaveApiKeyError::Studio(error) => Self::Studio(error),
+        }
+    }
+}
+
+/// A row of `provider_accounts`, as [`ACCOUNT_COLUMNS`] selects it.
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: i64,
+    /// The provider's slug.
+    provider: String,
+    label: String,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+    /// Sealed before Provider Accounts existed, to the slug alone.
+    legacy_seal: bool,
+    region: Option<String>,
+    quota_used_percent: Option<i16>,
+    checked_at: OffsetDateTime,
+    created_at: OffsetDateTime,
+    active: bool,
+    usage_limit_until: Option<OffsetDateTime>,
+}
+
+const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, region, \
+     quota_used_percent, checked_at, created_at, active, usage_limit_until";
+
+/// A new row of `provider_accounts`.
+struct NewAccount<'a> {
+    id: i64,
+    provider: Provider,
+    label: &'a str,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+    region: Option<&'a str>,
+    quota_used_percent: Option<u8>,
+    usage_limit_until: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    active: bool,
+}
+
+impl Studio {
+    /// `provider`'s saved accounts, oldest first.
+    pub async fn provider_accounts(
+        &self,
+        provider: Provider,
+    ) -> Result<Vec<ProviderAccount>, Error> {
+        let rows: Vec<AccountRow> = sqlx::query_as(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE provider = $1 \
+             ORDER BY created_at, id"
+        ))
+        .bind(provider.slug())
+        .fetch_all(&self.pool)
+        .await?;
+        let mut accounts = Vec::with_capacity(rows.len());
+        for row in rows {
+            accounts.push(self.open_account(row).await?.0);
+        }
+        Ok(accounts)
+    }
+
+    /// The accounts of every provider on the API Keys tab, in
+    /// [`Provider::ALL`] order.
+    pub async fn all_provider_accounts(&self) -> Result<Vec<ProviderAccountList>, Error> {
+        let mut lists = Vec::with_capacity(Provider::ALL.len());
+        for provider in Provider::ALL {
+            let accounts = self.provider_accounts(provider).await?;
+            lists.push(ProviderAccountList { provider, accounts });
+        }
+        Ok(lists)
+    }
+
+    /// The id and label of `provider`'s active account, `None` when it has
+    /// no account.
+    pub async fn active_account(&self, provider: Provider) -> Result<Option<ActiveAccount>, Error> {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT id, label FROM provider_accounts WHERE provider = $1 AND active",
+        )
+        .bind(provider.slug())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(id, label)| ActiveAccount {
+            id: ProviderAccountId::from(id),
+            label,
+        }))
+    }
+
+    /// Saves a new account `label` for `provider` after the provider
+    /// accepted its key (spec #54, US 2). The provider's first account
+    /// becomes active; later ones are added inactive. A refused key saves
+    /// nothing.
+    pub async fn add_provider_account(
+        &self,
+        provider: Provider,
+        label: &str,
+        key: &str,
+        region: Option<&str>,
+    ) -> Result<ProviderAccount, ProviderAccountError> {
+        let label = valid_label(label)?;
+        let existing = self.provider_accounts(provider).await?;
+        if provider == Provider::Telegram && !existing.is_empty() {
+            return Err(ProviderAccountError::SingleAccount);
+        }
+        if existing
+            .iter()
+            .any(|account| same_label(&account.label, label))
+        {
+            return Err(ProviderAccountError::LabelTaken);
+        }
+        let checked = self.check_key(provider, key, region).await?;
+        let master_key = self.master_key()?;
+
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        lock_provider(&mut tx, provider).await?;
+        let (count, has_active): (i64, bool) = sqlx::query_as(
+            "SELECT count(*), coalesce(bool_or(active), false) FROM provider_accounts \
+             WHERE provider = $1",
+        )
+        .bind(provider.slug())
+        .fetch_one(&mut *tx)
+        .await?;
+        if provider == Provider::Telegram && count > 0 {
+            return Err(ProviderAccountError::SingleAccount);
+        }
+        let id = next_account_id(&mut tx).await?;
+        let (nonce, ciphertext) = master_key.seal(&sealed_for(provider, id), &checked.key);
+        insert_account(
+            &mut tx,
+            NewAccount {
+                id,
+                provider,
+                label,
+                nonce,
+                ciphertext,
+                region: checked.region.as_deref(),
+                quota_used_percent: checked.quota_used_percent,
+                usage_limit_until: checked.usage_limit_until,
+                now,
+                active: !has_active,
+            },
+        )
+        .await
+        .map_err(label_taken)?;
+        tx.commit().await?;
+        tracing::info!(
+            provider = provider.slug(),
+            account = id,
+            "Provider Account added"
+        );
+        if provider == Provider::Telegram {
+            self.telegram_bot_changed().await?;
+        }
+
+        Ok(ProviderAccount {
+            id: ProviderAccountId::from(id),
+            provider,
+            label: label.to_owned(),
+            active: !has_active,
+            masked: Some(mask(&checked.key)),
+            quota_used_percent: checked.quota_used_percent,
+            region: checked.region,
+            checked_at: now,
+            created_at: now,
+            usage_limit_until: checked.usage_limit_until,
+        })
+    }
+
+    /// Makes `id` its provider's active account: every following call to
+    /// the provider uses it, including calls by Productions already
+    /// running (spec #54, US 3). Calls in flight keep the key they have.
+    pub async fn activate_provider_account(
+        &self,
+        id: ProviderAccountId,
+    ) -> Result<ProviderAccount, ProviderAccountError> {
+        let provider = self.account_provider(id).await?;
+        let mut tx = self.pool.begin().await?;
+        lock_provider(&mut tx, provider).await?;
+        // Two statements: the one-active index is checked row by row.
+        sqlx::query(
+            "UPDATE provider_accounts SET active = false \
+             WHERE provider = $1 AND active AND id <> $2",
+        )
+        .bind(provider.slug())
+        .bind(id.get())
+        .execute(&mut *tx)
+        .await?;
+        let activated = sqlx::query("UPDATE provider_accounts SET active = true WHERE id = $1")
+            .bind(id.get())
+            .execute(&mut *tx)
+            .await?;
+        if activated.rows_affected() == 0 {
+            return Err(ProviderAccountError::NotFound);
+        }
+        tx.commit().await?;
+        tracing::info!(
+            provider = provider.slug(),
+            account = id.get(),
+            "Provider Account activated"
+        );
+        if provider == Provider::Telegram {
+            self.telegram_bot_changed().await?;
+        }
+        let account = self.provider_account(id).await?;
+        if provider == Provider::ClaudeSubscription {
+            self.claude_account_ready(&account).await?;
+        }
+        Ok(account)
+    }
+
+    /// Replaces the key of account `id` after the provider accepted the
+    /// new one (with its region, for Azure Speech). A refused key leaves
+    /// the old one in place.
+    pub async fn replace_provider_account_key(
+        &self,
+        id: ProviderAccountId,
+        key: &str,
+        region: Option<&str>,
+    ) -> Result<ProviderAccount, ProviderAccountError> {
+        let provider = self.account_provider(id).await?;
+        let checked = self.check_key(provider, key, region).await?;
+        let (nonce, ciphertext) = self
+            .master_key()?
+            .seal(&sealed_for(provider, id.get()), &checked.key);
+        let updated = sqlx::query(
+            "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, legacy_seal = false, \
+             quota_used_percent = $4, region = $5, check_result = 'valid', checked_at = $6, \
+             usage_limit_until = $7 WHERE id = $1",
+        )
+        .bind(id.get())
+        .bind(nonce)
+        .bind(ciphertext)
+        .bind(checked.quota_used_percent.map(i16::from))
+        .bind(checked.region.as_deref())
+        .bind(self.clock.now())
+        .bind(checked.usage_limit_until)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(ProviderAccountError::NotFound);
+        }
+        tracing::info!(
+            provider = provider.slug(),
+            account = id.get(),
+            "Provider Account key replaced"
+        );
+        let account = self.provider_account(id).await?;
+        if provider == Provider::Telegram && account.active {
+            self.telegram_bot_changed().await?;
+        }
+        if provider == Provider::ClaudeSubscription && account.active {
+            self.claude_account_ready(&account).await?;
+        }
+        Ok(account)
+    }
+
+    /// Renames account `id`. Its key stays as it is.
+    pub async fn rename_provider_account(
+        &self,
+        id: ProviderAccountId,
+        label: &str,
+    ) -> Result<ProviderAccount, ProviderAccountError> {
+        let label = valid_label(label)?;
+        let renamed = sqlx::query("UPDATE provider_accounts SET label = $2 WHERE id = $1")
+            .bind(id.get())
+            .bind(label)
+            .execute(&self.pool)
+            .await
+            .map_err(label_taken)?;
+        if renamed.rows_affected() == 0 {
+            return Err(ProviderAccountError::NotFound);
+        }
+        self.provider_account(id).await
+    }
+
+    /// Deletes account `id` (spec #54, US 4). The active account is kept
+    /// while its provider has others; deleting a provider's only account
+    /// leaves the provider without a key.
+    pub async fn delete_provider_account(
+        &self,
+        id: ProviderAccountId,
+    ) -> Result<(), ProviderAccountError> {
+        let provider = self.account_provider(id).await?;
+        let mut tx = self.pool.begin().await?;
+        lock_provider(&mut tx, provider).await?;
+        let row: Option<(bool, i64)> = sqlx::query_as(
+            "SELECT active, (SELECT count(*) FROM provider_accounts o \
+                             WHERE o.provider = a.provider AND o.id <> a.id) \
+             FROM provider_accounts a WHERE id = $1",
+        )
+        .bind(id.get())
+        .fetch_optional(&mut *tx)
+        .await?;
+        match row {
+            None => return Err(ProviderAccountError::NotFound),
+            Some((true, others)) if others > 0 => {
+                return Err(ProviderAccountError::ActiveAccountInUse);
+            }
+            Some(_) => {}
+        }
+        sqlx::query("DELETE FROM provider_accounts WHERE id = $1")
+            .bind(id.get())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        tracing::info!(
+            provider = provider.slug(),
+            account = id.get(),
+            "Provider Account deleted"
+        );
+        Ok(())
+    }
+
+    async fn provider_account(
+        &self,
+        id: ProviderAccountId,
+    ) -> Result<ProviderAccount, ProviderAccountError> {
+        let row: Option<AccountRow> = sqlx::query_as(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE id = $1"
+        ))
+        .bind(id.get())
+        .fetch_optional(&self.pool)
+        .await?;
+        let row = row.ok_or(ProviderAccountError::NotFound)?;
+        Ok(self.open_account(row).await?.0)
+    }
+
+    async fn account_provider(
+        &self,
+        id: ProviderAccountId,
+    ) -> Result<Provider, ProviderAccountError> {
+        let slug: Option<String> =
+            sqlx::query_scalar("SELECT provider FROM provider_accounts WHERE id = $1")
+                .bind(id.get())
+                .fetch_optional(&self.pool)
+                .await?;
+        let slug = slug.ok_or(ProviderAccountError::NotFound)?;
+        Ok(provider_of(&slug)?)
+    }
+
+    /// The account in `row` and its decrypted key (`None` when this master
+    /// key cannot read it). A key sealed before Provider Accounts existed
+    /// is sealed again to its account on the way.
+    async fn open_account(
+        &self,
+        row: AccountRow,
+    ) -> Result<(ProviderAccount, Option<ApiKey>), Error> {
+        let AccountRow {
+            id,
+            provider: slug,
+            label,
+            nonce,
+            ciphertext,
+            legacy_seal,
+            region,
+            quota_used_percent,
+            checked_at,
+            created_at,
+            active,
+            usage_limit_until,
+        } = row;
+        let provider = provider_of(&slug)?;
+        let master_key = self.master_key()?;
+        let context = if legacy_seal {
+            slug.clone()
+        } else {
+            sealed_for(provider, id)
+        };
+        let key = master_key.open(&context, &nonce, &ciphertext);
+        match &key {
+            Some(key) if legacy_seal => {
+                let (nonce, ciphertext) = master_key.seal(&sealed_for(provider, id), key);
+                sqlx::query(
+                    "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, \
+                     legacy_seal = false WHERE id = $1 AND legacy_seal",
+                )
+                .bind(id)
+                .bind(nonce)
+                .bind(ciphertext)
+                .execute(&self.pool)
+                .await?;
+            }
+            Some(_) => {}
+            None => tracing::warn!(
+                provider = provider.slug(),
+                account = id,
+                "saved API key cannot be decrypted with this master key; it must be entered again"
+            ),
+        }
+        let account = ProviderAccount {
+            id: ProviderAccountId::from(id),
+            provider,
+            label,
+            active,
+            masked: key.as_deref().map(mask),
+            quota_used_percent: quota_used_percent.and_then(|used| u8::try_from(used).ok()),
+            region,
+            checked_at,
+            created_at,
+            usage_limit_until,
+        };
+        Ok((account, key.map(ApiKey)))
+    }
+}
+
+/// The associated data a key is sealed with: its provider and account, so
+/// a ciphertext moved to another row no longer opens.
+fn sealed_for(provider: Provider, id: i64) -> String {
+    format!("{}:{id}", provider.slug())
+}
+
+fn provider_of(slug: &str) -> Result<Provider, Error> {
+    Provider::from_slug(slug)
+        .ok_or_else(|| Error::Internal(format!("unknown provider {slug:?} in provider_accounts")))
+}
+
+/// `label` trimmed, if it is a usable account name.
+fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(ProviderAccountError::LabelMissing);
+    }
+    if label.chars().count() > ACCOUNT_LABEL_MAX_CHARS {
+        return Err(ProviderAccountError::LabelTooLong);
+    }
+    Ok(label)
+}
+
+/// Labels compare ignoring case, as the database's unique index does.
+fn same_label(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// A label clash reported by the database becomes [`LabelTaken`].
+///
+/// [`LabelTaken`]: ProviderAccountError::LabelTaken
+fn label_taken(error: sqlx::Error) -> ProviderAccountError {
+    match &error {
+        sqlx::Error::Database(database)
+            if database.constraint() == Some("provider_accounts_label") =>
+        {
+            ProviderAccountError::LabelTaken
+        }
+        _ => error.into(),
+    }
+}
+
+/// Serialises changes to one provider's accounts (the one-active rule spans
+/// rows).
+async fn lock_provider(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    provider: Provider,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("provider_accounts:{}", provider.slug()))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// A fresh account id, known before the row is written so the key can be
+/// sealed to it.
+async fn next_account_id(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('provider_accounts', 'id'))")
+        .fetch_one(&mut **tx)
+        .await
+}
+
+async fn insert_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account: NewAccount<'_>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO provider_accounts (id, provider, label, nonce, ciphertext, region, \
+         quota_used_percent, checked_at, created_at, active, usage_limit_until) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)",
+    )
+    .bind(account.id)
+    .bind(account.provider.slug())
+    .bind(account.label)
+    .bind(account.nonce)
+    .bind(account.ciphertext)
+    .bind(account.region)
+    .bind(account.quota_used_percent.map(i16::from))
+    .bind(account.now)
+    .bind(account.active)
+    .bind(account.usage_limit_until)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// `••••••••` plus the last four characters; short keys show no suffix, so
@@ -306,6 +986,26 @@ impl providers::KeyStore for StoredKeys {
         })
     }
 
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> providers::BoxFuture<'_, Result<Option<AccountKey>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0
+                .stored_key(provider)
+                .await
+                .map(|stored| {
+                    stored.map(|stored| AccountKey {
+                        key: stored.key.0,
+                        account: Some(stored.account),
+                    })
+                })
+                .map_err(|error| {
+                    providers::ProviderError::retryable(format!("API key unavailable: {error}"))
+                })
+        })
+    }
+
     fn region(
         &self,
         provider: Provider,
@@ -318,6 +1018,17 @@ impl providers::KeyStore for StoredKeys {
                 .map_err(|error| {
                     providers::ProviderError::retryable(format!("API key unavailable: {error}"))
                 })
+        })
+    }
+
+    fn active_account(
+        &self,
+        provider: Provider,
+    ) -> providers::BoxFuture<'_, Result<Option<ActiveAccount>, providers::ProviderError>> {
+        Box::pin(async move {
+            self.0.active_account(provider).await.map_err(|error| {
+                providers::ProviderError::retryable(format!("API key unavailable: {error}"))
+            })
         })
     }
 

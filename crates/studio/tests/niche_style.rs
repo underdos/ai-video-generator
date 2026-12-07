@@ -31,7 +31,7 @@ async fn a_new_niche_has_the_default_style() {
     let niche = studio.niche(id).await.unwrap().unwrap();
     assert_eq!(niche.style, NicheStyle::default());
     assert_eq!(niche.style.visual_style, VisualStyle::CinematicDark);
-    assert_eq!(niche.style.image_model, "fal-ai/flux-pro/v1.1");
+    assert_eq!(niche.style.image_model, "fal:fal-ai/flux-2");
     assert_eq!(niche.style.narrator_voice, None);
     assert!(niche.style.captions);
     assert_eq!(niche.style.caption_style, CaptionStyle::BoldPop);
@@ -51,7 +51,7 @@ async fn the_style_of_a_niche_is_stored_per_niche() {
         .unwrap();
     let style = NicheStyle {
         visual_style: VisualStyle::AnimeNoir,
-        image_model: "fal-ai/flux/schnell".into(),
+        image_model: "fal:fal-ai/flux/schnell".into(),
         narrator_voice: Some(NarratorVoice {
             id: "elevenlabs:pNInz6obpgDQGcFmaJgB".into(),
             name: "Budi".into(),

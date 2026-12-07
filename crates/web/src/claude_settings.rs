@@ -1,7 +1,9 @@
-//! Settings → Claude from the browser (S6-02, US 6–10): the backend choice,
-//! the subscription token, and its status. Studio tests, encrypts, and
-//! masks the token; this module only translates. The browser never
-//! receives a saved token, only its mask.
+//! Settings → Claude from the browser (S6-02, S7-02; spec #41 US 6–10,
+//! spec #54 US 7–8): the backend choice, the subscription tokens and their
+//! status. Tokens are Provider Accounts of `KeyProvider::ClaudeSubscription`,
+//! added, activated, replaced and deleted with the account server functions
+//! in `api_keys`. Studio tests, encrypts, and masks the tokens; this module
+//! only translates. The browser never receives a saved token, only its mask.
 
 #[cfg(feature = "ssr")]
 use crate::server::{internal, studio};
@@ -9,6 +11,8 @@ use crate::server::{internal, studio};
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use serde::{Deserialize, Serialize};
+
+use crate::api_keys::AccountView;
 
 /// The Claude tab of Pengaturan.
 pub const CLAUDE_SETTINGS_PATH: &str = "/pengaturan/claude";
@@ -56,59 +60,66 @@ pub enum TokenStatusView {
     },
 }
 
+/// One saved subscription token: its Provider Account, as an account row
+/// shows it, and what only tokens have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeAccountView {
+    pub account: AccountView,
+    pub status: TokenStatusView,
+    /// When the token stops working, e.g. `6 Des 2027`.
+    pub expires: String,
+}
+
 /// What the tab shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaudeSettingsView {
     pub backend: BackendChoice,
-    /// The saved token, masked; `None` until one is saved.
+    /// The active account's name; `None` until a token is saved.
+    pub account: Option<String>,
+    /// The active account's token, masked; `None` until one is saved.
     pub token: Option<String>,
+    /// The active account's status.
     pub status: TokenStatusView,
+    /// Every saved token, oldest first.
+    pub accounts: Vec<ClaudeAccountView>,
     /// This month's subscription calls at API prices, by the CLI's
     /// estimates (information only), e.g. `$18.40`.
     pub estimate_this_month: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SaveTokenOutcome {
-    /// Claude took the token; it is saved encrypted.
-    Saved(ClaudeSettingsView),
-    Empty,
-    /// Claude refused it, with the CLI's reason.
-    Rejected {
-        reason: String,
-    },
-    /// The CLI could not check it; nothing was saved.
-    Unavailable {
-        reason: String,
-    },
+#[cfg(feature = "ssr")]
+use crate::server::wib_date as day;
+
+#[cfg(feature = "ssr")]
+fn status_view(status: studio::ClaudeTokenStatus) -> TokenStatusView {
+    match status {
+        studio::ClaudeTokenStatus::Missing => TokenStatusView::Missing,
+        studio::ClaudeTokenStatus::Valid { checked_at } => TokenStatusView::Valid {
+            checked: day(checked_at),
+        },
+        studio::ClaudeTokenStatus::LimitReached { until } => TokenStatusView::LimitReached {
+            at: studio::wib_clock(until),
+        },
+    }
 }
 
 #[cfg(feature = "ssr")]
 fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-    let status = match settings.status {
-        studio::ClaudeTokenStatus::Missing => TokenStatusView::Missing,
-        studio::ClaudeTokenStatus::Valid { checked_at } => {
-            let day = checked_at.to_offset(studio::SCHEDULE_OFFSET);
-            TokenStatusView::Valid {
-                checked: format!(
-                    "{} {} {}",
-                    day.day(),
-                    MONTHS[usize::from(u8::from(day.month())) - 1],
-                    day.year()
-                ),
-            }
-        }
-        studio::ClaudeTokenStatus::LimitReached { until } => TokenStatusView::LimitReached {
-            at: studio::wib_clock(until),
-        },
-    };
+    let accounts = settings
+        .accounts
+        .into_iter()
+        .map(|claude| ClaudeAccountView {
+            account: crate::api_keys::account_view(claude.account),
+            status: status_view(claude.status),
+            expires: day(claude.expires_at),
+        })
+        .collect();
     ClaudeSettingsView {
         backend: settings.backend.into(),
+        account: settings.account,
         token: settings.token,
-        status,
+        status: status_view(settings.status),
+        accounts,
         estimate_this_month: settings.estimate_this_month.to_string(),
     }
 }
@@ -126,20 +137,4 @@ pub async fn set_claude_backend(backend: BackendChoice) -> Result<(), ServerFnEr
         .set_claude_backend(backend.into())
         .await
         .map_err(internal)
-}
-
-/// Tests and saves the subscription token: `POST /api/claude/token`.
-#[server(endpoint = "claude/token")]
-pub async fn save_claude_token(token: String) -> Result<SaveTokenOutcome, ServerFnError> {
-    use studio::SaveClaudeTokenError;
-
-    match studio()?.save_claude_token(&token).await {
-        Ok(settings) => Ok(SaveTokenOutcome::Saved(view(settings))),
-        Err(SaveClaudeTokenError::Empty) => Ok(SaveTokenOutcome::Empty),
-        Err(SaveClaudeTokenError::Rejected { reason }) => Ok(SaveTokenOutcome::Rejected { reason }),
-        Err(SaveClaudeTokenError::Unavailable { reason }) => {
-            Ok(SaveTokenOutcome::Unavailable { reason })
-        }
-        Err(SaveClaudeTokenError::Studio(error)) => Err(internal(error)),
-    }
 }

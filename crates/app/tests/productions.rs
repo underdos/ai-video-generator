@@ -10,11 +10,13 @@ use std::time::Duration;
 use app::{Config, Role};
 use common::{request, request_json, signed_in_cookie, start_serve};
 use db::testing::TestDb;
+use providers::keys::StandInKeyValidator;
 use providers::stand_in::{StandInImages, StandInSpeech};
-use providers::{Cost, ProviderError, Providers};
+use providers::{Cost, Provider, ProviderError, Providers};
 use serde_json::json;
 use studio::{
-    AssetStore, ManualClock, NicheSettings, ProductionStatus, StartProduction, Step, Studio, Usd,
+    AssetStore, ManualClock, MasterKey, NicheSettings, ProductionStatus, StartProduction, Step,
+    Studio, Usd,
 };
 
 async fn studio(url: &str) -> Studio {
@@ -382,6 +384,74 @@ async fn a_failed_production_shows_its_failing_step_and_retries_from_it() {
     assert_eq!(retried.body, "true");
     assert_eq!(production.status, ProductionStatus::Running);
     assert_eq!(production.step, Step::Voices);
+}
+
+#[tokio::test]
+async fn a_production_out_of_credit_shows_kredit_habis_with_the_account_and_a_way_on() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let images = StandInImages::new();
+    images.script().pass_next(1);
+    images.script().fail_next(
+        1,
+        ProviderError::out_of_credit(
+            Provider::Fal,
+            "fal.ai: 403 Forbidden: User is locked. Reason: Exhausted balance.",
+        ),
+    );
+    let assets = std::env::temp_dir().join(format!("credit-page-{}", uuid::Uuid::new_v4()));
+    let studio = studio(&test_db.url)
+        .await
+        .with_master_key(MasterKey::generate())
+        .with_key_validator(StandInKeyValidator::new())
+        .with_assets(AssetStore::new(&assets))
+        .with_providers(Providers {
+            images: Arc::new(images),
+            ..Providers::stand_ins()
+        });
+    studio
+        .add_provider_account(Provider::Fal, "Pribadi", "fal-pribadi-3f9a1c0d", None)
+        .await
+        .unwrap();
+    let niche = short_niche(&studio).await;
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Penunggu Jembatan Ancol".into(),
+            format: None,
+            video_budget: None,
+            dry_run: false,
+            narrator_voice: None,
+        })
+        .await
+        .unwrap();
+    studio.work_until_idle().await.unwrap();
+    studio.approve_story(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let path = format!("/produksi/{}", id.get());
+
+    let page = request(&app, "GET", &path, Some(&session), &[]).await.body;
+
+    app.shutdown().await;
+    let _ = std::fs::remove_dir_all(&assets);
+    assert!(page.contains(r#"data-pencil-id="w5YWW""#), "{page}");
+    assert!(
+        page.contains("fal.ai: saldo akun “Pribadi” habis"),
+        "{page}"
+    );
+    assert!(
+        page.contains("403 Forbidden: User is locked. Reason: Exhausted balance."),
+        "{page}"
+    );
+    assert!(
+        page.contains("langkah: storyboard · Scene 2 dari "),
+        "{page}"
+    );
+    assert!(page.contains("Produksi lanjut dari Scene 2"), "{page}");
+    assert!(page.contains("Coba lagi dari Storyboard"), "{page}");
+    assert!(page.contains("Buka API Keys"), "{page}");
+    assert!(page.contains(">Kredit habis<"), "{page}");
 }
 
 #[tokio::test]

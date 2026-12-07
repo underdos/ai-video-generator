@@ -962,3 +962,101 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   `publish_kit_prompt`, `fit_beats`) and `claude/web_search.rs` (`research_system(how)`, `research_prompt(brief,
   report)`, `NOTE_CHARS`); each backend adds only what depends on how it reads the answer.
 - Build a `Billed` with `Billed::new(value, provider, cost)` (or `billed.map`); only the subscription sets `estimate`.
+
+## Provider Accounts (from spec #54 ticket #55)
+
+- Migration `0037_provider_accounts.sql` replaced `provider_keys` with `provider_accounts` (several named accounts per
+  provider, one `active`; labels unique per provider ignoring case). Key AAD = `<slug>:<id>`; rows migrated from
+  `provider_keys` have `legacy_seal = true` (AAD = slug) until Studio reads them once and reseals.
+- `check_result` is `'valid'` only; ticket #59 widens `provider_accounts_check_result_check` (e.g. out of credit).
+- Studio (`api_keys.rs`): `provider_accounts(provider)`, `all_provider_accounts()`, `add_provider_account(provider, label,
+  key, region)`, `activate_provider_account(id)`, `replace_provider_account_key(id, key, region)`,
+  `rename_provider_account(id, label)`, `delete_provider_account(id)` → `ProviderAccountError`; `active_account(provider)`
+  → `ActiveAccount{id, label}` (also `KeyStore::active_account`, for error messages). `save_api_key`/`store_key` write the
+  active account's key, or create the active account `MAIN_ACCOUNT_LABEL` ("Utama") when there is none (setup wizard,
+  Telegram, Claude token until #56). Everything that reads a key reads the active account's.
+- Web: `web::api_keys::{list_provider_accounts, provider_accounts, add_/activate_/edit_/delete_provider_account}` →
+  `AccountOutcome`; Settings renders `pages::provider_accounts::ProviderAccountList` (S7-01 `cYlQv`): `ApiKeyRow` with
+  `summary` + `manage` ("Kelola akun") for ≤1 account, the group `Hae3K` otherwise. #56 can reuse `AccountGroup` for Claude.
+- `StandInVoiceCatalog::keys_used()` records the key of each listing (a recording stand-in for "which account was used").
+
+## Provider-qualified media models (from spec #54 ticket #57)
+
+- Niche image/video models are stored as `fal:<endpoint>` (`providers::media_model::{ModelId, MediaProvider}`,
+  re-exported by studio); a bare id parses as fal.ai. Migration 0038 qualified old rows and moved the defaults to
+  FLUX.2 Dev / Seedance 1.0 Pro Fast. `edit_niche_style` qualifies a bare id before validating.
+- The real set wraps adapters in `image::ImageRouter` / `video::VideoRouter` (`.with(MediaProvider::X, adapter)`);
+  the adapter gets the provider's own id (`ModelId::name()`). Stand-ins used directly (Dry Runs) see the qualified id.
+  #58 adds `MediaProvider::Google` + one `.with(..)` per router in `app/src/lib.rs` + a `list_price` arm.
+- `IMAGE_MODELS`/`VIDEO_MODELS` carry `provider` and `note`; estimates come from the adapters' tables via
+  `providers::{image,video}::list_price` (`ImageModel::estimate_per_video`: 7 plain + 3 Character stills at 1080×1920;
+  `VideoModel::estimate_per_clip`: 5 s). `Studio::media_model_choices()` groups them by provider with the active
+  account's label (`account: None` = no account, group disabled).
+- fal bills megapixels of 1024×1024 px, rounded up (1080×1920 = 2 MP). Character stills on any fal model go to
+  Seedream 4.5 Edit (first 10 references, `image_size` ≥ 2560×1440 px).
+- Web: `niche_style::model_option_groups(groups, unit)` builds the grouped `<Select>` ("fal.ai · akun aktif: Kantor").
+
+## Claude tokens as accounts (from spec #54 ticket #56)
+
+- Claude subscription tokens are Provider Accounts of `Provider::ClaudeSubscription`; `save_claude_token` and
+  `/api/claude/token` are gone. Add/activate/replace/rename/delete with the #55 account commands (web: the
+  `api_keys` account server fns with `KeyProvider::ClaudeSubscription`). `check_key` routes that provider to
+  `Studio::with_claude_token_checker`, so a token at its limit is saved with `usage_limit_until`.
+- Migration `0039_claude_accounts.sql`: `provider_accounts.usage_limit_until` (per Claude account; `ProviderAccount`
+  field), dropped `claude_settings.token_checked_at/limit_until`. `pause_for_claude_limit` records the limit on the
+  account the call used (`ProviderError::account`; the active one when the adapter doesn't say), and runs the step
+  again at once when another, usable account is active by then.
+- `ClaudeSettings` gained `account` (active label) and `accounts: Vec<ClaudeAccount{.., status}>`; `status` is the
+  active account's.
+- Activating a Claude account, or replacing the active one's token, whose own limit isn't in the future resumes every
+  running Production with `claude_limit_until` (`pipeline::resume_claude_waits`: `resume_after_claude_limit` +
+  activity note + `Queue::run_now(kind, payload @>, now)`, which pulls deferred jobs forward and notifies workers).
+- Web: `pages::provider_accounts::{AccountFields, DeleteConfirm, Open, form_errors}` are `pub(crate)` and reused by
+  the Claude tab (`TokenAccounts` `buW4q`, alert `EifVc`); `KeyProvider::secret_noun()` / `account_secret_label()`
+  word the forms ("token" vs "API key").
+
+## Out of credit, "Kredit habis" (from spec #54 ticket #59)
+
+- `ProviderError::out_of_credit(provider, message)` sets `out_of_credit: Some(provider)` (always fatal). Mapped in one
+  place per provider: fal `fal.rs::classify` (403 "Exhausted balance"/"User is locked"), Anthropic `claude.rs::post_messages`
+  (400 "credit balance is too low"), ElevenLabs `music::refusal` (`detail.status == "quota_exceeded"`). A new adapter
+  (Google) returns it from its own error mapping.
+- The pipeline's `step_failed` records it: `productions.out_of_credit_{provider,account,message,scene}` (migration 0040),
+  reason `Kredit habis · fal.ai, akun “Pribadi”: <message>` in `error`, the step detail and the activity log; Telegram's
+  `failed` message is titled "⛔ Kredit habis". `retry_production` clears the columns. `Production.out_of_credit`
+  (`studio::OutOfCredit`, only while failed); `Provider::name()` is the provider's name in messages.
+- A step that makes Scenes calls `ctx.at_scene(number)` before each Scene's paid call, so the stop says where it goes on
+  from (storyboard stills and visuals clips do).
+- Web: `FailureView.out_of_credit: Option<OutOfCreditView>`; `FailureCard` renders S7-04 `w5YWW` for it (title,
+  `detail()`, `resume_note()`, "Buka API Keys" → `/pengaturan`) and the status Badge reads "Kredit habis" (warning).
+
+## Google Gemini (from spec #54, #58)
+
+- `Provider::Google` (slug `google`, in `Provider::ALL`), `MediaProvider::Google`, `ProviderEndpoints.google`, `ProviderConcurrency.google` (`PROVIDER_CONCURRENCY_GOOGLE`, default 2).
+- `providers::google::Interactions` is the shared client of `POST /v1beta/interactions` (key header, `Api-Revision`, error mapping). `Interaction::output("image" | "video")` decodes the first inline block of the `model_output` steps. #60's video adapter reuses it and adds `uri` delivery.
+- Every Google refusal is mapped in `providers::google::refusal`. Out of credit (402 `payment_required`, a 429 whose message says spend cap, billing, prepay or credit) is made only by `providers::google::out_of_credit`; any other 429, `RESOURCE_EXHAUSTED` included, is retryable (`ProviderError::out_of_credit(Provider::Google, ..)`).
+- Google model ids are `google:<model>@<variant>`, e.g. `google:gemini-3.1-flash-image@0.5K`. The adapter refuses unknown models or variants before calling.
+- Paid image and video calls take the concurrency slot of the Niche's model provider: `NicheStyle::image_provider()` / `video_provider()`. Don't hard-code `Provider::Fal`.
+- `Studio::media_model_choices` drops a provider's group from a picker when it has no models of that kind.
+
+## Omni Flash Motion Clips (from spec #54, #60)
+
+- `providers::video::GoogleVideo` (`google:gemini-omni-1.2-flash@360p` / `@720p`): asks for the requested length rounded up and clamped to 3–15 s, prices $0.023 / $0.07 per second asked for, and `longest_clip` is 15 s. `GoogleVideo::with_polling(interval, deadline)` speeds up tests.
+- `providers::google`: `Interactions::with_timeout`, `Interaction::delivered(kind)` (→ `Delivered::Inline | Uri`), and `Interactions::download_file(uri, ..)` (files.get until ACTIVE, then `:download?alt=media`). These always go to the configured base, never to the uri's host.
+- Studio tests that need Google prices in the Video Budget estimate wrap `StandInVideo` (see `studio/tests/google_video.rs` `OmniStandIn`). `StandInVideo` always bills fal.ai and quotes its script cost per clip.
+
+## Spec #54 review fixes
+
+- Adapters that can hit a usage limit or run out of credit read the key with `KeyStore::account_key` (key + account
+  id, read together) and tag their errors with `AccountKey::tag` → `ProviderError::account`. Studio records the
+  limit / "Kredit habis" on that account (`studio::out_of_credit::CreditStop`, `claude_settings::record_limit`).
+  A Google generation reads its key once (`Interactions::key`) for every request it makes.
+- `studio::out_of_credit` alone touches `productions.out_of_credit_*` (`record`, `COLUMNS`, `read`). A regeneration at
+  the Storyboard Gate that runs out of credit stores the reason as the Scene's/Character's error and sends one
+  `out_of_credit` Telegram notification (migration 0041).
+- `ProviderAccountId` lives in `providers::keys` (re-exported by studio). Image/video routers share
+  `media_model::Routes`; `aspect_ratio` is in `providers::media`.
+- Web: provider names come from `studio::Provider::name()` server-side (`KeyProvider::name` is the browser's copy, kept
+  equal by a test); dates use `server::{short_month, day_month, wib_date}`; values from Studio constants reach the
+  browser as data (`EstimateBasis`, `AccountOutcome::LabelTooLong { max }`). Claude token rows are
+  `provider_accounts::AccountRow` with a `RowStatus` and detail line.

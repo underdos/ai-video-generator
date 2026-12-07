@@ -195,10 +195,6 @@ mod convert {
     use super::{LineOptionView, MusicOptionView, ReopenForm, ReopenView, SceneOptionView};
     use crate::productions::media_url;
 
-    pub const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
-    ];
-
     pub fn view(
         production: Production,
         options: ReopenOptions,
@@ -216,11 +212,7 @@ mod convert {
             niche: production.niche.get(),
             idea: production.idea.clone(),
             expired: options.expired,
-            until: format!(
-                "{} {}",
-                until.day(),
-                MONTHS[usize::from(u8::from(until.month())) - 1]
-            ),
+            until: crate::server::day_month(until),
             retention_days: options.retention.whole_days(),
             working_files: options.working_files,
             video_url: media_url(id, "final.mp4"),

@@ -10,10 +10,11 @@ use crate::components::{
     IconName, Input, Select, ToggleRow, TopBar,
 };
 use crate::niche_style::{
-    CheckMusicFolder, MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData,
-    NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle,
-    SaveNicheStyleOutcome, VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind,
-    list_voice_choices, load_niche_style, made_on_demand, voice_provider_title,
+    CheckMusicFolder, EstimateBasis, ModelGroupView, MusicFolderCheck, NarratorVoiceForm,
+    NicheStyleEditorData, NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH,
+    SaveNicheStyle, SaveNicheStyleOutcome, VoiceGroupState, VoiceGroupView, VoiceOption,
+    VoiceProviderKind, list_voice_choices, load_niche_style, made_on_demand, model_note,
+    model_option_groups, voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -68,6 +69,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         caption_styles,
         music_library,
         quality_check_attempt_choices,
+        estimate_basis,
     } = data;
 
     let visual_style = RwSignal::new(style.visual_style);
@@ -184,6 +186,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
                     video_model
                     video_models
                     video_model_error
+                    estimate_basis
                 />
                 <div data-pencil-id="jHdhM" class="flex w-full flex-wrap gap-[var(--space-5)]">
                     <NarratorCard language voice />
@@ -206,12 +209,17 @@ fn VisualStyleCard(
     visual_style: RwSignal<String>,
     visual_styles: Vec<(String, String)>,
     image_model: RwSignal<String>,
-    image_models: Vec<(String, String)>,
+    image_models: Vec<ModelGroupView>,
     image_model_error: Signal<Option<String>>,
     video_model: RwSignal<String>,
-    video_models: Vec<(String, String)>,
+    video_models: Vec<ModelGroupView>,
     video_model_error: Signal<Option<String>>,
+    estimate_basis: EstimateBasis,
 ) -> impl IntoView {
+    let image_groups = model_option_groups(&image_models, "video");
+    let video_groups = model_option_groups(&video_models, &estimate_basis.clip_unit());
+    let image_note = move || image_model.with(|id| model_note(&image_models, id));
+    let video_note = move || video_model.with(|id| model_note(&video_models, id));
     let preset = move |(slug, name): (String, String)| {
         let this = slug.clone();
         let selected = Memo::new(move |_| visual_style.with(|v| *v == this));
@@ -261,24 +269,53 @@ fn VisualStyleCard(
                 {visual_styles.into_iter().map(preset).collect_view()}
             </div>
             <div data-pencil-id="oErSP" class="flex w-full flex-wrap gap-[var(--space-4)]">
-                <div class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]">
+                <div
+                    data-pencil-id="Wzui9"
+                    class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]"
+                >
                     <Select
-                        label="Model gambar (fal.ai)"
+                        label="Model gambar"
                         name="image_model"
                         value=image_model
-                        options=image_models
+                        options=Vec::new()
+                        groups=image_groups
                     />
+                    <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)] empty:hidden">
+                        {image_note}
+                    </p>
+                    <p
+                        data-pencil-id="d3i15n"
+                        class="text-[length:var(--text-xs)] leading-[1.4] text-[color:var(--text-muted)]"
+                    >
+                        {estimate_basis.image_note()}
+                    </p>
                     <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
                         {move || image_model_error.get()}
                     </p>
                 </div>
-                <div class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]">
+                <div
+                    data-pencil-id="hXFIy"
+                    class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]"
+                >
                     <Select
-                        label="Model video (fal.ai)"
+                        label="Model video (Motion Clip)"
                         name="video_model"
                         value=video_model
-                        options=video_models
+                        options=vec![
+                            (String::new(), "Tanpa Motion Clip · Animated Still saja".to_owned()),
+                        ]
+                        groups=video_groups
                     />
+                    <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)] empty:hidden">
+                        {video_note}
+                    </p>
+                    // No node of its own; the video model's (S7-03).
+                    <p
+                        data-pencil-id="hXFIy"
+                        class="text-[length:var(--text-xs)] leading-[1.4] text-[color:var(--text-muted)]"
+                    >
+                        {estimate_basis.video_note()}
+                    </p>
                     <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
                         {move || video_model_error.get()}
                     </p>

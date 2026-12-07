@@ -56,6 +56,7 @@ impl Studio {
             .bind(id.get())
             .execute(&mut *tx)
             .await?;
+        crate::out_of_credit::record(&mut tx, id, None).await?;
         let message = format!("Dicoba lagi dari {} oleh Operator", step.label());
         pipeline::log_event(&mut tx, id, step, &message, now).await?;
         pipeline::queue_production(&mut tx, id, step, now).await?;

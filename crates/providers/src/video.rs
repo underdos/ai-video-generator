@@ -1,22 +1,28 @@
-//! Video generation (fal.ai, model chosen per Niche): Motion Clips, each
+//! Video generation (model chosen per Niche): Motion Clips, each
 //! made from a first frame (the Scene's still) and a prompt.
 //!
-//! Video models make clips of a few fixed lengths, so a request says how
+//! Video models make clips of a few lengths, so a request says how
 //! long the clip should play at least and the adapter asks for the
 //! shortest length that covers it (or the model's longest). The Compositor
 //! trims what is too long, and a Scene longer than the longest clip takes
 //! several clips. Any audio track a model returns is left for the
 //! Compositor to discard (US 70, 72).
 //!
-//! [`FalVideo`] is the real adapter; `stand_in::StandInVideo` is the
-//! scriptable stand-in.
+//! A Niche's model id names its provider ([`crate::media_model::ModelId`]).
+//! [`VideoRouter`] sends each request to that provider's adapter;
+//! [`FalVideo`] is the fal.ai adapter, [`GoogleVideo`] the Google Gemini
+//! one; `stand_in::StandInVideo` is the scriptable stand-in.
 
 mod fal;
+mod google;
 
 pub use fal::FalVideo;
+pub use google::GoogleVideo;
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::media_model::{MediaProvider, ModelId, Routes};
 use crate::{Billed, BoxFuture, Cost, Media, ProviderError};
 
 /// Generates Motion Clips.
@@ -77,5 +83,72 @@ impl VideoRequest {
         } else {
             format!("{prompt}\n\nStyle: {style}")
         }
+    }
+}
+
+/// Sends each request to the adapter of the provider its model id names,
+/// with the provider's own model id.
+#[derive(Clone, Default)]
+pub struct VideoRouter {
+    routes: Routes<dyn VideoGenerator>,
+}
+
+impl VideoRouter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `adapter` makes the clips of `provider`'s models.
+    pub fn with(mut self, provider: MediaProvider, adapter: Arc<dyn VideoGenerator>) -> Self {
+        self.routes.insert(provider, adapter);
+        self
+    }
+
+    fn route(&self, model: &str) -> Result<(&Arc<dyn VideoGenerator>, ModelId), ProviderError> {
+        self.routes.route(model, "video")
+    }
+}
+
+impl VideoGenerator for VideoRouter {
+    fn generate<'a>(
+        &'a self,
+        request: &'a VideoRequest,
+    ) -> BoxFuture<'a, Result<Billed<Media>, ProviderError>> {
+        Box::pin(async move {
+            let (adapter, id) = self.route(&request.model)?;
+            let request = VideoRequest {
+                model: id.name().to_owned(),
+                ..request.clone()
+            };
+            adapter.generate(&request).await
+        })
+    }
+
+    /// Zero for a model no adapter makes; such a request fails anyway.
+    fn quote(&self, model: &str, duration: Duration) -> Cost {
+        match self.route(model) {
+            Ok((adapter, id)) => adapter.quote(id.name(), duration),
+            Err(_) => Cost::ZERO,
+        }
+    }
+
+    /// 5 s for a model no adapter makes.
+    fn longest_clip(&self, model: &str) -> Duration {
+        match self.route(model) {
+            Ok((adapter, id)) => adapter.longest_clip(id.name()),
+            Err(_) => Duration::from_secs(5),
+        }
+    }
+}
+
+/// The list price of a clip of the qualified `model` playing at least
+/// `duration` (or its longest clip), from the provider adapter's price
+/// table. `None` for an unknown model provider. The model picker's
+/// estimates come from it.
+pub fn list_price(model: &str, duration: Duration) -> Option<Cost> {
+    let id = ModelId::parse(model)?;
+    match id.provider() {
+        MediaProvider::Fal => Some(fal::list_price(id.name(), duration)),
+        MediaProvider::Google => Some(google::list_price(id.name(), duration)),
     }
 }

@@ -37,7 +37,6 @@ use providers::{Capability, Cost, Media};
 use sqlx::{PgConnection, Row};
 
 use super::{StepContext, StepError, StepOutcome};
-use crate::Provider;
 use crate::storyboard_gate::VisualKind;
 use crate::{AssetKind, Error, Niche, ProductionId, StoryBeat};
 
@@ -409,6 +408,7 @@ pub(super) async fn make_motion_clip(
     scene: &PlannedScene,
     model: &str,
 ) -> Result<Vec<String>, StepError> {
+    ctx.at_scene(scene.number);
     let video = ctx.providers().video.as_ref();
     let lengths = clip_lengths(scene.duration, video.longest_clip(model));
     let count = lengths.len();
@@ -448,12 +448,7 @@ pub(super) async fn make_motion_clip(
             width,
             height,
         };
-        let billed = ctx
-            .paid(Provider::Fal)
-            .await?
-            .video
-            .generate(&request)
-            .await?;
+        let billed = ctx.paid_video().await?.video.generate(&request).await?;
         let key = format!(
             "scene-{}/clip-{}.{}",
             scene.id,

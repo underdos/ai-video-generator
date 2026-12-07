@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use providers::image::{FalImages, ImageGenerator, ImageRequest};
 use providers::keys::{BoxFuture, ProviderEndpoints};
-use providers::{Cost, KeyStore, Media, Provider, ProviderError};
+use providers::{AccountKey, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -18,12 +18,26 @@ const REQUEST: &str = "/fal-ai/flux-pro/requests/0a6b1c2d-3e4f-4a5b-8c6d-7e8f9a0
 /// Not a real PNG: the adapter passes the bytes through untouched.
 const STILL: &[u8] = b"\x89PNG\r\n\x1a\nstill-bytes";
 
+/// The fal.ai key of Provider Account [`ACCOUNT`], if any.
 struct Keys(Option<&'static str>);
+
+const ACCOUNT: i64 = 3;
 
 impl KeyStore for Keys {
     fn api_key(&self, provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
         assert_eq!(provider, Provider::Fal);
         Box::pin(std::future::ready(Ok(self.0.map(str::to_owned))))
+    }
+
+    fn account_key(
+        &self,
+        provider: Provider,
+    ) -> BoxFuture<'_, Result<Option<AccountKey>, ProviderError>> {
+        assert_eq!(provider, Provider::Fal);
+        Box::pin(std::future::ready(Ok(self.0.map(|key| AccountKey {
+            key: key.to_owned(),
+            account: Some(ProviderAccountId::from(ACCOUNT)),
+        }))))
     }
 }
 
@@ -141,8 +155,9 @@ async fn a_still_is_queued_polled_until_complete_and_downloaded() {
     assert_eq!(billed.value.bytes, STILL);
     assert_eq!(billed.value.extension, "png");
     assert_eq!(billed.provider, Provider::Fal);
-    // $0.04 per megapixel, rounded up: 1080×1920 is 2.07 MP, billed as 3.
-    assert_eq!(billed.cost, Cost::from_cents(12));
+    // $0.04 per megapixel. fal counts a megapixel as 1024×1024 pixels,
+    // rounded up: 1080×1920 is 1.98 of them, billed as 2.
+    assert_eq!(billed.cost, Cost::from_cents(8));
 
     let body = submitted_body(&server).await;
     let prompt = body["prompt"].as_str().unwrap();
@@ -188,22 +203,7 @@ async fn the_ultra_model_is_sized_by_aspect_ratio_and_billed_per_image() {
     assert!(body.get("image_size").is_none(), "{body}");
 }
 
-#[tokio::test]
-async fn a_still_with_character_references_is_made_by_the_reference_model_from_them() {
-    let server = MockServer::start().await;
-    let submitted = include_str!("recorded/fal/queue_submitted.json");
-    mount_submit(
-        &server,
-        "fal-ai/flux-pro/kontext/max/multi",
-        recorded(&server, 200, submitted),
-    )
-    .await;
-    mount_status(&server).await;
-    let result = include_str!("recorded/fal/result_ok.json");
-    mount_result(&server, recorded(&server, 200, result)).await;
-    mount_file(&server).await;
-    let images = images(&server, Some(KEY));
-    let mut request = still_request("fal-ai/flux-pro/v1.1");
+fn with_references(mut request: ImageRequest) -> ImageRequest {
     request.references = vec![
         Media {
             bytes: b"mbah-sarmi".to_vec(),
@@ -214,13 +214,57 @@ async fn a_still_with_character_references_is_made_by_the_reference_model_from_t
             extension: "jpg",
         },
     ];
+    request
+}
+
+#[tokio::test]
+async fn a_still_on_flux_2_dev_is_sized_in_pixels_and_billed_per_megapixel() {
+    let server = MockServer::start().await;
+    let submitted = include_str!("recorded/fal/queue_submitted.json");
+    mount_submit(&server, "fal-ai/flux-2", recorded(&server, 200, submitted)).await;
+    mount_status(&server).await;
+    let result = include_str!("recorded/fal/result_ok.json");
+    mount_result(&server, recorded(&server, 200, result)).await;
+    mount_file(&server).await;
+
+    let billed = images(&server, Some(KEY))
+        .generate(&still_request("fal-ai/flux-2"))
+        .await
+        .unwrap();
+
+    assert_eq!(billed.value.bytes, STILL);
+    // $0.012 per megapixel, 2 megapixels.
+    assert_eq!(billed.cost, Cost::from_micros(24_000));
+    let body = submitted_body(&server).await;
+    assert_eq!(body["image_size"], json!({ "width": 1080, "height": 1920 }));
+    assert_eq!(body["num_images"], 1);
+    assert_eq!(body["output_format"], "png");
+    assert!(body.get("image_urls").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn a_still_with_character_references_is_made_by_seedream_4_5_edit_from_them() {
+    let server = MockServer::start().await;
+    let submitted = include_str!("recorded/fal/queue_submitted.json");
+    mount_submit(
+        &server,
+        "fal-ai/bytedance/seedream/v4.5/edit",
+        recorded(&server, 200, submitted),
+    )
+    .await;
+    mount_status(&server).await;
+    let result = include_str!("recorded/fal/result_ok.json");
+    mount_result(&server, recorded(&server, 200, result)).await;
+    mount_file(&server).await;
+    let images = images(&server, Some(KEY));
+    let request = with_references(still_request("fal-ai/flux-2"));
 
     let billed = images.generate(&request).await.unwrap();
 
     assert_eq!(billed.value.bytes, STILL);
-    // FLUX.1 Kontext [max] multi: $0.08 per image, whatever the size.
-    assert_eq!(billed.cost, Cost::from_cents(8));
-    assert_eq!(images.quote(&request), Cost::from_cents(8));
+    // Seedream 4.5 Edit: $0.04 per image, whatever the size.
+    assert_eq!(billed.cost, Cost::from_cents(4));
+    assert_eq!(images.quote(&request), Cost::from_cents(4));
     let body = submitted_body(&server).await;
     assert_eq!(
         body["image_urls"],
@@ -229,10 +273,59 @@ async fn a_still_with_character_references_is_made_by_the_reference_model_from_t
             "data:image/jpeg;base64,cGVudW1wYW5n",
         ])
     );
-    assert_eq!(body["aspect_ratio"], "9:16");
-    assert!(body.get("image_size").is_none(), "{body}");
+    // Seedream makes at least 2560×1440 pixels: the frame's shape, scaled up.
+    assert_eq!(body["image_size"], json!({ "width": 1440, "height": 2560 }));
+    assert!(body.get("aspect_ratio").is_none(), "{body}");
     let prompt = body["prompt"].as_str().unwrap();
     assert!(prompt.contains("Jembatan tua berkabut"), "{prompt}");
+}
+
+#[tokio::test]
+async fn character_stills_go_to_seedream_4_5_edit_on_every_fal_image_model() {
+    let server = MockServer::start().await;
+    let images = images(&server, Some(KEY));
+
+    for model in [
+        "fal-ai/flux-2",
+        "fal-ai/flux-pro/v1.1",
+        "fal-ai/flux-pro/v1.1-ultra",
+        "fal-ai/flux/dev",
+        "fal-ai/flux/schnell",
+    ] {
+        let request = with_references(still_request(model));
+        assert_eq!(images.quote(&request), Cost::from_cents(4), "{model}");
+    }
+}
+
+#[tokio::test]
+async fn seedream_keeps_at_most_ten_character_references() {
+    let server = MockServer::start().await;
+    let submitted = include_str!("recorded/fal/queue_submitted.json");
+    mount_submit(
+        &server,
+        "fal-ai/bytedance/seedream/v4.5/edit",
+        recorded(&server, 200, submitted),
+    )
+    .await;
+    mount_status(&server).await;
+    let result = include_str!("recorded/fal/result_ok.json");
+    mount_result(&server, recorded(&server, 200, result)).await;
+    mount_file(&server).await;
+    let mut request = still_request("fal-ai/flux-2");
+    request.references = (0..12)
+        .map(|n| Media {
+            bytes: format!("ref-{n}").into_bytes(),
+            extension: "png",
+        })
+        .collect();
+
+    images(&server, Some(KEY)).generate(&request).await.unwrap();
+
+    let body = submitted_body(&server).await;
+    let urls = body["image_urls"].as_array().unwrap();
+    assert_eq!(urls.len(), 10);
+    // The prompt names Characters in order, so the first ten are kept.
+    assert_eq!(urls[0], "data:image/png;base64,cmVmLTA=");
 }
 
 #[tokio::test]
@@ -242,12 +335,17 @@ async fn the_price_of_a_still_is_known_before_it_is_made() {
 
     assert_eq!(
         images.quote(&still_request("fal-ai/flux-pro/v1.1")),
-        Cost::from_cents(12)
+        Cost::from_cents(8)
     );
     // FLUX.1 Schnell: $0.003 per megapixel.
     assert_eq!(
         images.quote(&still_request("fal-ai/flux/schnell")),
-        Cost::from_micros(9_000)
+        Cost::from_micros(6_000)
+    );
+    // FLUX.2 [dev]: $0.012 per megapixel.
+    assert_eq!(
+        images.quote(&still_request("fal-ai/flux-2")),
+        Cost::from_micros(24_000)
     );
 }
 
@@ -271,6 +369,53 @@ async fn a_refused_key_is_fatal_and_never_repeated() {
     assert!(error.message.contains("401"), "{error:?}");
     assert!(error.message.contains("Invalid API key"), "{error:?}");
     assert!(!error.message.contains(KEY));
+}
+
+#[tokio::test]
+async fn an_exhausted_balance_or_a_locked_user_is_out_of_credit() {
+    for body in [
+        include_str!("recorded/fal/exhausted_balance.json"),
+        include_str!("recorded/fal/user_locked.json"),
+    ] {
+        let server = MockServer::start().await;
+        mount_submit(&server, "fal-ai/flux/dev", recorded(&server, 403, body)).await;
+
+        let error = images(&server, Some(KEY))
+            .generate(&still_request("fal-ai/flux/dev"))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.out_of_credit, Some(Provider::Fal), "{error:?}");
+        assert_eq!(
+            error.account,
+            Some(ProviderAccountId::from(ACCOUNT)),
+            "the account whose key the call used"
+        );
+        assert!(!error.retryable, "{error:?}");
+        assert!(error.message.contains("403 Forbidden"), "{error:?}");
+        assert!(error.message.contains("Exhausted balance"), "{error:?}");
+    }
+}
+
+#[tokio::test]
+async fn other_refusals_and_outages_are_not_out_of_credit() {
+    for (status, body, retryable) in [
+        (403, include_str!("recorded/fal/forbidden.json"), false),
+        (401, include_str!("recorded/fal/unauthorized.json"), false),
+        (429, include_str!("recorded/fal/rate_limited.json"), true),
+        (503, "upstream connect error", true),
+    ] {
+        let server = MockServer::start().await;
+        mount_submit(&server, "fal-ai/flux/dev", recorded(&server, status, body)).await;
+
+        let error = images(&server, Some(KEY))
+            .generate(&still_request("fal-ai/flux/dev"))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.out_of_credit, None, "{error:?}");
+        assert_eq!(error.retryable, retryable, "{error:?}");
+    }
 }
 
 #[tokio::test]

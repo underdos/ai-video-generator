@@ -202,16 +202,20 @@ pub(crate) mod convert {
             .min(100)
     }
 
-    fn provider_label(provider: Provider) -> &'static str {
-        match provider {
-            Provider::Anthropic => "Anthropic · riset, Story, QC",
-            Provider::Fal => "fal.ai · gambar & video",
-            Provider::ElevenLabs => "ElevenLabs · suara & musik",
-            Provider::AzureSpeech => "Azure Speech · suara (gratis F0)",
-            Provider::YouTube => "YouTube Data API",
-            Provider::Telegram => "Telegram",
-            Provider::ClaudeSubscription => "Claude langganan · $0, estimasi di Pengaturan",
-        }
+    fn provider_label(provider: Provider) -> String {
+        let what = match provider {
+            Provider::Anthropic => "riset, Story, QC",
+            Provider::Fal => "gambar & video",
+            Provider::Google => "gambar & Motion Clip",
+            Provider::ElevenLabs => "suara & musik",
+            Provider::AzureSpeech => "suara (gratis F0)",
+            Provider::YouTube => return "YouTube Data API".into(),
+            Provider::Telegram => return provider.name().into(),
+            Provider::ClaudeSubscription => {
+                return "Claude langganan · $0, estimasi di Pengaturan".into();
+            }
+        };
+        format!("{} · {what}", provider.name())
     }
 
     pub fn page(report: &SpendingReport) -> SpendingView {
@@ -256,7 +260,7 @@ pub(crate) mod convert {
                 .per_provider
                 .iter()
                 .map(|(provider, cost)| SpendingBarView {
-                    label: provider_label(*provider).to_owned(),
+                    label: provider_label(*provider),
                     value: cost.to_string(),
                     percent: share(*cost, top_provider),
                 })

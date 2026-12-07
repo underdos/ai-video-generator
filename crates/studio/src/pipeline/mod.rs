@@ -226,6 +226,21 @@ impl StepError {
     }
 }
 
+impl Studio {
+    /// The stop to record when `error` is a provider's refusal for lack of
+    /// credit while the step was making `scene`.
+    async fn step_credit_stop(
+        &self,
+        error: &StepError,
+        scene: Option<u32>,
+    ) -> Result<Option<crate::out_of_credit::CreditStop>, Error> {
+        match error {
+            StepError::Provider(error) => self.credit_stop(error, scene).await,
+            _ => Ok(None),
+        }
+    }
+}
+
 impl From<sqlx::Error> for StepError {
     fn from(error: sqlx::Error) -> Self {
         Self::Studio(error.into())
@@ -274,6 +289,10 @@ pub(crate) struct StepContext<'a> {
     /// Whether this is the job's last attempt: a failure now, even one
     /// worth retrying, is final.
     pub last_attempt: bool,
+    /// The Scene (1-based) the step is making, 0 when none; read and
+    /// written only through [`StepContext::at_scene`] and
+    /// [`StepContext::scene`].
+    scene: std::sync::atomic::AtomicU32,
 }
 
 /// The providers for one paid call, from [`StepContext::paid`]. Keep it
@@ -347,12 +366,42 @@ impl Studio {
     }
 }
 
-impl StepContext<'_> {
+impl<'a> StepContext<'a> {
+    /// The context of `step` of `production`, making no Scene yet.
+    pub fn new(
+        studio: &'a Studio,
+        production: ProductionRecord,
+        step: Step,
+        last_attempt: bool,
+    ) -> Self {
+        Self {
+            studio,
+            production,
+            step,
+            last_attempt,
+            scene: Default::default(),
+        }
+    }
+
     /// The providers for one paid call to `provider`; see
     /// [`Studio::paid`]. When the Monthly Spending Limit refuses it, the
     /// step stops with [`StepError::SpendingLimit`] and waits in the queue.
     pub async fn paid(&self, provider: Provider) -> Result<Paid<'_>, StepError> {
         self.studio.paid(provider, self.production.dry_run).await
+    }
+
+    /// The providers for one paid image call, on the provider of the
+    /// Niche's image model.
+    pub async fn paid_images(&self) -> Result<Paid<'_>, StepError> {
+        self.paid(self.production.niche.style.image_provider())
+            .await
+    }
+
+    /// The providers for one paid Motion Clip, on the provider of the
+    /// Niche's video model.
+    pub async fn paid_video(&self) -> Result<Paid<'_>, StepError> {
+        self.paid(self.production.niche.style.video_provider())
+            .await
     }
 
     /// The providers this Production uses. Paid calls go through
@@ -367,6 +416,21 @@ impl StepContext<'_> {
 
     pub fn now(&self) -> OffsetDateTime {
         self.studio.clock.now()
+    }
+
+    /// Notes that the step is now making Scene `number`, so a stop for lack
+    /// of credit can say where it goes on from (spec #54, US 25).
+    pub fn at_scene(&self, number: u32) {
+        self.scene
+            .store(number, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The Scene the step was making last, if any.
+    pub fn scene(&self) -> Option<u32> {
+        match self.scene.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            number => Some(number),
+        }
     }
 
     pub async fn begin(&self) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
@@ -584,12 +648,12 @@ impl Studio {
         drop(conn);
 
         let dry_run = record.dry_run;
-        let ctx = StepContext {
-            studio: self,
-            production: record,
+        let ctx = StepContext::new(
+            self,
+            record,
             step,
-            last_attempt: self.retry_policy.retry_at(job, now).is_none(),
-        };
+            self.retry_policy.retry_at(job, now).is_none(),
+        );
         match run_step(step, &ctx).await {
             Ok(outcome) => {
                 self.finish_step(job, production, dry_run, step, outcome)
@@ -598,31 +662,61 @@ impl Studio {
             Err(StepError::SpendingLimit) => self.hold_step(job, production, step).await,
             Err(StepError::Provider(ProviderError {
                 usage_limit_until: Some(until),
+                account,
                 ..
             })) => {
-                self.pause_for_claude_limit(job, production, step, until)
+                self.pause_for_claude_limit(job, production, step, until, account)
                     .await
             }
-            Err(error) => self.step_failed(job, production, step, error).await,
+            Err(error) => {
+                let scene = ctx.scene();
+                self.step_failed(job, production, step, error, scene).await
+            }
         }
     }
 
     /// Stops `step` where the Claude subscription hit its usage limit
-    /// (ADR-0007): the step is pending again, the Production shows when it
-    /// goes on, and its job waits in the queue until `until` without using
-    /// an attempt. The Operator hears of it once per reset time on
-    /// Telegram. Never falls back to the API key.
+    /// (ADR-0007): the limit is recorded on `account`, the account the call
+    /// used (the active one when the adapter did not say). The step is
+    /// pending again, the Production shows when it goes on, and its job
+    /// waits in the queue until `until` without using an attempt. The
+    /// Operator hears of it once per reset time on Telegram. Never falls
+    /// back to the API key.
+    ///
+    /// When the Operator activated another subscription account during the
+    /// call, and that one is not at its own limit, the step runs again now
+    /// with it instead of waiting.
     async fn pause_for_claude_limit(
         &self,
         job: &Job,
         production: ProductionId,
         step: Step,
         until: OffsetDateTime,
+        account: Option<providers::ProviderAccountId>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
         let at = crate::wib_clock(until);
-        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
         let mut tx = self.pool.begin().await?;
+        let limited = crate::claude_settings::record_limit(&mut tx, until, account).await?;
+        let usable = crate::claude_settings::usable_account(&mut tx, now).await?;
+        if let (Some(limited), Some(usable)) = (&limited, usable) {
+            tracing::info!(
+                production = production.get(),
+                step = step.slug(),
+                "Claude usage limit on an inactive account; running again with the active one"
+            );
+            set_step_state(&mut tx, production, step, StepState::Pending, None, now).await?;
+            let note = format!(
+                "{}: kuota langganan Claude akun “{limited}” habis, lanjut dengan akun “{usable}”",
+                step.label()
+            );
+            log_event(&mut tx, production, step, &note, now).await?;
+            if Queue::defer(&mut tx, job, now, now).await? {
+                tx.commit().await?;
+            }
+            return Ok(());
+        }
+        tracing::warn!(production = production.get(), step = step.slug(), %until, "Claude usage limit; paused");
         let detail = format!("Dijeda · kuota Claude, lanjut pukul {at}");
         set_step_state(
             &mut tx,
@@ -641,12 +735,12 @@ impl Studio {
         .bind(now)
         .execute(&mut *tx)
         .await?;
+        let account = limited.map_or(String::new(), |label| format!(" (akun “{label}”)"));
         let note = format!(
-            "{} dijeda: kuota langganan Claude habis, lanjut otomatis pukul {at} WIB",
+            "{} dijeda: kuota langganan Claude habis{account}, lanjut otomatis pukul {at} WIB",
             step.label()
         );
         log_event(&mut tx, production, step, &note, now).await?;
-        crate::claude_settings::record_limit(&mut tx, until, now).await?;
         notify(
             &mut tx,
             production,
@@ -785,9 +879,14 @@ impl Studio {
         production: ProductionId,
         step: Step,
         error: StepError,
+        scene: Option<u32>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
-        let message = error.to_string();
+        let out_of_credit = self.step_credit_stop(&error, scene).await?;
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
         if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), step = step.slug(), %message, "step failed; retrying");
             let mut tx = self.pool.begin().await?;
@@ -825,7 +924,12 @@ impl Studio {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        log_event(&mut tx, production, step, &format!("Gagal: {message}"), now).await?;
+        crate::out_of_credit::record(&mut tx, production, out_of_credit.as_ref()).await?;
+        let note = match out_of_credit {
+            Some(_) => message.clone(),
+            None => format!("Gagal: {message}"),
+        };
+        log_event(&mut tx, production, step, &note, now).await?;
         notify(&mut tx, production, NotificationEvent::Failed, now).await?;
         admit(&mut tx, now).await?;
         if Queue::fail(&mut tx, job, &message, now).await? {
@@ -850,12 +954,12 @@ impl Studio {
         let Some(record) = self.production_record(production).await? else {
             return self.complete_job(job).await;
         };
-        let ctx = StepContext {
-            studio: self,
-            production: record,
-            step: Step::Storyboard,
-            last_attempt: self.retry_policy.retry_at(job, self.clock.now()).is_none(),
-        };
+        let ctx = StepContext::new(
+            self,
+            record,
+            Step::Storyboard,
+            self.retry_policy.retry_at(job, self.clock.now()).is_none(),
+        );
         let result = match what {
             Regeneration::Still => storyboard::regenerate(&ctx, item).await,
             Regeneration::Reference => references::regenerate(&ctx, item).await,
@@ -871,7 +975,11 @@ impl Studio {
             Err(error) => error,
         };
         let now = self.clock.now();
-        let message = error.to_string();
+        let out_of_credit = self.step_credit_stop(&error, None).await?;
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
         let kind = what.job_kind();
         if let Some(run_at) = self.retry_at(job, &error, now) {
             tracing::warn!(production = production.get(), item, kind, %message, "regeneration failed; retrying");
@@ -888,6 +996,17 @@ impl Studio {
             }
         };
         log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
+        if out_of_credit.is_some() {
+            // The Production stays at the gate; the Operator hears of it
+            // once and can regenerate again after switching account.
+            notify(
+                &mut tx,
+                production,
+                NotificationEvent::RegenerationOutOfCredit(note),
+                now,
+            )
+            .await?;
+        }
         if Queue::fail(&mut tx, job, &message, now).await? {
             tx.commit().await?;
         }
@@ -999,6 +1118,43 @@ impl Studio {
                 .and_then(CaptionStyle::from_slug),
         }))
     }
+}
+
+/// Resumes every Production waiting on the Claude subscription's usage
+/// limit now, because the Operator activated account `label` (spec #54,
+/// US 8): the pause is cleared as when its step runs again
+/// ([`resume_after_claude_limit`]), and its deferred job is due at once.
+/// Returns how many Productions were waiting.
+pub(crate) async fn resume_claude_waits(
+    pool: &sqlx::PgPool,
+    label: &str,
+    now: OffsetDateTime,
+) -> Result<usize, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let waiting: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, step FROM productions \
+         WHERE status = 'running' AND claude_limit_until IS NOT NULL ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let note = format!("Lanjut sekarang: akun Claude “{label}” diaktifkan");
+    for (id, step) in &waiting {
+        let production = ProductionId::from(*id);
+        let Some(step) = Step::from_slug(step) else {
+            continue;
+        };
+        resume_after_claude_limit(&mut tx, production, step).await?;
+        log_event(&mut tx, production, step, &note, now).await?;
+        Queue::run_now(
+            &mut tx,
+            ADVANCE,
+            &serde_json::json!({ "production": id }),
+            now,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(waiting.len())
 }
 
 /// Clears the usage-limit pause of `production`, whose `step` runs again,

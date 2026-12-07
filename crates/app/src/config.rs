@@ -228,6 +228,7 @@ pub fn provider_concurrency(
     for (name, limit) in [
         ("PROVIDER_CONCURRENCY_ANTHROPIC", &mut limits.anthropic),
         ("PROVIDER_CONCURRENCY_FAL", &mut limits.fal),
+        ("PROVIDER_CONCURRENCY_GOOGLE", &mut limits.google),
         ("PROVIDER_CONCURRENCY_ELEVENLABS", &mut limits.elevenlabs),
         ("PROVIDER_CONCURRENCY_YOUTUBE", &mut limits.youtube),
         ("PROVIDER_CONCURRENCY_AZURE", &mut limits.azure),

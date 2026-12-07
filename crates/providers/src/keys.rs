@@ -25,6 +25,8 @@ pub enum Provider {
     Anthropic,
     /// fal.ai: image and video generation.
     Fal,
+    /// Google Gemini API: image (Nano Banana 2) and video generation.
+    Google,
     /// ElevenLabs: speech, music, sound effects.
     ElevenLabs,
     /// YouTube Data API: trend signals.
@@ -45,9 +47,10 @@ pub enum Provider {
 impl Provider {
     /// Every provider on the API Keys tab, in the order the UI lists them
     /// (the Telegram bot has a tab of its own, and spends nothing).
-    pub const ALL: [Provider; 5] = [
+    pub const ALL: [Provider; 6] = [
         Provider::Anthropic,
         Provider::Fal,
+        Provider::Google,
         Provider::ElevenLabs,
         Provider::AzureSpeech,
         Provider::YouTube,
@@ -58,11 +61,26 @@ impl Provider {
         match self {
             Provider::Anthropic => "anthropic",
             Provider::Fal => "fal",
+            Provider::Google => "google",
             Provider::ElevenLabs => "elevenlabs",
             Provider::YouTube => "youtube",
             Provider::AzureSpeech => "azure",
             Provider::Telegram => "telegram",
             Provider::ClaudeSubscription => "claude_subscription",
+        }
+    }
+
+    /// Its name in messages to the Operator ("fal.ai: saldo akun ... habis").
+    pub const fn name(self) -> &'static str {
+        match self {
+            Provider::Anthropic => "Anthropic",
+            Provider::Fal => "fal.ai",
+            Provider::Google => "Google Gemini",
+            Provider::ElevenLabs => "ElevenLabs",
+            Provider::YouTube => "YouTube",
+            Provider::AzureSpeech => "Azure Speech",
+            Provider::Telegram => "Telegram",
+            Provider::ClaudeSubscription => "Claude",
         }
     }
 
@@ -77,6 +95,58 @@ impl Provider {
             .into_iter()
             .chain([Provider::Telegram, Provider::ClaudeSubscription])
             .find(|provider| provider.slug() == slug)
+    }
+}
+
+/// A saved Provider Account's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProviderAccountId(i64);
+
+impl ProviderAccountId {
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl From<i64> for ProviderAccountId {
+    fn from(id: i64) -> Self {
+        Self(id)
+    }
+}
+
+/// The Provider Account every call to a provider uses: one named, saved
+/// set of credentials, the provider's active one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveAccount {
+    pub id: ProviderAccountId,
+    /// The Operator's name for it, e.g. `Utama` or `Kantor`.
+    pub label: String,
+}
+
+/// A provider's key as one call reads it: the active account's key and
+/// which account that is, read together. The call tags its errors with the
+/// account ([`AccountKey::tag`]), so a usage limit or "Kredit habis" lands
+/// on the account that made the call even when the Operator activated
+/// another one meanwhile. Never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccountKey {
+    pub key: String,
+    /// `None` when the store keeps no accounts (stand-ins, tests).
+    pub account: Option<ProviderAccountId>,
+}
+
+impl AccountKey {
+    /// `error`, marked as made with this key's account.
+    pub fn tag(&self, error: crate::ProviderError) -> crate::ProviderError {
+        error.on_account(self.account)
+    }
+}
+
+impl std::fmt::Debug for AccountKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountKey")
+            .field("account", &self.account)
+            .finish_non_exhaustive()
     }
 }
 
@@ -162,6 +232,8 @@ pub struct ProviderEndpoints {
     pub fal: String,
     /// fal.ai queue, where image and video jobs run.
     pub fal_queue: String,
+    /// The Gemini API (`generativelanguage.googleapis.com`).
+    pub google: String,
     pub elevenlabs: String,
     pub youtube: String,
     /// The Telegram Bot API.
@@ -178,6 +250,7 @@ impl ProviderEndpoints {
             anthropic: "https://api.anthropic.com".into(),
             fal: "https://api.fal.ai".into(),
             fal_queue: "https://queue.fal.run".into(),
+            google: "https://generativelanguage.googleapis.com".into(),
             elevenlabs: "https://api.elevenlabs.io".into(),
             youtube: "https://www.googleapis.com".into(),
             telegram: "https://api.telegram.org".into(),
@@ -197,6 +270,7 @@ impl ProviderEndpoints {
             anthropic: base.clone(),
             fal: base.clone(),
             fal_queue: base.clone(),
+            google: base.clone(),
             elevenlabs: base.clone(),
             youtube: base.clone(),
             telegram: base.clone(),
@@ -242,6 +316,16 @@ impl HttpKeyValidator {
         Self { client, endpoints }
     }
 
+    /// How long one key check may take before the provider counts as
+    /// unavailable (15 s unless set).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.client = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_default();
+        self
+    }
+
     async fn check_now(&self, provider: Provider, key: &str, region: Option<&str>) -> KeyCheck {
         let request = match provider {
             // Checked by running the Claude Code CLI with it, not over HTTP
@@ -264,6 +348,13 @@ impl HttpKeyValidator {
                 .get(format!("{}/v1/models/pricing", self.endpoints.fal))
                 .query(&[("endpoint_id", FAL_PROBE_ENDPOINT)])
                 .header(reqwest::header::AUTHORIZATION, format!("Key {key}")),
+            // Listing models is free and needs a valid key; the header keeps
+            // the key out of the URL.
+            Provider::Google => self
+                .client
+                .get(format!("{}/v1beta/models", self.endpoints.google))
+                .query(&[("pageSize", "1")])
+                .header("x-goog-api-key", key),
             // The subscription also tells how much of the quota is used.
             Provider::ElevenLabs => self
                 .client

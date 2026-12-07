@@ -185,15 +185,79 @@ pub struct FailureView {
     pub at: Option<String>,
     /// Automatic retries before it gave up.
     pub retries: u32,
+    /// Set when it stopped because a provider's account ran out of credit
+    /// (S7-04 `w5YWW`).
+    pub out_of_credit: Option<OutOfCreditView>,
+}
+
+/// A stop for lack of credit ("Kredit habis", spec #54 US 23).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutOfCreditView {
+    /// `fal.ai`
+    pub provider: String,
+    /// The label of the account the refused call used.
+    pub account: Option<String>,
+    /// The provider's own message.
+    pub message: String,
+    /// The Scene the step was making, and how many the Story has.
+    pub scene: Option<u32>,
+    pub scenes: u32,
+    /// What the failed step already made, which Coba lagi keeps: `still
+    /// yang sudah jadi`, `klip yang sudah jadi`, `yang sudah jadi`.
+    pub made: String,
 }
 
 impl FailureView {
-    /// `Penggabungan gagal setelah 2× percobaan otomatis`.
+    /// `Penggabungan gagal setelah 2× percobaan otomatis`, or for lack of
+    /// credit `fal.ai: saldo akun “Pribadi” habis`.
     pub fn title(&self) -> String {
+        if let Some(credit) = &self.out_of_credit {
+            return match &credit.account {
+                Some(account) => format!("{}: saldo akun “{account}” habis", credit.provider),
+                None => format!("{}: saldo habis", credit.provider),
+            };
+        }
         match self.retries {
             0 => format!("{} gagal", self.step_label),
             n => format!("{} gagal setelah {n}× percobaan otomatis", self.step_label),
         }
+    }
+
+    /// The error box: the error, then `langkah: storyboard · Scene 4 dari
+    /// 9 · 09:29:55`.
+    pub fn detail(&self) -> String {
+        let mut place = vec![format!("langkah: {}", self.step)];
+        let error = match &self.out_of_credit {
+            Some(credit) => {
+                if let Some(scene) = credit.scene {
+                    place.push(format!("Scene {scene} dari {}", credit.scenes));
+                }
+                &credit.message
+            }
+            None => &self.error,
+        };
+        place.extend(self.at.clone());
+        format!("{error}\n{}", place.join(" · "))
+    }
+
+    /// What Coba lagi does.
+    pub fn resume_note(&self) -> String {
+        let Some(credit) = &self.out_of_credit else {
+            return "Coba lagi melanjutkan dari langkah ini. Suara, still, dan visual yang sudah \
+                    jadi dipakai ulang — tidak dibuat atau ditagih dua kali."
+                .to_owned();
+        };
+        let made = &credit.made;
+        let from = match credit.scene {
+            Some(scene) => format!("Scene {scene}"),
+            None => format!("langkah {}", self.step_label),
+        };
+        format!(
+            "Isi saldo {}, atau aktifkan akun lain di Pengaturan → API Keys, lalu klik Coba lagi. \
+             Produksi lanjut dari {from} — {made} tidak dibuat ulang. Tidak pindah akun atau \
+             penyedia sendiri.",
+            credit.provider
+        )
     }
 }
 
@@ -686,9 +750,9 @@ mod convert {
     };
 
     use super::{
-        ActivityView, BudgetPauseView, FailureView, ProductionFieldError, ProductionRowView,
-        ProductionView, SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url,
-        step_title,
+        ActivityView, BudgetPauseView, FailureView, OutOfCreditView, ProductionFieldError,
+        ProductionRowView, ProductionView, SceneThumbView, StatsView, StepView, ago_label,
+        gate_name, media_url, step_title,
     };
     use crate::niches::duration_label;
 
@@ -758,12 +822,8 @@ mod convert {
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
-            Provider::Fal => "fal.ai",
-            Provider::ElevenLabs => "ElevenLabs",
-            Provider::AzureSpeech => "Azure Speech",
-            Provider::YouTube => "YouTube",
-            Provider::Telegram => "Telegram",
             Provider::ClaudeSubscription => "Claude langganan",
+            _ => provider.name(),
         };
         format!("{what} ({who})")
     }
@@ -806,6 +866,22 @@ mod convert {
                     .unwrap_or_else(|| "Terjadi kesalahan.".to_owned()),
                 at: step.and_then(|progress| progress.finished_at).map(hh_mm_ss),
                 retries: step.map_or(0, |progress| progress.retries),
+                out_of_credit: production
+                    .out_of_credit
+                    .as_ref()
+                    .map(|credit| OutOfCreditView {
+                        provider: credit.provider.name().to_owned(),
+                        account: credit.account.clone(),
+                        message: credit.message.clone(),
+                        scene: credit.scene,
+                        scenes: credit.scenes,
+                        made: match production.step {
+                            Step::Storyboard => "still yang sudah jadi",
+                            Step::Visuals => "klip yang sudah jadi",
+                            _ => "yang sudah jadi",
+                        }
+                        .to_owned(),
+                    }),
             }
         });
         let budget_cents = production.video_budget.cents().max(1);

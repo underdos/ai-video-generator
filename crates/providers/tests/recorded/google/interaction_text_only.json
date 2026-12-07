@@ -1,0 +1,13 @@
+{
+  "id": "v1_ChdpbnRlcmFjdGlvbi10ZXh0LW9ubHk",
+  "model": "gemini-3.1-flash-image",
+  "status": "completed",
+  "steps": [
+    {
+      "type": "model_output",
+      "content": [
+        {"type": "text", "text": "I can't make that image."}
+      ]
+    }
+  ]
+}

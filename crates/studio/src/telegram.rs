@@ -218,7 +218,7 @@ impl TelegramAction {
 
 /// An event the pipeline reports, written as a notification row when a
 /// chat is linked and the event's toggle is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NotificationEvent {
     GateWaiting(Gate),
     FinalVideo,
@@ -234,6 +234,11 @@ pub(crate) enum NotificationEvent {
     /// until the given reset time (ADR-0007). Sent once per reset time,
     /// however many Productions pause for it.
     ClaudeLimit(OffsetDateTime),
+    /// A regeneration at the Storyboard Gate stopped for lack of credit
+    /// (spec #54, US 23–24): the activity note, which names the provider,
+    /// the account and the provider's message. The Production stays at
+    /// the gate.
+    RegenerationOutOfCredit(String),
 }
 
 /// Records `event` of `production` for delivery, within the caller's
@@ -246,7 +251,9 @@ pub(crate) async fn notify(
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let (kind, toggle, detail, dedupe_key) = match event {
-        NotificationEvent::GateWaiting(gate) => ("gate", "notify_gate", Some(gate.slug()), None),
+        NotificationEvent::GateWaiting(gate) => {
+            ("gate", "notify_gate", Some(gate.slug().to_owned()), None)
+        }
         NotificationEvent::FinalVideo => ("final_video", "notify_final_video", None, None),
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
         NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
@@ -257,10 +264,13 @@ pub(crate) async fn notify(
             None,
             Some(format!("claude_limit:{}", until.unix_timestamp())),
         ),
+        NotificationEvent::RegenerationOutOfCredit(note) => {
+            ("out_of_credit", "notify_failed", Some(note), None)
+        }
         NotificationEvent::AutopilotPassed(gate) => (
             "autopilot",
             "notify_autopilot",
-            Some(gate.slug()),
+            Some(gate.slug().to_owned()),
             Some(format!("autopilot:{}:{}", production.get(), gate.slug())),
         ),
     };
@@ -916,7 +926,11 @@ impl Studio {
                 let mut row = vec![TelegramAction::RetryProduction(id).button("Coba lagi")];
                 row.extend(link("Buka di web ↗", paths::production(id.get())));
                 Message {
-                    title: "⛔ Produksi gagal".into(),
+                    title: if production.out_of_credit.is_some() {
+                        "⛔ Kredit habis".into()
+                    } else {
+                        "⛔ Produksi gagal".into()
+                    },
                     lines: vec![
                         niche,
                         format!("“{title}” · {} ({error})", production.step.label()),
@@ -970,6 +984,18 @@ impl Studio {
                 Message {
                     title: "🔍 Quality Check menunggu keputusan".into(),
                     lines,
+                    buttons: open.map(|b| vec![b]).into_iter().collect(),
+                }
+            }
+            "out_of_credit" => {
+                let note = pending.detail.clone().unwrap_or_default();
+                let open = link("Buka Storyboard di web ↗", paths::storyboard_gate(id.get()));
+                Message {
+                    title: "⛔ Kredit habis".into(),
+                    lines: vec![
+                        niche,
+                        format!("“{title}” · {} ({note})", Gate::Storyboard.label()),
+                    ],
                     buttons: open.map(|b| vec![b]).into_iter().collect(),
                 }
             }

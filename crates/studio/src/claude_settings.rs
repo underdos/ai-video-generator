@@ -1,32 +1,60 @@
 //! Settings → Claude (US 6–10, ADR-0007): which backend every Claude job
-//! uses, the subscription token (tested on save with a minimal `claude -p`
-//! call, stored encrypted under ADR-0005, shown masked), and its status:
-//! valid, or the usage limit reached until a reset time.
+//! uses, the subscription tokens, and their status: valid, or the usage
+//! limit reached until a reset time.
 //!
-//! The pipeline records the limit here when a Production pauses for it
-//! (`pipeline::pause_for_claude_limit`).
+//! Tokens are Provider Accounts of [`Provider::ClaudeSubscription`] (spec
+//! #54, US 7–8): added, tested (with a minimal `claude -p` call), activated,
+//! replaced and deleted through the account commands in `api_keys`. The
+//! active one is the token every `claude -p` gets. The pipeline records a
+//! usage limit on the active account when a Production pauses for it
+//! (`pipeline::pause_for_claude_limit`); activating another account resumes
+//! those Productions right away.
 
-use providers::claude::{ClaudeBackend, TokenCheck};
-use sqlx::{PgConnection, Row};
+use providers::claude::ClaudeBackend;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use crate::api_keys::mask;
+use crate::api_keys::{ProviderAccount, ProviderAccountId};
 use crate::{Cost, Error, Provider, SCHEDULE_OFFSET, Studio};
 
 /// What Settings → Claude shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeSettings {
     pub backend: ClaudeBackend,
-    /// The saved subscription token, masked (`••••••••` and its last four
+    /// The active subscription account's name, e.g. `Pribadi`; `None` when
+    /// no token is saved.
+    pub account: Option<String>,
+    /// The active account's token, masked (`••••••••` and its last four
     /// characters); `None` when none is saved.
     pub token: Option<String>,
+    /// The active account's status: the one every Claude job runs into.
     pub status: ClaudeTokenStatus,
+    /// Every saved subscription token (spec #54, US 7), oldest first.
+    pub accounts: Vec<ClaudeAccount>,
     /// What this month's (UTC) subscription calls would have cost at API
     /// prices, by the CLI's estimates. Information only.
     pub estimate_this_month: Cost,
 }
 
-/// Where the saved subscription token stands.
+/// One saved Claude subscription token: a Provider Account of
+/// [`Provider::ClaudeSubscription`], with what only tokens have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeAccount {
+    pub account: ProviderAccount,
+    pub status: ClaudeTokenStatus,
+    /// When a `claude setup-token` token stops working: a year after it
+    /// was added (the CLI doesn't say which plan, or when exactly).
+    pub expires_at: OffsetDateTime,
+}
+
+/// A year after `added`, when a `claude setup-token` token stops working.
+fn token_expiry(added: OffsetDateTime) -> OffsetDateTime {
+    added
+        .replace_year(added.year() + 1)
+        .unwrap_or(added + time::Duration::days(365))
+}
+
+/// Where a saved subscription token stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaudeTokenStatus {
     /// No token saved (or one the master key cannot read).
@@ -37,22 +65,15 @@ pub enum ClaudeTokenStatus {
     LimitReached { until: OffsetDateTime },
 }
 
-/// Why a subscription token was not saved.
-#[derive(Debug, thiserror::Error)]
-pub enum SaveClaudeTokenError {
-    #[error("the token is empty")]
-    Empty,
-    #[error("Claude rejected the token: {reason}")]
-    Rejected { reason: String },
-    #[error("the token could not be checked: {reason}")]
-    Unavailable { reason: String },
-    #[error(transparent)]
-    Studio(#[from] Error),
-}
-
-impl From<sqlx::Error> for SaveClaudeTokenError {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Studio(error.into())
+impl ClaudeTokenStatus {
+    fn of(account: &ProviderAccount, now: OffsetDateTime) -> Self {
+        match (&account.masked, account.usage_limit_until) {
+            (None, _) => Self::Missing,
+            (Some(_), Some(until)) if until > now => Self::LimitReached { until },
+            (Some(_), _) => Self::Valid {
+                checked_at: account.checked_at,
+            },
+        }
     }
 }
 
@@ -62,18 +83,40 @@ pub fn wib_clock(at: OffsetDateTime) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// Records that the subscription's usage limit is reached until `until`.
+/// Records that the usage limit of subscription account `account` (the
+/// active one when `None`) is reached until `until`, and returns that
+/// account's name.
 pub(crate) async fn record_limit(
     conn: &mut PgConnection,
     until: OffsetDateTime,
+    account: Option<ProviderAccountId>,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE provider_accounts SET usage_limit_until = $1 \
+         WHERE provider = $2 AND CASE WHEN $3::bigint IS NULL THEN active ELSE id = $3 END \
+         RETURNING label",
+    )
+    .bind(until)
+    .bind(Provider::ClaudeSubscription.slug())
+    .bind(account.map(ProviderAccountId::get))
+    .fetch_optional(conn)
+    .await
+}
+
+/// The name of the active subscription account when it is not at its
+/// usage limit at `now`.
+pub(crate) async fn usable_account(
+    conn: &mut PgConnection,
     now: OffsetDateTime,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE claude_settings SET limit_until = $1, updated_at = $2")
-        .bind(until)
-        .bind(now)
-        .execute(conn)
-        .await?;
-    Ok(())
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT label FROM provider_accounts WHERE provider = $1 AND active \
+         AND (usage_limit_until IS NULL OR usage_limit_until <= $2)",
+    )
+    .bind(Provider::ClaudeSubscription.slug())
+    .bind(now)
+    .fetch_optional(conn)
+    .await
 }
 
 /// The backend a stored slug names.
@@ -85,29 +128,29 @@ fn backend_of(slug: String) -> Result<ClaudeBackend, Error> {
 impl Studio {
     /// What Settings → Claude shows.
     pub async fn claude_settings(&self) -> Result<ClaudeSettings, Error> {
-        let row = sqlx::query("SELECT backend, token_checked_at, limit_until FROM claude_settings")
-            .fetch_one(&self.pool)
-            .await?;
-        let backend = backend_of(row.try_get("backend")?)?;
-        let checked_at: Option<OffsetDateTime> = row.try_get("token_checked_at")?;
-        let limit_until: Option<OffsetDateTime> = row.try_get("limit_until")?;
-        let token = self.api_key(Provider::ClaudeSubscription).await?;
+        let backend = self.claude_backend().await?;
         let now = self.clock.now();
-        let status = match (&token, limit_until, checked_at) {
-            (None, _, _) => ClaudeTokenStatus::Missing,
-            (Some(_), Some(until), _) if until > now => ClaudeTokenStatus::LimitReached { until },
-            (Some(_), _, checked_at) => ClaudeTokenStatus::Valid {
-                checked_at: checked_at.unwrap_or(now),
-            },
-        };
+        let accounts: Vec<ClaudeAccount> = self
+            .provider_accounts(Provider::ClaudeSubscription)
+            .await?
+            .into_iter()
+            .map(|account| ClaudeAccount {
+                status: ClaudeTokenStatus::of(&account, now),
+                expires_at: token_expiry(account.created_at),
+                account,
+            })
+            .collect();
+        let active = accounts.iter().find(|claude| claude.account.active);
         let (from, until) = ledger::month_of(now);
         let estimate_this_month = ledger::Ledger::new(self.pool.clone())
             .estimates_between(Provider::ClaudeSubscription, from, until)
             .await?;
         Ok(ClaudeSettings {
             backend,
-            token: token.map(|token| mask(token.expose())),
-            status,
+            account: active.map(|claude| claude.account.label.clone()),
+            token: active.and_then(|claude| claude.account.masked.clone()),
+            status: active.map_or(ClaudeTokenStatus::Missing, |claude| claude.status.clone()),
+            accounts,
             estimate_this_month,
         })
     }
@@ -133,44 +176,26 @@ impl Studio {
         Ok(())
     }
 
-    /// Tests `token` (from `claude setup-token`) with a minimal CLI call
-    /// and, if Claude takes it, saves it encrypted, replacing any previous
-    /// one. A token whose subscription is at its usage limit works, so it
-    /// is saved with the limit's reset time. A refused token leaves the
-    /// old one in place.
-    pub async fn save_claude_token(
+    /// `account` of the Claude subscription just became the active, usable
+    /// one (activated, or its token replaced): unless it is at its own
+    /// usage limit, Productions waiting on the limit go on now with it
+    /// (spec #54, US 8) instead of at the reset time.
+    pub(crate) async fn claude_account_ready(
         &self,
-        token: &str,
-    ) -> Result<ClaudeSettings, SaveClaudeTokenError> {
-        let token = token.trim();
-        if token.is_empty() {
-            return Err(SaveClaudeTokenError::Empty);
-        }
-        if self.master_key.is_none() {
-            return Err(Error::Internal("no master key configured".into()).into());
-        }
-        let limit_until = match self.claude_token_checker.check_token(token).await {
-            TokenCheck::Valid => None,
-            TokenCheck::LimitReached { resets_at } => Some(resets_at),
-            TokenCheck::Rejected { reason } => {
-                tracing::info!(%reason, "Claude subscription token rejected");
-                return Err(SaveClaudeTokenError::Rejected { reason });
-            }
-            TokenCheck::Unavailable { reason } => {
-                tracing::warn!(%reason, "Claude subscription token not checked");
-                return Err(SaveClaudeTokenError::Unavailable { reason });
-            }
-        };
-        self.store_key(Provider::ClaudeSubscription, token, None, None)
-            .await?;
+        account: &ProviderAccount,
+    ) -> Result<(), Error> {
         let now = self.clock.now();
-        sqlx::query(
-            "UPDATE claude_settings SET token_checked_at = $1, limit_until = $2, updated_at = $1",
-        )
-        .bind(now)
-        .bind(limit_until)
-        .execute(&self.pool)
-        .await?;
-        Ok(self.claude_settings().await?)
+        if account.usage_limit_until.is_some_and(|until| until > now) {
+            return Ok(());
+        }
+        let resumed = crate::pipeline::resume_claude_waits(&self.pool, &account.label, now).await?;
+        if resumed > 0 {
+            tracing::info!(
+                account = account.id.get(),
+                productions = resumed,
+                "Claude account activated; Productions waiting on the usage limit resumed"
+            );
+        }
+        Ok(())
     }
 }

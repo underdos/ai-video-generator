@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-3.1-flash-image",
+      "version": "3.1",
+      "displayName": "Nano Banana 2",
+      "description": "Gemini 3.1 Flash Image",
+      "supportedGenerationMethods": ["generateContent"]
+    }
+  ],
+  "nextPageToken": "Ch5tb2RlbHMvZ2VtaW5pLTMuMS1mbGFzaC1pbWFnZQ=="
+}

@@ -107,6 +107,10 @@ UI copy is in Bahasa Indonesia. US numbers refer to the user stories in spec iss
 | S6-04 | `NzsmP` | Pemilih Suara · Penyedia (ElevenLabs / Azure / Suara saya) | #41: 12, 15 |
 | S6-05 | `eYbyw` | Recording Gate · Daftar Line | #41: 16, 17, 24, 25 |
 | S6-06 | `rKhAN` | Recording Gate · Teleprompter | #41: 18, 20, 21 |
+| S7-01 | `cYlQv` | Pengaturan · API Keys · Multi-akun | #54: 1–6, 9 |
+| S7-02 | `pa3h5` | Pengaturan · Claude · Multi-akun | #54: 7–8 |
+| S7-03 | `GY1Bp` | Niche Editor · Model per Penyedia | #54: 10, 12, 16–22 |
+| S7-04 | `MANmR` | Produksi · Kredit Habis | #54: 23–25 |
 
 Spec #41 also edited two Spec 1 screens in place: S1-04 (`HqoXy`) gained the Azure Speech key row (`G9P7V`) and a Claude tab, and S1-11 (`gycBB`) shows each Line's delivery note. There is no S6-03; the Azure row lives on S1-04.
 

@@ -501,6 +501,8 @@ pub struct StandInVoiceCatalog {
 struct StandInState {
     voices: HashMap<String, Vec<Voice>>,
     failure: Option<VoiceListError>,
+    /// The key of every listing, in order.
+    keys_used: Vec<String>,
 }
 
 impl StandInVoiceCatalog {
@@ -518,6 +520,11 @@ impl StandInVoiceCatalog {
         self.lock().failure = error;
     }
 
+    /// The key each listing was asked with, oldest first.
+    pub fn keys_used(&self) -> Vec<String> {
+        self.lock().keys_used.clone()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, StandInState> {
         self.state
             .lock()
@@ -528,11 +535,12 @@ impl StandInVoiceCatalog {
 impl VoiceCatalog for StandInVoiceCatalog {
     fn voices<'a>(
         &'a self,
-        _credentials: &'a Credentials,
+        credentials: &'a Credentials,
         language: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Voice>, VoiceListError>> {
         let answer = {
-            let state = self.lock();
+            let mut state = self.lock();
+            state.keys_used.push(credentials.key.clone());
             match &state.failure {
                 Some(error) => Err(error.clone()),
                 None => Ok(state.voices.get(language).cloned().unwrap_or_default()),

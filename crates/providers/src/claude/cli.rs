@@ -182,15 +182,17 @@ impl ClaudeCli {
     async fn ask(&self, call: Call<'_>) -> Result<Billed<Value>, ProviderError> {
         let token = self
             .keys
-            .api_key(Provider::ClaudeSubscription)
+            .account_key(Provider::ClaudeSubscription)
             .await?
-            .filter(|token| !token.trim().is_empty())
+            .filter(|token| !token.key.trim().is_empty())
             .ok_or_else(|| {
                 ProviderError::fatal(
                     "no Claude subscription token is saved; paste one in Settings → Claude",
                 )
             })?;
-        Ok(self.run(&token, call).await?)
+        self.run(&token.key, call)
+            .await
+            .map_err(|failure| token.tag(failure.into()))
     }
 
     async fn run(&self, token: &str, call: Call<'_>) -> Result<Billed<Value>, Failure> {

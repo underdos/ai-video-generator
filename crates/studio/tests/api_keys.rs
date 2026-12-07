@@ -187,11 +187,11 @@ async fn the_plaintext_key_never_reaches_the_database() {
         .unwrap();
 
     // Every column of every stored key, as text and as raw bytes.
-    let rows: Vec<String> = sqlx::query_scalar("SELECT t::text FROM provider_keys t")
+    let rows: Vec<String> = sqlx::query_scalar("SELECT t::text FROM provider_accounts t")
         .fetch_all(&s.pool)
         .await
         .unwrap();
-    let bytes: Vec<Vec<u8>> = sqlx::query_scalar("SELECT ciphertext FROM provider_keys")
+    let bytes: Vec<Vec<u8>> = sqlx::query_scalar("SELECT ciphertext FROM provider_accounts")
         .fetch_all(&s.pool)
         .await
         .unwrap();
@@ -323,7 +323,7 @@ async fn an_azure_speech_key_is_saved_with_its_region_and_shown_masked() {
     );
     // The key is encrypted; the region is plain config next to it.
     let (ciphertext, region): (Vec<u8>, Option<String>) =
-        sqlx::query_as("SELECT ciphertext, region FROM provider_keys WHERE provider = 'azure'")
+        sqlx::query_as("SELECT ciphertext, region FROM provider_accounts WHERE provider = 'azure'")
             .fetch_one(&s.pool)
             .await
             .unwrap();

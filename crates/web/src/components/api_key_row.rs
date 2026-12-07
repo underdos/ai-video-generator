@@ -14,6 +14,8 @@ use crate::api_keys::{KeyProvider, SaveApiKey, SaveApiKeyOutcome, SavedKey, mask
 /// tests the key with the provider before it is saved. A provider whose key
 /// works only in one region (Azure Speech, `G9P7V`) also asks for the
 /// region and shows it in the title ("Azure Speech · southeastasia").
+/// On Pengaturan (S7-01) the row stands for a provider with one Provider
+/// Account and offers "Kelola akun" (`manage`).
 #[component]
 pub fn ApiKeyRow(
     provider: KeyProvider,
@@ -27,6 +29,14 @@ pub fn ApiKeyRow(
     /// Replaces the provider's row title, e.g. with the bot's `@username`.
     #[prop(optional, into)]
     title: Option<Signal<String>>,
+    /// Replaces the usage line while a key is saved, e.g. "1 akun · Utama
+    /// · sinyal tren" (S7-01 `n2HTS`).
+    #[prop(optional, into)]
+    summary: Option<Signal<String>>,
+    /// With a saved key, the row's button reads "Kelola akun" and calls
+    /// this (the provider's account list, S7-01) instead of "Ganti".
+    #[prop(optional, into)]
+    manage: Option<Callback<()>>,
 ) -> impl IntoView {
     let save = ServerAction::<SaveApiKey>::new();
     let key = RwSignal::new(String::new());
@@ -138,7 +148,10 @@ pub fn ApiKeyRow(
                     }}
                 </p>
                 <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
-                    {provider.usage()}
+                    {move || match summary {
+                        Some(summary) if saved.with(Option::is_some) => summary.get(),
+                        _ => provider.usage().to_owned(),
+                    }}
                 </p>
             </div>
         }
@@ -159,11 +172,33 @@ pub fn ApiKeyRow(
                 {move || {
                     (!testing.get())
                         .then(|| {
-                            let label = if saved.with(Option::is_some) { "Ganti" } else { "Isi" };
-                            view! {
-                                <Button kind=ButtonKind::Secondary size=ButtonSize::Sm on:click=open>
-                                    {label}
-                                </Button>
+                            let has_key = saved.with(Option::is_some);
+                            match manage {
+                                Some(manage) if has_key => {
+                                    view! {
+                                        <Button
+                                            kind=ButtonKind::Secondary
+                                            size=ButtonSize::Sm
+                                            on:click=move |_| manage.run(())
+                                        >
+                                            "Kelola akun"
+                                        </Button>
+                                    }
+                                        .into_any()
+                                }
+                                _ => {
+                                    let label = if has_key { "Ganti" } else { "Isi" };
+                                    view! {
+                                        <Button
+                                            kind=ButtonKind::Secondary
+                                            size=ButtonSize::Sm
+                                            on:click=open
+                                        >
+                                            {label}
+                                        </Button>
+                                    }
+                                        .into_any()
+                                }
                             }
                         })
                 }}

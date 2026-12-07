@@ -16,7 +16,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const KEY: &str = "4c1e2f3a-5b6c-4d7e-8f90-a1b2c3d4e5f6:9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d";
 const KLING: &str = "fal-ai/kling-video/v2.1/standard/image-to-video";
+const KLING_PRO: &str = "fal-ai/kling-video/v2.1/pro/image-to-video";
 const HAILUO: &str = "fal-ai/minimax/hailuo-02/standard/image-to-video";
+const SEEDANCE: &str = "fal-ai/bytedance/seedance/v1/pro/fast/image-to-video";
 const REQUEST: &str = "/fal-ai/kling-video/requests/5d1e9c3b-7a2f-4e6d-b8c1-2f9a0e4d6b7c";
 /// Not real files: the adapter passes the bytes through untouched.
 const STILL: &[u8] = b"\x89PNG\r\n\x1a\nstill-bytes";
@@ -148,8 +150,8 @@ async fn a_motion_clip_is_made_from_the_still_polled_until_complete_and_download
     assert_eq!(billed.value.bytes, CLIP);
     assert_eq!(billed.value.extension, "mp4");
     assert_eq!(billed.provider, Provider::Fal);
-    // Kling 2.1 Standard: $0.05 per second, made in 5 s or 10 s clips.
-    assert_eq!(billed.cost, Cost::from_cents(25));
+    // Kling 2.1 Standard: $0.28 for 5 s, made in 5 s or 10 s clips.
+    assert_eq!(billed.cost, Cost::from_cents(28));
 
     let body = submitted_body(&server).await;
     let prompt = body["prompt"].as_str().unwrap();
@@ -178,10 +180,11 @@ async fn a_longer_scene_asks_for_the_next_clip_length_and_pays_for_it() {
     let billed = video.generate(&clip_request(KLING, 6.5)).await.unwrap();
 
     assert_eq!(submitted_body(&server).await["duration"], "10");
-    assert_eq!(billed.cost, Cost::from_cents(50));
+    // $0.28 for the first 5 s, then $0.056 per second.
+    assert_eq!(billed.cost, Cost::from_cents(56));
     assert_eq!(
         video.quote(KLING, Duration::from_secs_f64(6.5)),
-        Cost::from_cents(50)
+        Cost::from_cents(56)
     );
 }
 
@@ -193,7 +196,17 @@ async fn clip_lengths_and_prices_are_known_per_model_before_anything_is_made() {
     assert_eq!(video.longest_clip(KLING), Duration::from_secs(10));
     assert_eq!(
         video.quote(KLING, Duration::from_secs(3)),
-        Cost::from_cents(25)
+        Cost::from_cents(28)
+    );
+    // Kling 2.1 Pro: $0.49 for the first 5 s, then $0.098 per second.
+    assert_eq!(video.longest_clip(KLING_PRO), Duration::from_secs(10));
+    assert_eq!(
+        video.quote(KLING_PRO, Duration::from_secs(5)),
+        Cost::from_cents(49)
+    );
+    assert_eq!(
+        video.quote(KLING_PRO, Duration::from_secs(8)),
+        Cost::from_cents(98)
     );
     // Hailuo 02 Standard: $0.045 per second, made in 6 s or 10 s clips.
     assert_eq!(
@@ -204,6 +217,51 @@ async fn clip_lengths_and_prices_are_known_per_model_before_anything_is_made() {
     assert_eq!(
         video.quote(HAILUO, Duration::from_secs(14)),
         Cost::from_micros(450_000)
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_seedance_clip_asks_for_720p_at_the_scene_length_in_whole_seconds() {
+    let server = MockServer::start().await;
+    mount_finished_job(&server, SEEDANCE).await;
+    let video = video(&server, Some(KEY));
+
+    let billed = video.generate(&clip_request(SEEDANCE, 4.2)).await.unwrap();
+
+    let body = submitted_body(&server).await;
+    assert_eq!(body["duration"], "5", "4.2 s rounded up to whole seconds");
+    assert_eq!(body["resolution"], "720p");
+    assert_eq!(body["aspect_ratio"], "9:16");
+    assert!(
+        body["image_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+    // $1 per million video tokens, tokens = 720 × 1280 × 24 fps × 5 s / 1024.
+    assert_eq!(billed.cost, Cost::from_micros(108_000));
+}
+
+#[tokio::test]
+async fn seedance_clips_are_two_to_twelve_seconds_priced_by_video_tokens() {
+    let server = MockServer::start().await;
+    let video = video(&server, Some(KEY));
+
+    assert_eq!(video.longest_clip(SEEDANCE), Duration::from_secs(12));
+    assert_eq!(
+        video.quote(SEEDANCE, Duration::from_secs(5)),
+        Cost::from_micros(108_000)
+    );
+    // Shorter than the shortest clip: a 2 s clip.
+    assert_eq!(
+        video.quote(SEEDANCE, Duration::from_secs_f64(1.2)),
+        Cost::from_micros(43_200)
+    );
+    // Longer than the longest clip: priced as the longest one.
+    assert_eq!(
+        video.quote(SEEDANCE, Duration::from_secs(14)),
+        Cost::from_micros(259_200)
     );
     assert!(server.received_requests().await.unwrap().is_empty());
 }
@@ -222,6 +280,21 @@ async fn a_refused_key_is_fatal_and_never_repeated() {
     assert!(!error.retryable, "{error:?}");
     assert!(error.message.contains("401"), "{error:?}");
     assert!(!error.message.contains(KEY));
+}
+
+#[tokio::test]
+async fn an_exhausted_balance_is_out_of_credit() {
+    let server = MockServer::start().await;
+    let locked = include_str!("recorded/fal/user_locked.json");
+    mount_submit(&server, KLING, recorded(&server, 403, locked)).await;
+
+    let error = video(&server, Some(KEY))
+        .generate(&clip_request(KLING, 4.0))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.out_of_credit, Some(Provider::Fal), "{error:?}");
+    assert!(!error.retryable, "{error:?}");
 }
 
 #[tokio::test]

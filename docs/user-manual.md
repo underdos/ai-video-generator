@@ -20,7 +20,9 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 10. [Claude lewat langganan](#10-claude-lewat-langganan)
 11. [Mode hemat](#11-mode-hemat)
 12. [Merekam suara sendiri](#12-merekam-suara-sendiri)
-13. [Daftar istilah](#daftar-istilah)
+13. [Provider Account: beberapa akun per provider](#13-provider-account-beberapa-akun-per-provider)
+14. [Google Gemini](#14-google-gemini)
+15. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -94,6 +96,7 @@ Anda sendiri, jadi setiap provider butuh API key.
 |---|---|---|---|
 | **Anthropic (Claude)** | Riset, Story, Publish Kit, Quality Check, hanya kalau backend Claude = **API key** | Tidak | console.anthropic.com, menu API Keys |
 | **fal.ai** | Gambar & video generatif | Ya | fal.ai, halaman dashboard bagian Keys |
+| **Google Gemini** | Gambar (Nano Banana 2) dan video (Omni Flash), dibayar dari kredit Google AI Pro $10/bulan | Tidak | aistudio.google.com, menu API keys (lihat [bagian 14](#14-google-gemini)) |
 | **ElevenLabs** | Suara, musik, sound effect, dan penyelarasan kata untuk suara yang Anda rekam sendiri | Ya | elevenlabs.io, menu API Keys di akun Anda |
 | **Azure Speech** | Suara gratis (tier F0, 500 ribu karakter per bulan) | Tidak | portal.azure.com: buat resource **Speech** dengan pricing tier **Free F0**, lalu buka **Keys and Endpoint** |
 | **YouTube Data API** | Sinyal tren | Tidak | Google Cloud Console (console.cloud.google.com): aktifkan YouTube Data API v3, lalu buat API key |
@@ -122,13 +125,18 @@ seperti di halaman Keys and Endpoint). Region tampil di judul baris setelah ters
 southeastasia". Key dari region lain akan ditolak.
 
 Key disimpan terenkripsi dengan master key server. Setelah tersimpan, key hanya tampil tersamar (misalnya `••••••••a1b2`)
-dan tidak bisa dibaca lagi dari layar. Untuk mengganti key, klik **Ganti** di barisnya dan simpan key baru.
+dan tidak bisa dibaca lagi dari layar. Setiap key yang disimpan di setup menjadi Provider Account bernama **Utama** dan
+langsung aktif. Akun lain untuk provider yang sama bisa ditambahkan nanti di Pengaturan (lihat
+[bagian 13](#13-provider-account-beberapa-akun-per-provider)).
 
 Tombol **Selesai** baru aktif setelah kedua key wajib (fal.ai dan ElevenLabs) valid. Tanpa key YouTube, riset tren
 tetap berjalan, hanya tanpa sumber YouTube. Tanpa key Azure, hanya suara ElevenLabs yang bisa dipilih.
 
-Key bisa diubah kapan saja di **Pengaturan**, tab **API Keys** (`/pengaturan`). Token bot Telegram diisi di tab
+Key bisa diubah kapan saja di **Pengaturan**, tab **API Keys** (`/pengaturan`). Di sana setiap provider bisa menyimpan
+beberapa akun (lihat [bagian 13](#13-provider-account-beberapa-akun-per-provider)). Token bot Telegram diisi di tab
 **Telegram** (lihat [bagian 7](#7-telegram)).
+
+Key, token, dan password hanya diisi di layar Pengaturan (atau setup) studio, tidak di file atau server.
 
 Setelah setup selesai, hubungkan Claude di **Pengaturan**, tab **Claude** (lihat
 [bagian 10](#10-claude-lewat-langganan)). Tanpa token langganan (atau API key Anthropic dengan backend API key), langkah
@@ -206,8 +214,27 @@ Production (default $3.00). Lihat [bagian 5](#5-biaya).
 | Kolom | Isi |
 |---|---|
 | Preset gaya | **Sinematik Gelap**, **Ilustrasi Cat Air**, **Anime Noir**, atau **Foto Dokumenter**. Klik salah satu. |
-| **Model gambar (fal.ai)** | Model untuk still, misalnya FLUX 1.1 Pro atau FLUX 1.1 Pro Ultra. Model yang lebih bagus biasanya lebih mahal. |
-| **Model video (fal.ai)** | Model untuk Motion Clip, misalnya Kling 2.1 Standard, Kling 2.1 Pro, atau Hailuo 02 Standard (paling murah). Pilih **Tanpa Motion Clip · Animated Still saja** kalau semua Scene cukup berupa Animated Still. |
+| **Model gambar** | Model untuk still dan still dengan Character. Niche baru memakai **FLUX.2 Dev**. |
+| **Model video (Motion Clip)** | Model untuk Motion Clip. Niche baru memakai **Seedance 1.0 Pro Fast**. Pilih **Tanpa Motion Clip · Animated Still saja** kalau semua Scene cukup berupa Animated Still. |
+
+Kedua daftar dikelompokkan per provider. Judul kelompok menyebut akun yang sedang aktif, misalnya "fal.ai · akun aktif:
+Utama" atau "Google Gemini · akun aktif: Pribadi". Biaya model ditagih ke akun itu. Setiap pilihan menampilkan perkiraan
+biaya, misalnya "FLUX.2 Dev · ≈$0.29/video" atau "Seedance 1.0 Pro Fast · ≈$0.11/klip 5 dtk":
+
+- Model gambar: perkiraan untuk 10 still, 3 di antaranya dengan Character.
+- Model video: perkiraan per klip 5 detik.
+
+Di bawah daftar ada satu baris keterangan model terpilih, misalnya "Still biasa · Character lewat Seedream 4.5 Edit".
+
+| Kelompok | Model gambar | Model video |
+|---|---|---|
+| **fal.ai** | **FLUX.2 Dev**, **FLUX 1.1 Pro**, **FLUX 1.1 Pro Ultra**, **FLUX.1 Dev**, **FLUX.1 Schnell** (paling murah, kualitas terendah). Still dengan Character selalu dibuat oleh Seedream 4.5 Edit, apa pun model gambarnya. | **Seedance 1.0 Pro Fast** (720p, klip 2–12 detik), **Kling 2.1 Standard**, **Kling 2.1 Pro** (klip 5 atau 10 detik), **Hailuo 02 Standard** (klip 6 atau 10 detik). |
+| **Google Gemini** | **Nano Banana 2** (1K) dan **Nano Banana 2 · hemat** (0.5K, di-upscale ke 1080×1920). Still dengan Character juga dibuat oleh Nano Banana 2, dengan paling banyak 4 Character Reference. | **Omni Flash 360p** dan **Omni Flash 720p**. Klip dibuat sepanjang Scene, dibulatkan ke atas ke detik penuh, 3–15 detik. |
+
+Provider yang belum punya akun tersimpan tetap tampil, tetapi pilihannya tidak bisa dipilih dan judul kelompoknya berbunyi
+"Tambahkan akun di Pengaturan → API Keys". Model yang dipilih menentukan provider-nya: Niche dengan Nano Banana 2 dan Omni
+Flash tidak butuh akun fal.ai sama sekali. Niche yang sudah ada sebelum Google ditambahkan tetap memakai model pilihannya.
+Cara menyiapkan Google ada di [bagian 14](#14-google-gemini).
 
 **Suara Narator**: pilih penyedia dan suaranya sekaligus. Suara dikelompokkan per penyedia, dan hanya suara untuk bahasa
 Niche yang tampil:
@@ -622,11 +649,16 @@ Bulan dihitung dalam UTC, jadi bulan baru dimulai jam 07:00 WIB tanggal 1.
 |---|---|
 | **Bulan ini · …** | Total bulan ini dari Monthly Spending Limit, tanda **Peringatan di 80%**, dan **Proyeksi akhir bulan**. |
 | **Per Niche** | Biaya tiap Niche dan jumlah videonya bulan ini. |
-| **Per provider** | Biaya per provider: Anthropic, fal.ai, ElevenLabs, YouTube Data API, ditambah **Azure Speech · suara (gratis F0)** dan **Claude langganan · $0, estimasi di Pengaturan** kalau dipakai. Keduanya selalu $0. |
+| **Per provider** | Biaya per provider: Anthropic, fal.ai, Google Gemini, ElevenLabs, YouTube Data API, ditambah **Azure Speech · suara (gratis F0)** dan **Claude langganan · $0, estimasi di Pengaturan** kalau dipakai. Keduanya selalu $0. |
 | **Monthly Spending Limit** | Tempat mengubah batas. |
 | **Produksi bulan ini** | Production termahal bulan ini: **PRODUKSI**, **TERPAKAI** (dari Video Budget), dan **DOWNGRADE** (berapa Scene di-Downgrade). |
 
 Rincian biaya per langkah untuk satu Production ada di halaman Final Video (**Total biaya**).
+
+Biaya Google Gemini selalu dicatat dengan harga daftar Google, juga saat kredit Google AI Pro $10 yang membayarnya. Jadi
+Video Budget dan Monthly Spending Limit tetap berhati-hati, dan angka di halaman ini bisa lebih besar dari tagihan
+Google yang sebenarnya. Sisa kredit $10 tidak bisa dibaca studio: periksa di Google Cloud (lihat
+[bagian 14.2](#142-memeriksa-kredit-10-di-google-cloud)).
 
 ---
 
@@ -723,7 +755,7 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 |---|---|
 | **Review Gate menunggu** | Production menunggu di Idea, Story, Recording, atau Storyboard Gate. Idea dan Story bisa dijawab langsung dari chat. Untuk Recording Gate, pesannya "🎙️ Story siap direkam", dengan jumlah Line yang menunggu rekaman Anda. Jeda keputusan biaya, jeda Quality Check, dan "⏸ Kuota Claude habis" (sekali per waktu reset, berapa pun Production yang dijeda) juga dikirim lewat pilihan ini. |
 | **Final Video siap** | Dengan tombol **Unduh MP4** dan **Publish Kit**. |
-| **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. |
+| **Produksi gagal** | Dengan langkah yang gagal dan tombol **Coba lagi**. Kalau Production berhenti karena saldo provider habis, judulnya "⛔ Kredit habis" dan pesannya menyebut provider dan akunnya (lihat [bagian 13.4](#134-saat-kredit-akun-habis)). |
 | **Batas pengeluaran** | Saat 80% dan 100% Monthly Spending Limit. |
 | **Autopilot menyetujui** | Ringkasan harian gate yang disetujui Autopilot, dikirim setelah jam 20:00 WIB. |
 
@@ -773,6 +805,8 @@ gagal setelah 2× percobaan otomatis", dengan pesan error dan langkah yang gagal
 
 Production melanjutkan dari langkah yang gagal. Suara, still, dan visual yang sudah jadi dipakai ulang, tidak dibuat atau
 ditagih dua kali. Anda juga bisa menekan **Coba lagi** di notifikasi Telegram.
+
+Kalau badge-nya **Kredit habis**, saldo akun provider yang habis. Lihat [bagian 8.12](#812-kredit-habis).
 
 ### 8.2 Provider sedang bermasalah atau membatasi permintaan
 
@@ -847,14 +881,24 @@ Keys**.
 | Gejala | Artinya dan solusinya |
 |---|---|
 | **Dijeda · kuota Claude, lanjut pukul HH:MM** | Kuota langganan habis. Tidak perlu apa-apa; Production lanjut sendiri. Lihat [bagian 10.3](#103-saat-kuota-langganan-habis). |
-| Gagal dengan "Claude rejected the subscription token" | Token salah, dicabut, atau kedaluwarsa (berlaku 1 tahun). Buat token baru dengan `claude setup-token` dan tempel di **Pengaturan → Claude**, lalu **Coba lagi**. |
-| Gagal dengan "no Claude subscription token is saved" | Backend **Langganan** dipilih, tetapi token belum disimpan. Isi di **Pengaturan → Claude**, atau pilih **API key**. |
+| Gagal dengan "Claude rejected the subscription token" | Token aktif salah, dicabut, atau kedaluwarsa (berlaku 1 tahun). Buat token baru dengan `claude setup-token`, simpan di **Pengaturan → Claude** (**Ganti token**, atau **Tambah token** lalu **Aktifkan**), lalu **Coba lagi**. |
+| Gagal dengan "no Claude subscription token is saved" | Backend **Langganan** dipilih, tetapi token belum disimpan. Tambahkan di **Pengaturan → Claude**, atau pilih **API key**. |
+| **Kredit habis** dengan backend **API key** | Saldo akun Anthropic habis ("credit balance is too low"). Isi saldo di console.anthropic.com atau aktifkan akun Anthropic lain, lalu **Coba lagi** (lihat [bagian 13.4](#134-saat-kredit-akun-habis)). |
 | Gagal dengan "the Claude Code CLI is not installed" | CLI `claude` tidak ditemukan di server. Image Docker sudah memuatnya, jadi ini biasanya hanya terjadi saat studio dijalankan tanpa Docker: atur `CLAUDE_BIN` (lihat [Panduan Setup](setup.md#4-pengaturan-opsional)), atau pilih **API key**. |
 | Gagal dengan "Claude declined to write this" | Claude menolak menulis isi ini. Ubah Idea atau arahannya, lalu coba lagi. |
 
 ### 8.11 Masalah merekam suara
 
 Pesan saat merekam atau meng-upload take, dan artinya, ada di [bagian 12.9](#129-kalau-ada-masalah).
+
+### 8.12 Kredit habis
+
+Production berhenti dengan badge **Kredit habis**, dan kotaknya berjudul misalnya "fal.ai: saldo akun “Pribadi” habis".
+Provider menolak permintaan karena saldo atau kredit akun aktifnya habis. Studio tidak mencoba ulang sendiri dan tidak
+pindah akun atau provider sendiri.
+
+Isi saldo akun itu, atau aktifkan akun lain di **Pengaturan → API Keys**, lalu klik **Coba lagi dari <langkah>**.
+Langkah lengkapnya ada di [bagian 13.4](#134-saat-kredit-akun-habis).
 
 ---
 
@@ -950,31 +994,45 @@ Langkah ini dilakukan sekali di laptop Anda, bukan di server. Server tidak perlu
 
 3. Browser terbuka. Login dengan akun Claude Pro/Max Anda.
 4. Terminal menampilkan token yang diawali `sk-ant-oat01-`. Token ini berlaku **1 tahun**. Salin token itu.
-5. Di studio, buka **Pengaturan → Claude**, pastikan **Langganan (Claude CLI)** terpilih, lalu tempel token di kolom
-   **Token langganan**.
-6. Klik **Tes & Simpan**.
+5. Di studio, buka **Pengaturan → Claude** dan pastikan **Langganan (Claude CLI)** terpilih. Di bagian **Token
+   langganan**, klik **Tambah token** (kalau belum ada token, formnya langsung terbuka).
+6. Di form **Token baru · akun Claude**, isi **Nama akun** (hanya untuk Anda, misalnya Pribadi atau Kantor), tempel token
+   di **Token langganan**, lalu klik **Tes & simpan**.
 
 Studio mengetes token dengan satu panggilan kecil ke Claude sebelum menyimpannya:
 
-- Kalau berhasil, muncul "Token langganan valid dan tersimpan (terenkripsi)." Setelah itu hanya 4 karakter terakhir token
+- Kalau berhasil, muncul "Token <nama> valid dan tersimpan (terenkripsi)." Setelah itu hanya 4 karakter terakhir token
   yang tampil, dan token tidak bisa dibaca lagi dari layar.
-- Kalau Claude menolak, muncul "Claude menolak token ini (…). Jalankan lagi claude setup-token lalu tempel tokennya."
-  Token tidak disimpan.
+- Kalau Claude menolak, muncul "Claude menolak token ini (…). Tidak ada yang disimpan." Jalankan lagi `claude
+  setup-token` dan tempel token barunya.
 - Kalau token belum bisa dites (misalnya Claude sedang tidak bisa dihubungi), token juga belum disimpan. Coba lagi nanti.
 
-Badge di samping token:
+Setiap token adalah satu Provider Account Claude. Anda bisa menyimpan beberapa token, satu per akun Claude, dan tepat satu
+yang **Aktif**. Token aktif dipakai semua langkah Claude; sisanya disimpan untuk dipakai nanti. Token pertama langsung
+aktif. Token yang sudah tersimpan sebelum fitur akun ada menjadi akun **Utama**.
+
+Setiap baris token menampilkan namanya, "Ditambahkan <tanggal> · berlaku s.d. <tanggal>" (tanggal ditambahkan plus satu
+tahun), dan badge:
 
 | Badge | Artinya |
 |---|---|
-| **Belum diisi** | Belum ada token. Selama backend Langganan terpilih, langkah yang memakai Claude akan gagal. |
-| **Mengetes…** | Token sedang dites. |
-| **Valid · dites <tanggal>** | Token tersimpan dan berhasil dites pada tanggal itu. |
-| **Ditolak** | Token yang baru Anda tempel ditolak dan tidak disimpan. |
-| **Kuota habis · reset <jam>** | Token berlaku, tetapi kuota langganan sedang habis (bagian 10.3). |
+| **Aktif** | Token ini yang dipakai sekarang. |
+| **Valid** | Token tersimpan dan berhasil dites. |
+| **Batas tercapai · reset <jam> WIB** | Token berlaku, tetapi batas pemakaian akun Claude itu sedang habis (bagian 10.3). |
+| **Tidak terbaca** | Token tersimpan tetapi tidak bisa dibuka lagi oleh studio. Simpan ulang dengan **Ganti token**. |
 
-Untuk mengganti token, klik **Ganti**, tempel token baru, lalu **Tes & Simpan**. Buat token baru sebelum setahun lewat.
-Token yang kedaluwarsa atau dicabut membuat Production gagal dengan pesan "Claude rejected the subscription token": buat
-token baru, simpan, lalu klik **Coba lagi** di Production itu.
+Tombol di setiap baris:
+
+- **Aktifkan**: menjadikan token itu aktif. Muncul "Akun <nama> aktif. Langkah Claude berikutnya memakai token ini;
+  produksi yang menunggu kuota langsung lanjut."
+- **Ganti token**: mengganti nama akun, dan kalau diisi, tokennya. Token baru dites dulu sebelum disimpan. Kosongkan kolom
+  token kalau hanya mengganti nama.
+- Ikon tempat sampah: menghapus token, setelah Anda konfirmasi. Token aktif tidak bisa dihapus selama masih ada token
+  lain: aktifkan token lain dulu.
+
+Buat token baru sebelum setahun lewat. Token yang kedaluwarsa atau dicabut membuat Production gagal dengan pesan "Claude
+rejected the subscription token": buat token baru, simpan dengan **Ganti token** (atau tambahkan dan aktifkan), lalu
+klik **Coba lagi** di Production itu.
 
 ### 10.2 Biaya lewat langganan
 
@@ -995,15 +1053,21 @@ Paket Claude punya batas pemakaian per jendela waktu. Kalau batas itu tercapai d
   studio mencoba lagi setelah 1 jam.
 - Telegram mengirim "⏸ Kuota Claude habis" sekali per waktu reset, berapa pun Production yang dijeda (lewat pilihan
   **Review Gate menunggu**).
-- Tab Claude menampilkan "Kuota langganan habis · reset …".
+- Tab Claude menampilkan "Batas pemakaian akun “<nama>” tercapai · reset <jam>".
 - Studio **tidak pernah** pindah ke API key sendiri, jadi tidak ada tagihan tak terduga.
 
 Production yang dijeda karena kuota tetap memakai satu dari 2 giliran berjalan. Production lain bisa menunggu dengan
 status **Antre** sampai jeda selesai.
 
-Tidak ada yang perlu Anda lakukan. Kalau tidak mau menunggu, pindah ke API key (bagian 10.4) untuk Production
-berikutnya. Production yang sudah dijeda tetap menunggu sampai jam yang tertulis, lalu lanjut dengan backend yang
-terpilih saat itu.
+Tidak ada yang perlu Anda lakukan. Kalau tidak mau menunggu:
+
+- **Aktifkan token akun Claude lain** di **Pengaturan → Claude**. Production yang menunggu kuota langsung lanjut dengan
+  akun itu, selama batas akun itu sendiri tidak sedang habis. Mengganti token akun aktif dengan token yang berlaku juga
+  melanjutkannya.
+- Atau pindah ke API key (bagian 10.4) untuk Production berikutnya. Production yang sudah dijeda tetap menunggu sampai
+  jam yang tertulis, lalu lanjut dengan backend yang terpilih saat itu.
+
+Studio tidak pernah pindah ke token lain sendiri.
 
 ### 10.4 Pindah ke API key
 
@@ -1023,15 +1087,15 @@ langkah itu terus gagal dengan backend Langganan sementara token **Valid**, paka
 
 ## 11. Mode hemat
 
-fal.ai tidak bisa diganti dengan Claude: Claude hanya membuat teks, bukan gambar atau video. Yang bisa dilakukan adalah
-memilih pengaturan termurah. "Mode hemat" bukan tombol, melainkan kombinasi pengaturan di bawah ini. Semuanya diatur per
+Claude hanya membuat teks, bukan gambar atau video. Gambar dan video dibuat oleh fal.ai atau Google Gemini, dan yang
+bisa dilakukan adalah memilih model termurahnya. "Mode hemat" bukan tombol, melainkan kombinasi pengaturan di bawah ini. Semuanya diatur per
 Niche, kecuali backend Claude yang berlaku untuk semua Niche. Anda bisa membuat satu Niche hemat dan Niche lain tetap
 dengan kualitas penuh.
 
 | Pengaturan | Di mana | Yang dihemat | Yang dikorbankan |
 |---|---|---|---|
 | Semua Scene Animated Still | Niche → **Gaya & Suara** → **Model video**, atau Video Budget rendah | Motion Clip, biaya terbesar | Tidak ada gerakan dari model video, hanya gerak kamera |
-| **FLUX.1 Schnell · paling murah** | Niche → **Gaya & Suara** → **Model gambar** | Still Storyboard | Detail dan kerapian gambar |
+| Model gambar dan video murah: **FLUX.2 Dev** + **Seedance 1.0 Pro Fast** di fal.ai, atau **Nano Banana 2 · hemat** + **Omni Flash 360p** di Google | Niche → **Gaya & Suara** → **Model gambar** dan **Model video (Motion Clip)** | Still Storyboard, still Character, dan Motion Clip | Sedikit kualitas; dengan Google, resolusi |
 | **Hanya library lokal** | Niche → **Musik & SFX** | Musik ElevenLabs | Musik tidak dibuat khusus untuk Story |
 | Sound Effect mati | Niche → **Musik & SFX** | Sound Effect ElevenLabs | Tidak ada Sound Effect |
 | Suara Azure | Niche → **Gaya & Suara** → **Suara Narator** | Suara ElevenLabs | Pilihan suara sedikit, kuota bulanan |
@@ -1059,17 +1123,51 @@ semua Scene sudah Animated Still, Production dijeda untuk keputusan biaya, juga 
 Yang dikorbankan: Animated Still adalah satu gambar dengan gerak kamera. Tidak ada orang yang bergerak, api yang menyala,
 atau air yang mengalir. Untuk Niche cerita atau fakta dengan narasi kuat, ini biasanya cukup.
 
-### 11.2 Model gambar FLUX.1 Schnell
+### 11.2 Model gambar dan video murah
 
-Di tab **Gaya & Suara**, pilih **Model gambar (fal.ai)** = **FLUX.1 Schnell · paling murah**. Satu still 1080×1920
-dengan Schnell kurang dari 1 sen, sedangkan dengan FLUX 1.1 Pro sekitar 8 sen.
+Ada dua setelan murah. Keduanya dipilih di tab **Gaya & Suara** (lihat
+[bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)).
 
-Yang dikorbankan: gambar kurang detail, dan cacat seperti tangan rusak atau teks kacau lebih sering muncul. Akibatnya
-Quality Check lebih sering gagal, dan still harus dibuat ulang (lihat [bagian 4.7](#47-jeda-quality-check)).
+**fal.ai murah** (default untuk Niche baru):
 
-Yang tidak ikut murah: still Scene yang menampilkan Character selalu dibuat dengan model khusus untuk gambar dengan
-referensi (FLUX Kontext), apa pun model gambar Niche, sekitar 8 sen per still. Character Reference baru juga ada biayanya.
-Niche yang paling hemat hanya memakai Narrator, tanpa Character yang berbicara.
+- **Model gambar** = **FLUX.2 Dev**: sekitar 2,4 sen per still 1080×1920.
+- Still yang menampilkan Character dibuat oleh **Seedream 4.5 Edit**, otomatis untuk semua model gambar fal.ai: 4 sen per
+  still, dengan paling banyak 10 Character Reference.
+- **Model video** = **Seedance 1.0 Pro Fast**: sekitar 11 sen per klip 5 detik (720p).
+
+**Google, dibayar kredit Google AI Pro**:
+
+- **Model gambar** = **Nano Banana 2 · hemat** (0.5K): 4,5 sen per still, termasuk still dengan Character.
+- **Model video** = **Omni Flash 360p**: 2,3 sen per detik, sekitar 12 sen per klip 5 detik.
+- Selama kredit $10 per bulan masih ada, Google yang membayarnya, bukan Anda. Setelah kredit habis, setelan ini lebih
+  mahal daripada fal.ai murah. Cara menyiapkannya ada di [bagian 14](#14-google-gemini).
+
+**Biaya per video** dengan harga daftar, untuk 10 still (3 dengan Character), dan untuk 10 still ditambah 3 Motion Clip
+5 detik. Harga dibaca dari halaman harga resmi fal.ai dan Google pada **2026-12-06**
+([image-video-providers.md](research/image-video-providers.md), [gemini-media.md](research/gemini-media.md)). Harga
+provider sering berubah; perkiraan terbaru selalu tampil di daftar model Niche.
+
+| Setelan | Still saja | Dengan 3 Motion Clip |
+|---|---|---|
+| fal.ai sebelum pembaruan ini (FLUX 1.1 Pro + FLUX Kontext untuk Character + Kling 2.1 Standard) | $0.80 | $1.64 |
+| fal.ai murah (FLUX.2 Dev + Seedream 4.5 Edit + Seedance 1.0 Pro Fast) | $0.29 | $0.61 |
+| Google 1K + Omni Flash 360p | $0.67 | $1.02 |
+| Google 0.5K + Omni Flash 360p | $0.45 | $0.80 |
+
+Biaya Google dicatat dengan harga daftar ini di Video Budget dan Monthly Spending Limit, meski kredit $10 yang
+membayarnya (lihat [bagian 5.5](#55-halaman-pengeluaran-pengeluaran)).
+
+Masih ada yang lebih murah untuk still biasa: **FLUX.1 Schnell** (paling murah, kualitas terendah), kurang dari 1 sen
+per still. Still dengan Character tetap dibuat oleh Seedream 4.5 Edit.
+
+Yang dikorbankan:
+
+- Model murah lebih sering menghasilkan cacat seperti tangan rusak atau teks kacau, terutama FLUX.1 Schnell. Akibatnya
+  Quality Check lebih sering gagal, dan still harus dibuat ulang (lihat [bagian 4.7](#47-jeda-quality-check)).
+- **Nano Banana 2 · hemat** dibuat di 0.5K (384×688 untuk 9:16) lalu di-upscale ke 1080×1920, dan **Omni Flash 360p**
+  juga beresolusi rendah. Hasilnya kurang tajam di Final Video 1080p. Nano Banana 2 (1K) lebih tajam, $0.67 per video.
+- Character Reference baru juga ada biayanya. Niche yang paling hemat hanya memakai Narrator, tanpa Character yang
+  berbicara.
 
 ### 11.3 Background Music dari library lokal
 
@@ -1142,8 +1240,8 @@ Yang dikorbankan: saat kuota paket habis, Production dijeda sampai kuota di-rese
 
 ### 11.7 Yang tetap berbayar
 
-Dengan semua pengaturan di atas, biaya yang tersisa hampir hanya dari fal.ai: satu still per Scene, still yang dibuat
-ulang, dan Character Reference. Production yang hanya memakai Narrator biasanya habis beberapa sen saja. Lihat
+Dengan semua pengaturan di atas, biaya yang tersisa hampir hanya dari model gambar (fal.ai atau Google): satu still per
+Scene, still yang dibuat ulang, dan Character Reference. Production yang hanya memakai Narrator biasanya habis beberapa sen saja. Lihat
 rinciannya di **Total biaya** di halaman Final Video dan di halaman **Pengeluaran**.
 
 ---
@@ -1373,6 +1471,212 @@ tidak memanggil ElevenLabs dan tidak ditagih.
 
 ---
 
+## 13. Provider Account: beberapa akun per provider
+
+Sebuah **Provider Account** adalah satu set kredensial bernama yang tersimpan untuk satu provider: API key-nya, ditambah
+region untuk Azure Speech. Setiap provider di tab **API Keys** bisa menyimpan beberapa akun, misalnya "Pribadi" dan
+"Kantor". Tepat satu akun per provider yang **Aktif**, dan semua panggilan ke provider itu memakai akun aktif. Token
+langganan Claude juga disimpan sebagai akun, di tab **Claude** (lihat [bagian 10.1](#101-menghubungkan-langganan)).
+Telegram tetap satu bot saja.
+
+Gunanya: pindah ke akun lain saat saldo satu akun habis atau batas pemakaiannya tercapai, tanpa mengetik ulang key.
+
+Hanya Anda yang memindahkan akun. Studio **tidak pernah** pindah akun atau provider sendiri, baik saat kredit habis,
+batas pemakaian tercapai, maupun saat ada error.
+
+### 13.1 Melihat akun
+
+Buka **Pengaturan**, tab **API Keys** (`/pengaturan`).
+
+- Provider dengan **satu akun** tampil sebagai satu baris, misalnya "1 akun · Utama · gambar & video generatif", dengan
+  key tersamar dan badge-nya. Klik **Kelola akun** untuk membuka daftar akunnya. Provider tanpa akun menampilkan tombol
+  **Isi**: key yang disimpan di situ menjadi akun **Utama**.
+- Provider dengan **beberapa akun** langsung tampil sebagai kelompok: nama provider, jumlah akun, tombol **Tambah
+  akun**, lalu satu baris per akun.
+
+Setiap baris akun menampilkan nama akun, key tersamar, "Ditambahkan <tanggal>" (dengan region untuk Azure), dan badge:
+
+| Badge | Artinya |
+|---|---|
+| **Aktif** | Akun ini yang dipakai sekarang. |
+| **Valid** | Key berhasil dites saat disimpan. |
+| **Kuota …%** | Key berlaku, tetapi saat dites 80% atau lebih kuotanya sudah terpakai (ElevenLabs), atau kuota harian YouTube sudah habis. |
+| **Tidak terbaca** | Key tersimpan tetapi tidak bisa dibuka lagi oleh studio. Simpan ulang dengan **Ganti key**. |
+
+Key yang sudah tersimpan sebelum fitur akun ada otomatis menjadi akun aktif bernama **Utama**. Tidak ada yang perlu
+diisi ulang.
+
+### 13.2 Menambah akun
+
+1. Klik **Kelola akun** di baris provider (atau langsung **Tambah akun** kalau daftar akunnya sudah terbuka).
+2. Klik **Tambah akun**. Form **Akun baru · <provider>** terbuka.
+3. Isi **Nama akun** (hanya untuk Anda, misalnya Pribadi atau Kantor, paling banyak 40 karakter). Nama tidak boleh sama
+   dengan akun lain di provider yang sama, besar-kecil huruf tidak dibedakan.
+4. Tempel key di **API key**. Untuk Azure Speech, isi juga **Region**.
+5. Klik **Tes & simpan**.
+
+Key dites ke provider sebelum disimpan, sama seperti di setup:
+
+- Kalau benar, muncul "Akun <nama> valid dan tersimpan (terenkripsi)."
+- Kalau ditolak, muncul "<provider> menolak API key ini (…). Tidak ada yang disimpan."
+- Kalau provider tidak bisa dihubungi, muncul "<provider> tidak bisa dihubungi (…). API key belum disimpan, coba lagi."
+
+Akun pertama sebuah provider langsung aktif. Akun berikutnya disimpan tidak aktif sampai Anda mengaktifkannya.
+
+### 13.3 Mengaktifkan, mengganti, dan menghapus akun
+
+| Tombol | Hasilnya |
+|---|---|
+| **Aktifkan** (atau klik lingkaran di kiri baris) | Akun itu menjadi aktif. Muncul "Akun <nama> aktif. Panggilan <provider> berikutnya memakai akun ini." Berlaku untuk panggilan berikutnya, juga di Production yang sedang berjalan. Panggilan yang sudah berjalan diselesaikan dengan akun lama. |
+| **Ganti key** | Mengganti nama akun, dan kalau diisi, key-nya. Key baru dites dulu sebelum disimpan. Kosongkan kolom key kalau hanya mengganti nama. |
+| Ikon tempat sampah | Meminta konfirmasi "Hapus akun <nama>? API key-nya dihapus dari studio.", lalu **Hapus** atau **Batal**. |
+
+Akun aktif tidak bisa dihapus selama provider itu masih punya akun lain: muncul "Akun aktif tidak bisa dihapus selama
+masih ada akun lain. Aktifkan akun lain dulu." Akun terakhir boleh dihapus, tetapi setelah itu model provider tersebut
+tidak bisa dipakai sampai Anda menambah akun lagi.
+
+Akun aktif berlaku untuk semua Niche. Tidak ada pilihan akun per Niche atau per Production. Di Niche editor, judul
+kelompok model menyebut akun yang aktif, misalnya "fal.ai · akun aktif: Kantor" (lihat
+[bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)).
+
+### 13.4 Saat kredit akun habis
+
+Kalau provider menolak permintaan karena saldo atau kredit akun aktifnya habis, misalnya fal.ai "Exhausted balance",
+prepaid Google yang kosong atau batas belanja Google, saldo Anthropic (backend API key) yang habis, atau kuota
+ElevenLabs:
+
+- Production berhenti di langkah itu dengan badge **Kredit habis**. Tidak ada percobaan ulang otomatis, jadi tidak ada
+  panggilan yang terbuang.
+- Kotak di halaman Production berjudul, misalnya, "fal.ai: saldo akun “Pribadi” habis". Di bawahnya ada pesan dari
+  provider dan tempat berhentinya, misalnya "langkah: storyboard · Scene 4 dari 9".
+- Telegram mengirim "⛔ Kredit habis" dengan provider, akun, dan tombol **Coba lagi** (lewat pilihan **Produksi gagal**).
+- Studio tidak pindah akun atau provider sendiri.
+
+Yang perlu Anda lakukan:
+
+1. Isi saldo akun itu di situs provider, **atau** buka **Pengaturan → API Keys** (tombol **Buka API Keys** di kotak itu)
+   dan klik **Aktifkan** di akun lain.
+2. Kembali ke Production dan klik **Coba lagi dari <langkah>**, atau **Coba lagi** di Telegram.
+
+Production lanjut dari Scene dan langkah yang sama dengan akun yang aktif saat itu. Still dan klip yang sudah jadi tidak
+dibuat atau ditagih ulang.
+
+Batas per menit atau per hari dari provider (rate limit) bukan "Kredit habis": studio tetap mencoba lagi sendiri (lihat
+[bagian 8.2](#82-provider-sedang-bermasalah-atau-membatasi-permintaan)). Batas pemakaian langganan Claude juga bukan:
+Production dijeda dan lanjut sendiri (lihat [bagian 10.3](#103-saat-kuota-langganan-habis)).
+
+---
+
+## 14. Google Gemini
+
+Kalau Anda berlangganan **Google AI Pro**, studio bisa membuat still dan Motion Clip dengan Google Gemini, dibayar dari
+kredit bulanan Google, bukan dari saldo fal.ai:
+
+- **Nano Banana 2** membuat still dan still dengan Character (paling banyak 4 Character Reference).
+- **Omni Flash** membuat Motion Clip dari still Scene.
+
+Google AI Pro memberi **kredit "GenAI and Cloud" $10 per bulan** lewat Google Developer Program. Kredit ini bisa membayar
+Gemini API. Kredit Flow dan aplikasi Gemini tidak bisa dipakai, karena keduanya tidak punya API. Kredit selamat datang
+Google Cloud $300 juga tidak berlaku untuk Gemini API. Model gambar dan video Gemini tidak punya tier gratis.
+
+Semua fakta Google di bab ini dibaca dari dokumentasi resmi Google pada **2026-12-06**
+([gemini-media.md](research/gemini-media.md)). Studio belum pernah dicoba dengan key Google sungguhan. Yang belum pasti
+ditandai **Belum dipastikan**. Nama menu di situs Google bisa berbeda dari yang tertulis di sini.
+
+### 14.1 Menghubungkan Google AI Pro ke Google Developer Program
+
+1. Buka halaman Google Developer Program (developers.google.com/program), masuk dengan akun Google yang berlangganan
+   Google AI Pro, lalu bergabung dengan program itu.
+2. Di halaman paket dan manfaat program (developers.google.com/program/plans-and-pricing), cari manfaat "$10 GenAI and
+   Cloud monthly credit" untuk Google AI Pro, lalu klaim kreditnya ke akun penagihan (billing account) Google Cloud Anda.
+
+**Belum dipastikan**: langkah dan nama tombol persisnya untuk mengklaim kredit. Langkah di atas mengikuti halaman paket
+program, bukan percobaan sungguhan.
+
+### 14.2 Memeriksa kredit $10 di Google Cloud
+
+Buka Google Cloud Console (console.cloud.google.com), pilih menu **Billing** untuk akun penagihan yang menerima kredit,
+lalu buka bagian **Credits**. Kredit Developer Program seharusnya tercantum di sana dengan sisa saldonya.
+
+Studio tidak bisa membaca sisa kredit ini, karena Google tidak menampilkannya lewat Gemini API. Halaman **Pengeluaran**
+mencatat biaya Google dengan harga daftar, jadi gunakan Google Cloud Console untuk melihat sisa kredit yang sebenarnya.
+
+### 14.3 Kemungkinan harus isi saldo prabayar dulu
+
+Dokumentasi penagihan Google menyebut bahwa pengguna prabayar (prepay) harus membeli saldo prabayar dulu sebelum kredit
+Google Cloud yang memenuhi syarat dipakai. Setelah itu kredit dipakai lebih dulu, baru saldo prabayar.
+
+**Belum dipastikan**:
+
+- apakah kredit Developer Program termasuk kredit yang "memenuhi syarat",
+- berapa pembelian saldo prabayar minimum.
+
+Keduanya diperiksa saat uji coba langsung dengan key sungguhan. Kalau Google meminta isi saldo prabayar sebelum Gemini
+API bisa dipakai, isi jumlah terkecil yang diizinkan.
+
+Saat saldo prabayar Google habis, Google menolak permintaan dan Production berhenti dengan **Kredit habis** (lihat
+[bagian 13.4](#134-saat-kredit-akun-habis)). Batas belanja (spend cap) yang tercapai juga dianggap kredit habis.
+
+### 14.4 Membuat API key Gemini
+
+1. Buka Google AI Studio (aistudio.google.com) dengan akun Google yang sama, lalu buka menu **API keys**.
+2. Buat API key baru di project Google Cloud yang tertaut ke akun penagihan dengan kredit tadi.
+3. Salin key-nya.
+
+Google menyebut bahwa sejak 2026-05-28 key baru adalah "auth key", dan Gemini API menolak key standar yang tidak
+dibatasi (unrestricted). Kalau studio menolak key Anda, periksa pengaturan key di AI Studio. **Belum dipastikan**: pesan
+persis yang muncul untuk key seperti itu.
+
+### 14.5 Menambahkan key sebagai Provider Account
+
+1. Buka **Pengaturan → API Keys**. Cari baris **Google Gemini** ("Gambar & Motion Clip (Nano Banana 2, Omni
+   Flash) · kredit Google AI Pro $10/bln").
+2. Kalau belum ada akun, klik **Isi**, tempel key, lalu **Tes & Simpan**. Key menjadi akun **Utama**. Untuk akun Google
+   kedua, klik **Kelola akun**, lalu **Tambah akun** (lihat [bagian 13.2](#132-menambah-akun)); kolom key-nya bertanda
+   "AIza…".
+3. Studio mengetes key dengan panggilan yang tidak membuat apa pun (daftar model Gemini). Key yang ditolak tidak
+   disimpan.
+
+Google Gemini tidak wajib. Tanpa key Google, model Google tetap tampil di Niche editor tetapi tidak bisa dipilih.
+
+### 14.6 Memilih Nano Banana 2 dan Omni Flash per Niche
+
+Buka Niche, tab **Gaya & Suara** (lihat [bagian 3.2](#32-tab-gaya--suara-nichenomorgaya-suara)):
+
+| Kolom | Pilihan Google | Harga daftar (2026-12-06) |
+|---|---|---|
+| **Model gambar** | **Nano Banana 2** (1K) | $0.067 per still, sekitar $0.67 per video (10 still) |
+| | **Nano Banana 2 · hemat** (0.5K, di-upscale ke 1080×1920) | $0.045 per still, sekitar $0.45 per video |
+| **Model video (Motion Clip)** | **Omni Flash 360p** | $0.023 per detik, sekitar $0.12 per klip 5 detik |
+| | **Omni Flash 720p** | $0.07 per detik, sekitar $0.35 per klip 5 detik |
+
+Klik **Simpan**. Pilihan ini hanya berlaku untuk Niche itu: Niche lain boleh tetap memakai fal.ai. Klip Omni Flash dibuat
+sepanjang Scene, dibulatkan ke atas ke detik penuh, paling pendek 3 dan paling panjang 15 detik, jadi Anda hanya
+membayar detik yang dipakai. Still dan klip Google melewati Quality Check, Storyboard Gate, percobaan ulang, dan
+penggabungan yang sama seperti fal.ai.
+
+Model gambar dan model video boleh dari provider berbeda, misalnya Nano Banana 2 untuk still dan Seedance 1.0 Pro Fast
+untuk Motion Clip. Dengan Nano Banana 2 dan Omni Flash (atau tanpa Motion Clip), Niche itu tidak butuh akun fal.ai.
+
+### 14.7 Berapa video yang dibayar kredit $10
+
+Dengan harga daftar per 2026-12-06, untuk video dengan 10 still (3 dengan Character):
+
+| Setelan | Per video | Kredit $10 cukup untuk |
+|---|---|---|
+| Nano Banana 2 (1K), semua Scene Animated Still | $0.67 | sekitar **15 video** |
+| Nano Banana 2 · hemat (0.5K), semua Scene Animated Still | $0.45 | sekitar 22 video |
+| Nano Banana 2 (1K) + 3 klip Omni Flash 360p 5 detik | $1.02 | sekitar 9 video |
+| Nano Banana 2 · hemat (0.5K) + 3 klip Omni Flash 360p 5 detik | $0.80 | sekitar 12 video |
+| Nano Banana 2 (1K) + 3 klip Omni Flash 720p 5 detik | $1.72 | sekitar 5 video |
+
+Still yang dibuat ulang karena Quality Check dan Character Reference baru ikut memakai kredit, jadi jumlah sebenarnya
+bisa lebih sedikit. Setelah kredit habis, Google lebih mahal daripada setelan fal.ai murah ($0.29 / $0.61 per video,
+lihat [bagian 11.2](#112-model-gambar-dan-video-murah)). Pindahkan Niche ke model fal.ai sampai kredit bulan berikutnya
+masuk.
+
+---
+
 ## Daftar istilah
 
 | Istilah | Arti |
@@ -1415,3 +1719,4 @@ tidak memanggil ElevenLabs dan tidak ditagih.
 | **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
 | **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. Recording Gate juga ditampilkan bersama Review Gate, tetapi tidak bisa di-Autopilot. |
 | **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |
+| **Provider Account** | Satu set kredensial bernama yang tersimpan untuk satu provider (key, dan region kalau perlu), misalnya akun fal.ai "Kantor" atau token langganan Claude. Satu provider bisa punya beberapa; tepat satu yang aktif dan dipakai semua panggilan, dan hanya Operator yang memindahkannya. |
