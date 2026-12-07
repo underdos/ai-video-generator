@@ -11,7 +11,7 @@ use base64::Engine as _;
 use providers::claude::ClaudeQualityCheck;
 use providers::keys::{HttpKeyValidator, KeyValidator, ProviderAccountId, ProviderEndpoints};
 use providers::openai_compat::{
-    Client, CustomLlmAccount, Endpoint, OpenAiCompatQuality, VisionCheck,
+    Client, CustomLlmAccount, Endpoint, OpenAiCompatModel, VisionCheck,
 };
 use providers::quality::{QualityChecker, QualityRequest, QualitySubject, Verdict};
 use providers::{BoxFuture, Cost, KeyStore, Media, Provider, ProviderError, Tokens};
@@ -46,8 +46,8 @@ impl KeyStore for Keys {
     }
 }
 
-fn checker(server: &MockServer) -> OpenAiCompatQuality {
-    OpenAiCompatQuality::new(Arc::new(Keys {
+fn checker(server: &MockServer) -> OpenAiCompatModel {
+    OpenAiCompatModel::new(Arc::new(Keys {
         base_url: Some(server.uri()),
     }))
 }
@@ -275,7 +275,7 @@ async fn an_answer_that_is_not_a_verdict_is_retryable() {
 
 #[tokio::test]
 async fn a_server_that_refuses_the_connection_is_retryable() {
-    let checker = OpenAiCompatQuality::new(Arc::new(Keys {
+    let checker = OpenAiCompatModel::new(Arc::new(Keys {
         base_url: Some("http://127.0.0.1:9".into()),
     }));
 
@@ -292,7 +292,7 @@ async fn a_server_that_refuses_the_connection_is_retryable() {
 
 #[tokio::test]
 async fn without_an_account_the_check_refuses_without_calling() {
-    let checker = OpenAiCompatQuality::new(Arc::new(Keys { base_url: None }));
+    let checker = OpenAiCompatModel::new(Arc::new(Keys { base_url: None }));
 
     let error = checker.check(&still()).await.unwrap_err();
 

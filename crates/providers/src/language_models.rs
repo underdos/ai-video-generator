@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use crate::claude::ClaudeBackends;
-use crate::openai_compat::{OpenAiCompatQuality, OpenAiCompatWriter};
+use crate::openai_compat::OpenAiCompatModel;
 use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::stand_in::Unavailable;
@@ -156,16 +156,15 @@ impl LanguageModels {
     /// `keys`.
     pub fn on_claude(keys: Arc<dyn KeyStore>, claude: ClaudeBackends) -> Self {
         let claude = Arc::new(claude);
-        let custom_writer = OpenAiCompatWriter::new(keys.clone());
-        let custom_quality = OpenAiCompatQuality::new(keys.clone());
+        let custom = Arc::new(OpenAiCompatModel::new(keys.clone()));
         Self::new(keys)
             .writing(Routes {
                 claude: claude.clone(),
-                custom_llm: Arc::new(custom_writer),
+                custom_llm: custom.clone(),
             })
             .quality(Routes {
                 claude,
-                custom_llm: Arc::new(custom_quality),
+                custom_llm: custom,
             })
     }
 

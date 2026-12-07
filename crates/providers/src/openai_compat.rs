@@ -6,13 +6,14 @@
 //! `POST {base}/chat/completions` with a JSON schema in `response_format`,
 //! and images as `image_url` [`Part`]s. [`Client::check`] tests an
 //! [`Endpoint`] before its account is saved, and [`Client::check_vision`]
-//! before Quality Check moves to it; the Writer and Quality Check adapters
-//! build their requests on [`Client::chat`].
+//! before Quality Check moves to it. [`OpenAiCompatModel`] is the Writer
+//! and the Quality Check on the active account, built on [`Client::chat`].
 //!
 //! The base URL always ends in `/v1` ([`normalise_base_url`]). Private and
 //! loopback addresses are allowed: the server is the Operator's own. An
 //! endpoint without an API key sends no `Authorization` header.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::StatusCode;
@@ -27,8 +28,11 @@ use crate::{Billed, Cost, KeyStore, Media, Provider, ProviderError, Tokens};
 mod quality;
 mod writer;
 
-pub use quality::{OpenAiCompatQuality, VisionCheck};
-pub use writer::{OpenAiCompatWriter, WRITER_TIMEOUT};
+pub use quality::VisionCheck;
+
+/// How long one Penulisan call or Quality Check may take: models on the
+/// Operator's own server can be slow.
+pub const TIMEOUT: Duration = Duration::from_secs(600);
 
 /// How long one call of [`Client::check`] may take (each of its two).
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -156,7 +160,6 @@ pub struct CustomLlmAccount {
 pub enum Role {
     System,
     User,
-    Assistant,
 }
 
 /// One message of a chat.
@@ -329,10 +332,12 @@ pub enum CallError {
     InvalidResponse { reason: String },
 }
 
-impl From<CallError> for ProviderError {
-    fn from(error: CallError) -> Self {
-        let message = error.to_string();
-        match error {
+impl CallError {
+    /// The error this failed call is, worded `message`: a refused key is
+    /// fatal; no answer, or one that can't be read, is retryable; another
+    /// status counts as that status.
+    fn into_provider_error(self, message: String) -> ProviderError {
+        match self {
             CallError::Rejected { .. } => ProviderError::fatal(message),
             CallError::Unreachable { .. } | CallError::InvalidResponse { .. } => {
                 ProviderError::retryable(message)
@@ -342,6 +347,13 @@ impl From<CallError> for ProviderError {
                 Err(_) => ProviderError::fatal(message),
             },
         }
+    }
+}
+
+impl From<CallError> for ProviderError {
+    fn from(error: CallError) -> Self {
+        let message = error.to_string();
+        error.into_provider_error(message)
     }
 }
 
@@ -541,70 +553,101 @@ impl Default for Client {
     }
 }
 
-/// One call for `task` on the active LLM Custom account in `keys`: sends
-/// `request`, reads the answer as JSON and `parse`s it, and bills it at $0
-/// under [`Provider::CustomLlm`] with the tokens the server reports. An
-/// answer that `parse` refuses is retryable, like a server that is down or
-/// too slow; a refused key or request is fatal. Every error names the
-/// account.
-async fn ask<T>(
-    client: &Client,
-    keys: &dyn KeyStore,
-    task: LanguageTask,
-    request: &ChatRequest,
-    parse: impl FnOnce(&Value) -> Option<T>,
-) -> Result<Billed<T>, ProviderError> {
-    let account = keys.custom_llm().await?.ok_or_else(|| {
-        ProviderError::fatal(format!(
-            "Belum ada akun LLM Custom aktif: tambahkan di Pengaturan → API Keys, \
-             atau pindahkan {} ke Claude",
-            task.name()
-        ))
-    })?;
-    let tag = |error: ProviderError| error.on_account(Some(account.id));
-    let reply = client
-        .chat(&account.endpoint, request)
-        .await
-        .map_err(|error| tag(call_failed(&account, error)))?;
-    let value = reply
-        .json::<Value>()
-        .ok()
-        .and_then(|json| parse(&json))
-        .ok_or_else(|| tag(not_json(&account)))?;
-    let tokens = Tokens {
-        prompt: reply.usage.prompt_tokens,
-        completion: reply.usage.completion_tokens,
-    };
-    Ok(Billed::new(value, Provider::CustomLlm, Cost::ZERO).with_tokens(tokens))
+/// The language model on the active LLM Custom account in its key store,
+/// read at each call: the Writer (Penulisan) and the Quality Check on LLM
+/// Custom (spec #64, US 14–20).
+#[derive(Clone)]
+pub struct OpenAiCompatModel {
+    client: Client,
+    keys: Arc<dyn KeyStore>,
+}
+
+impl std::fmt::Debug for OpenAiCompatModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiCompatModel")
+            .field("client", &self.client)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OpenAiCompatModel {
+    /// The model on the active LLM Custom account in `keys`.
+    pub fn new(keys: Arc<dyn KeyStore>) -> Self {
+        Self {
+            client: Client::new(TIMEOUT),
+            keys,
+        }
+    }
+
+    /// Gives up on a call after `timeout` instead of [`TIMEOUT`].
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.client = Client::new(timeout);
+        self
+    }
+
+    /// One call for `task` on the active account: sends `request`, reads
+    /// the answer as JSON and `parse`s it, and bills it at $0 under
+    /// [`Provider::CustomLlm`] with the tokens the server reports. An
+    /// answer that `parse` refuses is retryable, like a server that is down
+    /// or too slow; a refused key or request is fatal. Every error names
+    /// the account.
+    async fn ask<T>(
+        &self,
+        task: LanguageTask,
+        request: &ChatRequest,
+        parse: impl FnOnce(&Value) -> Option<T>,
+    ) -> Result<Billed<T>, ProviderError> {
+        let account = self.keys.custom_llm().await?.ok_or_else(|| {
+            ProviderError::fatal(format!(
+                "Belum ada akun LLM Custom aktif: tambahkan di Pengaturan → API Keys, \
+                 atau pindahkan {} ke Claude",
+                task.name()
+            ))
+        })?;
+        let tag = |error: ProviderError| error.on_account(Some(account.id));
+        let reply = self
+            .client
+            .chat(&account.endpoint, request)
+            .await
+            .map_err(|error| tag(call_failed(&account, error)))?;
+        let value = reply
+            .json::<Value>()
+            .ok()
+            .and_then(|json| parse(&json))
+            .ok_or_else(|| tag(ProviderError::retryable(not_json(&account))))?;
+        let tokens = Tokens {
+            prompt: reply.usage.prompt_tokens,
+            completion: reply.usage.completion_tokens,
+        };
+        Ok(Billed::new(value, Provider::CustomLlm, Cost::ZERO).with_tokens(tokens))
+    }
 }
 
 /// An answer that is not the JSON the step asked for: worth asking again.
-fn not_json(account: &CustomLlmAccount) -> ProviderError {
-    ProviderError::retryable(format!(
+fn not_json(account: &CustomLlmAccount) -> String {
+    format!(
         "LLM Custom “{}” menjawab bukan JSON yang valid",
         account.label
-    ))
+    )
 }
 
 /// A call that failed, in the Operator's words, with the account's name.
 fn call_failed(account: &CustomLlmAccount, error: CallError) -> ProviderError {
     let label = &account.label;
-    match error {
-        CallError::Unreachable { reason } => ProviderError::retryable(format!(
-            "LLM Custom “{label}” tidak bisa dihubungi: {reason}"
-        )),
+    let message = match &error {
+        CallError::Unreachable { reason } => {
+            format!("LLM Custom “{label}” tidak bisa dihubungi: {reason}")
+        }
         CallError::Rejected { reason } => {
-            ProviderError::fatal(format!("LLM Custom “{label}” menolak API key: {reason}"))
+            format!("LLM Custom “{label}” menolak API key: {reason}")
         }
         CallError::InvalidResponse { .. } => not_json(account),
-        CallError::Refused { status, reason } => {
-            let message = format!("LLM Custom “{label}” gagal menjawab: {reason}");
-            match StatusCode::from_u16(status) {
-                Ok(status) => ProviderError::from_status(status, message),
-                Err(_) => ProviderError::fatal(message),
-            }
+        CallError::Refused { reason, .. } => {
+            format!("LLM Custom “{label}” gagal menjawab: {reason}")
         }
-    }
+    };
+    error.into_provider_error(message)
 }
 
 /// `{"ok": <boolean>}` and nothing else, as the check's schema asks.

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use providers::claude::ClaudeWriter;
 use providers::keys::{ProviderAccountId, ProviderEndpoints};
-use providers::openai_compat::{CustomLlmAccount, Endpoint, OpenAiCompatWriter};
+use providers::openai_compat::{CustomLlmAccount, Endpoint, OpenAiCompatModel};
 use providers::writer::{
     BeatBrief, FactualClaim, FitBrief, LineDraft, PublishKitBrief, SceneDraft, StoryBrief,
     StoryCheckBrief, StoryDraft, Writer,
@@ -47,14 +47,14 @@ impl KeyStore for Keys {
     }
 }
 
-fn writer_at(base_url: &str, key: Option<&'static str>) -> OpenAiCompatWriter {
-    OpenAiCompatWriter::new(Arc::new(Keys {
+fn writer_at(base_url: &str, key: Option<&'static str>) -> OpenAiCompatModel {
+    OpenAiCompatModel::new(Arc::new(Keys {
         base_url: Some(base_url.to_owned()),
         key,
     }))
 }
 
-fn writer(server: &MockServer) -> OpenAiCompatWriter {
+fn writer(server: &MockServer) -> OpenAiCompatModel {
     writer_at(&server.uri(), Some(KEY))
 }
 
@@ -490,7 +490,7 @@ async fn an_overloaded_server_is_retryable() {
 
 #[tokio::test]
 async fn without_an_account_the_writer_refuses_without_calling() {
-    let writer = OpenAiCompatWriter::new(Arc::new(Keys {
+    let writer = OpenAiCompatModel::new(Arc::new(Keys {
         base_url: None,
         key: None,
     }));

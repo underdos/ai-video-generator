@@ -1,7 +1,7 @@
 //! The Quality Check's prompt, verdict schema and answer parser, shared by
 //! every adapter: Claude on the API ([`crate::claude::ClaudeQualityCheck`]),
 //! Claude through the subscription CLI ([`crate::claude::ClaudeCli`]), and
-//! LLM Custom ([`crate::openai_compat::OpenAiCompatQuality`]). Each adapter
+//! LLM Custom ([`crate::openai_compat::OpenAiCompatModel`]). Each adapter
 //! adds only how it sends the images and reads the answer, so every
 //! language model judges a visual the same way.
 
@@ -21,14 +21,34 @@ obvious artifacts, or (for a video) subjects morphing or flickering between fram
 and small imperfections are not defects. Pass the visual unless it clearly fails. Write the \
 summary and each defect in Bahasa Indonesia, short (a few words each), for the Operator.";
 
+/// Where the model finds the images the prompt talks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Images {
+    /// In the same message, before the text (the APIs).
+    Above,
+    /// In files listed before the text, for the model to read (the Claude
+    /// CLI).
+    Listed,
+}
+
+impl Images {
+    fn word(self) -> &'static str {
+        match self {
+            Images::Above => "above",
+            Images::Listed => "listed",
+        }
+    }
+}
+
 /// The text that follows the images.
-pub(crate) fn prompt(request: &QualityRequest) -> String {
+pub(crate) fn prompt(request: &QualityRequest, images: Images) -> String {
+    let at = images.word();
     let subject = match request.subject {
         QualitySubject::Still => {
-            "The image above is the Scene's still; it is shown with a slow camera move.".to_owned()
+            format!("The image {at} is the Scene's still; it is shown with a slow camera move.")
         }
         QualitySubject::MotionClip => format!(
-            "The {} images above are frames of the Scene's Motion Clip, in playing order.",
+            "The {} images {at} are frames of the Scene's Motion Clip, in playing order.",
             request.frames.len()
         ),
     };

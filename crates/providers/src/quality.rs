@@ -7,7 +7,7 @@
 //! Bahasa Indonesia.
 //!
 //! `claude::ClaudeQualityCheck` and, on LLM Custom,
-//! `openai_compat::OpenAiCompatQuality` are the real adapters, asking with
+//! `openai_compat::OpenAiCompatModel` are the real adapters, asking with
 //! the same [`prompts`]; `stand_in::StandInQuality` is the scriptable
 //! stand-in.
 
@@ -52,6 +52,17 @@ pub struct QualityRequest {
     pub style: String,
     /// The still, or frames of the Motion Clip in playing order.
     pub frames: Vec<Media>,
+}
+
+impl QualityRequest {
+    /// This request, refused when it has no frame: nothing to Quality
+    /// Check.
+    pub(crate) fn with_frames(&self) -> Result<&Self, ProviderError> {
+        if self.frames.is_empty() {
+            return Err(ProviderError::fatal("nothing to Quality Check: no image"));
+        }
+        Ok(self)
+    }
 }
 
 /// What the Quality Check found.

@@ -105,7 +105,7 @@ struct Call<'a> {
 impl<'a> Call<'a> {
     /// A writing call: the shared prompts and schema of `ask`, for `model`
     /// at `effort`, with no tools or files.
-    fn writing(model: &'a str, effort: &'static str, ask: &'a prompts::Ask) -> Self {
+    fn writing(model: &'a str, effort: &'static str, ask: &'a prompts::WritingPrompt) -> Self {
         Self {
             model,
             effort,
@@ -659,9 +659,7 @@ impl QualityChecker for ClaudeCli {
         request: &'a QualityRequest,
     ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>> {
         Box::pin(async move {
-            if request.frames.is_empty() {
-                return Err(ProviderError::fatal("nothing to Quality Check: no image"));
-            }
+            let request = request.with_frames()?;
             let files: Vec<(String, &[u8])> = request
                 .frames
                 .iter()
@@ -674,7 +672,7 @@ impl QualityChecker for ClaudeCli {
                 .collect();
             let prompt = format!(
                 "Read each of these image files with the Read tool, in this order:\n{list}\n{}",
-                crate::quality::prompts::prompt(request).replace("above", "listed")
+                crate::quality::prompts::prompt(request, crate::quality::prompts::Images::Listed)
             );
             let billed = self
                 .ask(Call {

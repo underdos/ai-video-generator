@@ -58,11 +58,10 @@ impl ClaudeQualityCheck {
     }
 
     async fn judge(&self, request: &QualityRequest) -> Result<Billed<Verdict>, ProviderError> {
-        if request.frames.is_empty() {
-            return Err(ProviderError::fatal("nothing to Quality Check: no image"));
-        }
+        let request = request.with_frames()?;
         let mut content: Vec<Value> = request.frames.iter().map(image_block).collect();
-        content.push(json!({ "type": "text", "text": prompts::prompt(request) }));
+        let prompt = prompts::prompt(request, prompts::Images::Above);
+        content.push(json!({ "type": "text", "text": prompt }));
         let body = json!({
             "model": self.price.model,
             "max_tokens": MAX_TOKENS,

@@ -2,7 +2,7 @@
 //! automatic check, and the Publish Kit.
 //!
 //! The real adapters ([`crate::claude::ClaudeWriter`], and
-//! [`crate::openai_compat::OpenAiCompatWriter`] for LLM Custom) turn a brief
+//! [`crate::openai_compat::OpenAiCompatModel`] for LLM Custom) turn a brief
 //! into a prompt and parse the answer back into these plain types, with the
 //! prompts and schemas they share in `prompts`; the pipeline never sees
 //! prompt wording.

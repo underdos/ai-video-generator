@@ -316,7 +316,7 @@ impl From<Malformed> for ProviderError {
 impl<'a> Ask<'a> {
     /// `ask` (the shared prompts and schema) for `price`'s model at
     /// `effort`.
-    fn of(price: &'a ModelPrice, effort: &'static str, ask: prompts::Ask) -> Self {
+    fn of(price: &'a ModelPrice, effort: &'static str, ask: prompts::WritingPrompt) -> Self {
         Self {
             price,
             effort,

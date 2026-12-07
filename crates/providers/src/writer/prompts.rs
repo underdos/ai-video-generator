@@ -1,7 +1,7 @@
 //! The prompts, JSON schemas and answer parsers every writer adapter
 //! shares: Claude on the API ([`crate::claude::ClaudeWriter`]), Claude
 //! through the subscription CLI ([`crate::claude::ClaudeCli`]), and LLM
-//! Custom ([`crate::openai_compat::OpenAiCompatWriter`]). Each adapter adds
+//! Custom ([`crate::openai_compat::OpenAiCompatModel`]). Each adapter adds
 //! only what depends on how it sends the request and reads the answer
 //! (model, effort, transport), so every language model is asked the same
 //! way and answers into the same plain types.
@@ -16,7 +16,7 @@ use super::{
 /// One writing request: what to tell the model and the JSON schema its
 /// answer must follow.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Ask {
+pub(crate) struct WritingPrompt {
     /// A short identifier of the schema, e.g. `story` (sent where the API
     /// names it, as OpenAI-compatible servers do).
     pub name: &'static str,
@@ -26,9 +26,9 @@ pub(crate) struct Ask {
 }
 
 /// Writing (or revising) a Story.
-pub(crate) fn story(brief: &StoryBrief) -> Ask {
+pub(crate) fn story(brief: &StoryBrief) -> WritingPrompt {
     let beats: Vec<String> = brief.beats.iter().map(|beat| beat.name.clone()).collect();
-    Ask {
+    WritingPrompt {
         name: "story",
         system: story_system(),
         prompt: story_prompt(brief),
@@ -37,8 +37,8 @@ pub(crate) fn story(brief: &StoryBrief) -> Ask {
 }
 
 /// The duration fit of a voiced Story, keeping its own beats.
-pub(crate) fn fit(brief: &FitBrief) -> Ask {
-    Ask {
+pub(crate) fn fit(brief: &FitBrief) -> WritingPrompt {
+    WritingPrompt {
         name: "story",
         system: story_system(),
         prompt: fit_prompt(brief),
@@ -47,8 +47,8 @@ pub(crate) fn fit(brief: &FitBrief) -> Ask {
 }
 
 /// The Story check against the Content Rules.
-pub(crate) fn check(brief: &StoryCheckBrief) -> Ask {
-    Ask {
+pub(crate) fn check(brief: &StoryCheckBrief) -> WritingPrompt {
+    WritingPrompt {
         name: "story_check",
         system: CHECK_SYSTEM.to_owned(),
         prompt: check_prompt(brief),
@@ -57,8 +57,8 @@ pub(crate) fn check(brief: &StoryCheckBrief) -> Ask {
 }
 
 /// The Publish Kit.
-pub(crate) fn publish_kit(brief: &PublishKitBrief) -> Ask {
-    Ask {
+pub(crate) fn publish_kit(brief: &PublishKitBrief) -> WritingPrompt {
+    WritingPrompt {
         name: "publish_kit",
         system: PUBLISH_KIT_SYSTEM.to_owned(),
         prompt: publish_kit_prompt(brief),
