@@ -1,9 +1,9 @@
 use leptos::prelude::*;
 
 use crate::api_keys::{
-    AccountOutcome, AccountView, ActivateProviderAccount, AddProviderAccount,
-    DeleteProviderAccount, EditProviderAccount, KeyProvider, ProviderAccountsView, SavedKey,
-    active_account, list_provider_accounts, provider_accounts,
+    AccountOutcome, AccountView, ActivateProviderAccount, AddCustomLlmAccount, AddProviderAccount,
+    DeleteProviderAccount, EditCustomLlmAccount, EditProviderAccount, KeyProvider,
+    ProviderAccountsView, SavedKey, active_account, list_provider_accounts, provider_accounts,
 };
 use crate::components::{
     Alert, AlertTone, ApiKeyRow, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName,
@@ -14,6 +14,8 @@ use crate::components::{
 /// its Provider Accounts. A provider with one account (or none) keeps the
 /// API Key Row (`n2HTS`) with "Kelola akun"; with several, or once the
 /// Operator opens "Kelola akun", it shows the account group (`Hae3K`).
+/// LLM Custom (S8-01 `ezo3B`) always shows its group: an account needs a
+/// base URL and a model, which the single-key row has no fields for.
 #[component]
 pub fn ProviderAccountList() -> impl IntoView {
     let lists = Resource::new(|| (), |()| list_provider_accounts());
@@ -97,10 +99,13 @@ fn ProviderAccounts(list: ProviderAccountsView, toast: RwSignal<Option<String>>)
             )
         })
     });
-    // A provider with a note always shows its group, so the note is seen
-    // (S8-01 `z6mJKQ`).
+    // LLM Custom needs fields the single-key row lacks, and a provider with
+    // a note always shows its group, so the note is seen (S8-01 `z6mJKQ`).
     let grouped = move || {
-        managing.get() || provider.note().is_some() || accounts.with(|accounts| accounts.len() > 1)
+        provider == KeyProvider::CustomLlm
+            || managing.get()
+            || provider.note().is_some()
+            || accounts.with(|accounts| accounts.len() > 1)
     };
 
     move || {
@@ -186,6 +191,10 @@ fn AccountGroup(
             .map(|account| {
                 let id = account.id;
                 match open.get() {
+                    Open::Edit(editing) if editing == id && provider == KeyProvider::CustomLlm => {
+                        view! { <EditLlmAccountForm account accounts saved open toast /> }
+                            .into_any()
+                    }
                     Open::Edit(editing) if editing == id => view! {
                         <EditAccountForm provider account accounts saved open toast />
                     }
@@ -195,7 +204,11 @@ fn AccountGroup(
                     }
                     .into_any(),
                     _ => {
-                        let detail = key_detail(&account);
+                        let detail = if provider == KeyProvider::CustomLlm {
+                            llm_detail(&account)
+                        } else {
+                            key_detail(&account)
+                        };
                         let status = key_status(&account);
                         view! { <AccountRow account activate provider open problem detail status /> }
                             .into_any()
@@ -260,7 +273,14 @@ fn AccountGroup(
             <div class="flex w-full flex-col gap-[8px]">{rows}</div>
             {move || {
                 (open.get() == Open::Add)
-                    .then(|| view! { <AddAccountForm provider accounts saved open toast /> })
+                    .then(|| {
+                        if provider == KeyProvider::CustomLlm {
+                            view! { <AddLlmAccountForm accounts saved open toast /> }.into_any()
+                        } else {
+                            view! { <AddAccountForm provider accounts saved open toast /> }
+                                .into_any()
+                        }
+                    })
             }}
             {note}
         </section>
@@ -284,41 +304,48 @@ struct RowLook {
     replace: &'static str,
 }
 
-/// A provider's account group node: S8-01 `s4Na2J` for Runware, S7-01
-/// `Hae3K` for the others.
+/// A provider's account group node: S8-01 `s4Na2J` for Runware and
+/// `ezo3B` for LLM Custom, S7-01 `Hae3K` for the others.
 fn group_pencil_id(provider: KeyProvider) -> &'static str {
     match provider {
         KeyProvider::Runware => "s4Na2J",
+        KeyProvider::CustomLlm => "ezo3B",
         _ => "Hae3K",
     }
 }
 
 fn row_look(provider: KeyProvider) -> RowLook {
-    if provider == KeyProvider::ClaudeSubscription {
-        RowLook {
+    match provider {
+        KeyProvider::ClaudeSubscription => RowLook {
             row: ("FXgw1", "dfD9v"),
             delete: ("PYUVX", "xjjq8"),
             list: "buW4q",
             noun: "token",
             replace: "Ganti token",
-        }
-    } else if provider == KeyProvider::Runware {
+        },
+        // S8-01 draws only the active row (`t7sCLq`).
+        KeyProvider::CustomLlm => RowLook {
+            row: ("t7sCLq", "t7sCLq"),
+            delete: ("I29pQ", "I29pQ"),
+            list: "eSaV0",
+            noun: "akun",
+            replace: "Ubah",
+        },
         // S8-01 draws only the active row; inactive rows look like S7-01's.
-        RowLook {
+        KeyProvider::Runware => RowLook {
             row: ("F8qRZk", "LKKtI"),
             delete: ("SjWgD", "SKCoZ"),
             list: "rN1bO",
             noun: "akun",
             replace: "Ganti key",
-        }
-    } else {
-        RowLook {
+        },
+        _ => RowLook {
             row: ("D791Zg", "LKKtI"),
             delete: ("ZKNlQ", "SKCoZ"),
             list: "iRf7D",
             noun: "akun",
             replace: "Ganti key",
-        }
+        },
     }
 }
 
@@ -340,6 +367,9 @@ impl RowStatus {
 
 /// An API key account's status: unreadable, near its quota, or valid.
 fn key_status(account: &AccountView) -> RowStatus {
+    if account.keyless {
+        return RowStatus::new(BadgeTone::Success, "Valid");
+    }
     match (&account.masked, account.quota_warning) {
         (None, _) => RowStatus::new(BadgeTone::Danger, "Tidak terbaca"),
         (Some(_), true) => RowStatus::new(
@@ -357,6 +387,24 @@ fn key_detail(account: &AccountView) -> String {
         Some(region) => format!("Ditambahkan {} · {region}", account.added),
         None => format!("Ditambahkan {}", account.added),
     }
+}
+
+/// An LLM Custom account's line under its name: its model and server.
+fn llm_detail(account: &AccountView) -> String {
+    format!(
+        "{} · {}",
+        account.model.as_deref().unwrap_or("—"),
+        account.base_url.as_deref().unwrap_or("—")
+    )
+}
+
+/// The key shown in an account row: its mask, "tanpa API key" for an LLM
+/// Custom account without one, or a dash when it cannot be read.
+fn shown_key(account: &AccountView) -> String {
+    if account.keyless {
+        return "tanpa API key".to_owned();
+    }
+    account.masked.clone().unwrap_or_else(|| "—".to_owned())
 }
 
 /// One account in its list, with `detail` under its name and its `status`
@@ -435,7 +483,7 @@ pub(crate) fn AccountRow(
                 <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">{detail}</p>
             </div>
             <span class="font-mono text-[length:var(--text-xs)] text-[color:var(--text-secondary)]">
-                {account.masked.clone().unwrap_or_else(|| "—".to_owned())}
+                {shown_key(&account)}
             </span>
             <Badge tone label=status_label />
             {(!account.active)
@@ -522,6 +570,10 @@ pub(crate) struct FormErrors {
     label: Option<String>,
     key: Option<String>,
     region: Option<String>,
+    /// LLM Custom only.
+    base_url: Option<String>,
+    /// LLM Custom only.
+    model: Option<String>,
 }
 
 pub(crate) fn form_errors(
@@ -529,6 +581,11 @@ pub(crate) fn form_errors(
     outcome: Option<Result<AccountOutcome, ServerFnError>>,
 ) -> FormErrors {
     let mut errors = FormErrors::default();
+    if provider == KeyProvider::CustomLlm
+        && let Some(llm) = llm_errors(outcome.as_ref())
+    {
+        return llm;
+    }
     match outcome {
         Some(Ok(AccountOutcome::LabelMissing)) => {
             errors.label = Some("Beri nama akun, mis. Pribadi atau Kantor.".into());
@@ -574,9 +631,59 @@ pub(crate) fn form_errors(
         Some(Ok(AccountOutcome::ActiveAccountInUse)) | Some(Err(_)) => {
             errors.key = Some("Terjadi kesalahan di server. Coba lagi.".into());
         }
+        // LLM Custom only (see `llm_errors`).
+        Some(Ok(
+            AccountOutcome::BaseUrl
+            | AccountOutcome::ModelEmpty
+            | AccountOutcome::ModelMissing { .. }
+            | AccountOutcome::NoJsonSchema { .. },
+        )) => errors.key = Some("Terjadi kesalahan di server. Coba lagi.".into()),
         Some(Ok(AccountOutcome::Done(_))) | None => {}
     }
     errors
+}
+
+/// The field errors of an LLM Custom form whose wording is its own;
+/// `None` for the outcomes worded as for every provider.
+fn llm_errors(outcome: Option<&Result<AccountOutcome, ServerFnError>>) -> Option<FormErrors> {
+    let mut errors = FormErrors::default();
+    match outcome? {
+        Ok(AccountOutcome::Rejected { reason }) => {
+            errors.key = Some(format!(
+                "Server menolak API key ({reason}). Tidak ada yang disimpan."
+            ));
+        }
+        Ok(AccountOutcome::Unavailable { reason }) => {
+            errors.base_url = Some(format!("Server tidak bisa dihubungi: {reason}"));
+        }
+        Ok(AccountOutcome::Empty) => {
+            errors.key = Some("Key tersimpan tidak terbaca. Tempel API key lagi.".into());
+        }
+        Ok(AccountOutcome::BaseUrl) => {
+            errors.base_url =
+                Some("Isi URL http:// atau https://, mis. http://10.0.0.5:8000/v1.".into());
+        }
+        Ok(AccountOutcome::ModelEmpty) => {
+            errors.model = Some("Isi nama model, persis seperti di /v1/models.".into());
+        }
+        Ok(AccountOutcome::ModelMissing { model, available }) => {
+            errors.model = Some(if available.is_empty() {
+                format!("Model “{model}” tidak ada di server. Server tidak menyebut model apa pun.")
+            } else {
+                format!(
+                    "Model “{model}” tidak ada di server. Model yang tersedia: {}.",
+                    available.join(", ")
+                )
+            });
+        }
+        Ok(AccountOutcome::NoJsonSchema { reason }) => {
+            errors.model = Some(format!(
+                "Server tidak mendukung output JSON schema ({reason})."
+            ));
+        }
+        _ => return None,
+    }
+    Some(errors)
 }
 
 /// `XOxke` · Form · Tambah akun: name, key (and region), tested on save.
@@ -775,6 +882,213 @@ pub(crate) fn AccountFields(
     }
 }
 
+/// S8-01 `IkyA0` · Form · Tambah akun for LLM Custom: name, base URL,
+/// model and an optional API key, tested on save.
+#[component]
+fn AddLlmAccountForm(
+    accounts: RwSignal<Vec<AccountView>>,
+    saved: RwSignal<Option<SavedKey>>,
+    open: RwSignal<Open>,
+    toast: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let action = ServerAction::<AddCustomLlmAccount>::new();
+    let fields = LlmFields::new(None);
+    Effect::new(move |_| {
+        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
+            saved.set(view.active().and_then(AccountView::saved_key));
+            accounts.set(view.accounts);
+            open.set(Open::Nothing);
+            toast.set(Some(format!(
+                "Akun {} valid dan tersimpan.",
+                fields.label.get_untracked().trim()
+            )));
+        }
+    });
+    let errors = Signal::derive(move || form_errors(KeyProvider::CustomLlm, action.value().get()));
+    view! {
+        <ActionForm action attr:class="contents">
+            <LlmAccountFields
+                title="Akun baru · LLM Custom".to_owned()
+                fields
+                key_help="Kosongkan bila server tidak memakai key. Tersimpan terenkripsi."
+                errors
+                testing=action.pending()
+                open
+                id=None
+            />
+        </ActionForm>
+    }
+}
+
+/// "Ubah" · the same form for an existing LLM Custom account. A new base
+/// URL, model or key is tested; an empty key keeps the saved one.
+#[component]
+fn EditLlmAccountForm(
+    account: AccountView,
+    accounts: RwSignal<Vec<AccountView>>,
+    saved: RwSignal<Option<SavedKey>>,
+    open: RwSignal<Open>,
+    toast: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let action = ServerAction::<EditCustomLlmAccount>::new();
+    let fields = LlmFields::new(Some(&account));
+    Effect::new(move |_| {
+        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
+            saved.set(view.active().and_then(AccountView::saved_key));
+            accounts.set(view.accounts);
+            open.set(Open::Nothing);
+            toast.set(Some(format!(
+                "Akun {} tersimpan.",
+                fields.label.get_untracked().trim()
+            )));
+        }
+    });
+    let errors = Signal::derive(move || form_errors(KeyProvider::CustomLlm, action.value().get()));
+    let key_help = if account.keyless {
+        "Kosongkan bila server tetap tanpa key. Key baru dites sebelum disimpan."
+    } else {
+        "Kosongkan untuk tetap memakai key tersimpan. Key baru dites sebelum disimpan."
+    };
+    view! {
+        <ActionForm action attr:class="contents">
+            <LlmAccountFields
+                title=format!("Ubah · {}", account.label)
+                fields
+                key_help
+                errors
+                testing=action.pending()
+                open
+                id=Some(account.id)
+            />
+        </ActionForm>
+    }
+}
+
+/// The values of an LLM Custom form's fields.
+#[derive(Clone, Copy)]
+struct LlmFields {
+    label: RwSignal<String>,
+    base_url: RwSignal<String>,
+    model: RwSignal<String>,
+    key: RwSignal<String>,
+}
+
+impl LlmFields {
+    /// Empty, or filled from `account` (never its key).
+    fn new(account: Option<&AccountView>) -> Self {
+        let value = |get: fn(&AccountView) -> Option<String>| {
+            RwSignal::new(account.and_then(get).unwrap_or_default())
+        };
+        Self {
+            label: value(|account| Some(account.label.clone())),
+            base_url: value(|account| account.base_url.clone()),
+            model: value(|account| account.model.clone()),
+            key: RwSignal::new(String::new()),
+        }
+    }
+}
+
+/// The inside of an LLM Custom form (`IkyA0`): title, two rows of fields
+/// (`a9mK8z` name, `mzO09` base URL; `luv5R` model, `FCala` API key),
+/// actions.
+#[component]
+fn LlmAccountFields(
+    title: String,
+    fields: LlmFields,
+    key_help: &'static str,
+    errors: Signal<FormErrors>,
+    #[prop(into)] testing: Signal<bool>,
+    open: RwSignal<Open>,
+    /// The account being edited; `None` for a new one.
+    id: Option<i64>,
+) -> impl IntoView {
+    let label_error = Signal::derive(move || errors.get().label);
+    let base_url_error = Signal::derive(move || errors.get().base_url);
+    let model_error = Signal::derive(move || errors.get().model);
+    let key_error = Signal::derive(move || errors.get().key);
+    view! {
+        <div
+            data-pencil-id="IkyA0"
+            class="flex w-full flex-col gap-[12px] rounded-[var(--radius-md)] border border-dashed border-[color:var(--accent-border)] bg-[var(--bg)] p-[14px]"
+        >
+            <p class="text-[length:var(--text-sm)] font-semibold text-[color:var(--text-primary)]">
+                {title}
+            </p>
+            {id.map(|id| view! { <input type="hidden" name="id" value=id.to_string() /> })}
+            <div class="flex w-full flex-col gap-[12px]">
+                <div class="flex w-full flex-wrap items-start gap-[12px]">
+                    <div data-pencil-id="a9mK8z" class="w-[240px] max-w-full">
+                        <Input
+                            label="Nama akun"
+                            name="label"
+                            id="llm-account-label"
+                            autocomplete="off"
+                            placeholder="Server rumah"
+                            help="Hanya untuk Anda, mis. Server rumah atau GPU kantor."
+                            value=fields.label
+                            error=label_error
+                        />
+                    </div>
+                    <div data-pencil-id="mzO09" class="min-w-[200px] flex-1">
+                        <Input
+                            label="Base URL"
+                            name="base_url"
+                            id="llm-account-base-url"
+                            input_type="url"
+                            autocomplete="off"
+                            placeholder="http://10.0.0.7:8000/v1"
+                            help="Endpoint OpenAI-compatible (vLLM, Ollama, llama.cpp, LM Studio). “localhost” berarti container aplikasi — pakai alamat server."
+                            value=fields.base_url
+                            error=base_url_error
+                        />
+                    </div>
+                </div>
+                <div class="flex w-full flex-wrap items-start gap-[12px]">
+                    <div data-pencil-id="luv5R" class="min-w-[200px] flex-1">
+                        <Input
+                            label="Model"
+                            name="model"
+                            id="llm-account-model"
+                            autocomplete="off"
+                            placeholder="qwen3-vl-32b"
+                            help="Nama model persis seperti di /v1/models. Untuk Quality Check perlu model yang bisa membaca gambar."
+                            value=fields.model
+                            error=model_error
+                        />
+                    </div>
+                    <div data-pencil-id="FCala" class="min-w-[200px] flex-1">
+                        <Input
+                            label="API key (opsional)"
+                            name="key"
+                            id="llm-account-key"
+                            input_type="password"
+                            autocomplete="off"
+                            placeholder="sk-…"
+                            help=key_help
+                            value=fields.key
+                            error=key_error
+                        />
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-[8px]">
+                <Button
+                    kind=ButtonKind::Primary
+                    size=ButtonSize::Sm
+                    icon=IconName::Check
+                    button_type="submit"
+                    disabled=testing
+                >
+                    {move || if testing.get() { "Mengetes…" } else { "Tes & simpan" }}
+                </Button>
+                <Button kind=ButtonKind::Ghost size=ButtonSize::Sm on:click=move |_| open.set(Open::Nothing)>
+                    "Batal"
+                </Button>
+            </div>
+        </div>
+    }
+}
+
 /// `token` → `Token`.
 fn capitalized(word: &str) -> String {
     let mut chars = word.chars();
@@ -782,4 +1096,65 @@ fn capitalized(word: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FormErrors, form_errors};
+    use crate::api_keys::{AccountOutcome, KeyProvider};
+
+    fn llm(outcome: AccountOutcome) -> FormErrors {
+        form_errors(KeyProvider::CustomLlm, Some(Ok(outcome)))
+    }
+
+    #[test]
+    fn llm_custom_refusals_are_worded_for_the_operators_own_server() {
+        assert_eq!(
+            llm(AccountOutcome::Rejected {
+                reason: "401 Unauthorized".into()
+            })
+            .key
+            .as_deref(),
+            Some("Server menolak API key (401 Unauthorized). Tidak ada yang disimpan.")
+        );
+        assert_eq!(
+            llm(AccountOutcome::Unavailable {
+                reason: "Connection refused (os error 111)".into()
+            })
+            .base_url
+            .as_deref(),
+            Some("Server tidak bisa dihubungi: Connection refused (os error 111)")
+        );
+        assert_eq!(
+            llm(AccountOutcome::ModelMissing {
+                model: "qwen3-vl-8b".into(),
+                available: vec!["qwen3-vl-32b".into(), "llama-3.1-8b-instruct".into()],
+            })
+            .model
+            .as_deref(),
+            Some(
+                "Model “qwen3-vl-8b” tidak ada di server. Model yang tersedia: qwen3-vl-32b, \
+                 llama-3.1-8b-instruct."
+            )
+        );
+        let no_schema = llm(AccountOutcome::NoJsonSchema {
+            reason: "400 Bad Request".into(),
+        });
+        assert!(
+            no_schema.model.as_deref().is_some_and(
+                |message| message.starts_with("Server tidak mendukung output JSON schema")
+            ),
+            "{no_schema:?}"
+        );
+        assert!(llm(AccountOutcome::BaseUrl).base_url.is_some());
+        assert!(llm(AccountOutcome::ModelEmpty).model.is_some());
+    }
+
+    #[test]
+    fn llm_custom_name_errors_name_llm_custom() {
+        assert_eq!(
+            llm(AccountOutcome::LabelTaken).label.as_deref(),
+            Some("Nama ini sudah dipakai akun LLM Custom lain.")
+        );
+    }
 }

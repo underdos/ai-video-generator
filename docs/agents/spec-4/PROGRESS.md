@@ -31,9 +31,9 @@ S8 row in `design/ai-video-studio.pen`: S8-01 `taBso`, S8-02 `BtCy5`, S8-03 `u1d
 - 72 Live check (Operator, ready-for-human) <- 68, 69, 71, 67
 
 ## Status
-Merged: #65 (75da420), #68 (33fabae).
+Merged: #65 (75da420), #68 (33fabae), #66 (3ce3098).
 
-In progress: #66, #69. Next: #67, then #70 after #66.
+In progress: #69, #70. Next: #67, then #71 after #70.
 
 ## Decisions made by implementers, for the user to review
 - #65:
@@ -48,4 +48,10 @@ In progress: #66, #69. Next: #67, then #70 after #66.
   - **No resend:** a still past the 120 s sync wait is polled by `taskUUID`.
   - **Price:** 5.0 Flash at $0.01926.
   - **Picker:** the video picker stays fal-first until #69.
+- #66:
+  - **Wizard:** LLM Custom is out of `Provider::ALL`, so it has no wizard row and no concurrency limit.
+  - **Keyless accounts:** an empty encrypted key means no `Authorization` header.
+  - **Editing:** an empty key field keeps the saved key.
+  - **Key check:** the test chat allows 256 tokens, and a 404 on `/models` means unreachable.
+  - **Migration:** 0043.
 - **Disk:** a full `cargo test --workspace` in a worktree filled the disk once, because each `app` test binary is about 1.3 GB. Run the `app` tests in batches and prune `target/`.

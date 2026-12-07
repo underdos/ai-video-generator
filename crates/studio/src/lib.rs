@@ -12,6 +12,7 @@ mod cast;
 mod character_references;
 mod claude_settings;
 mod clock;
+mod custom_llm;
 mod dashboard;
 mod final_video;
 mod idea_backlog;
@@ -59,6 +60,7 @@ pub use character_references::{NewCharacterId, ReferenceKind, StoryboardCharacte
 pub use claude_settings::{ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, wib_clock};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use compositor::Compositor;
+pub use custom_llm::CustomLlmFields;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};
 pub use final_video::{
     CostBreakdown, DEFAULT_WORKING_FILES_RETENTION, DeliveredFile, FinalVideo, PublishKit,

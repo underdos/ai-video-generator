@@ -17,6 +17,7 @@ pub mod image;
 pub mod keys;
 pub mod media_model;
 pub mod music;
+pub mod openai_compat;
 pub mod quality;
 pub mod research;
 pub mod runware;

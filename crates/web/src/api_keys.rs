@@ -32,6 +32,10 @@ pub enum KeyProvider {
     /// The Claude subscription token, on the Claude settings tab.
     #[serde(rename = "claude_subscription")]
     ClaudeSubscription,
+    /// LLM Custom: the Operator's own OpenAI-compatible endpoint, with a
+    /// base URL, a model and an optional API key.
+    #[serde(rename = "custom_llm")]
+    CustomLlm,
 }
 
 impl KeyProvider {
@@ -47,6 +51,7 @@ impl KeyProvider {
             KeyProvider::YouTube => "youtube",
             KeyProvider::Telegram => "telegram",
             KeyProvider::ClaudeSubscription => "claude_subscription",
+            KeyProvider::CustomLlm => "custom_llm",
         }
     }
 
@@ -62,6 +67,7 @@ impl KeyProvider {
             KeyProvider::YouTube => "YouTube Data API",
             KeyProvider::Telegram => "Telegram Bot",
             KeyProvider::ClaudeSubscription => "Claude (langganan)",
+            KeyProvider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -79,6 +85,7 @@ impl KeyProvider {
             KeyProvider::YouTube => "YouTube",
             KeyProvider::Telegram => "Telegram",
             KeyProvider::ClaudeSubscription => "Claude",
+            KeyProvider::CustomLlm => "LLM Custom",
         }
     }
 
@@ -98,6 +105,9 @@ impl KeyProvider {
             KeyProvider::YouTube => "Sinyal tren",
             KeyProvider::Telegram => "Notifikasi & aksi gate",
             KeyProvider::ClaudeSubscription => "Riset, Story, Publish Kit, Quality Check",
+            KeyProvider::CustomLlm => {
+                "Model bahasa di server Anda (OpenAI-compatible) · untuk Penulisan & Quality Check"
+            }
         }
     }
 
@@ -125,6 +135,7 @@ impl KeyProvider {
                 | KeyProvider::Telegram
                 | KeyProvider::ClaudeSubscription
                 | KeyProvider::AzureSpeech
+                | KeyProvider::CustomLlm
         )
     }
 
@@ -144,6 +155,7 @@ impl KeyProvider {
             KeyProvider::YouTube => IconName::Youtube,
             KeyProvider::Telegram => IconName::Send,
             KeyProvider::ClaudeSubscription => IconName::Brain,
+            KeyProvider::CustomLlm => IconName::Server,
         }
     }
 
@@ -177,6 +189,7 @@ impl KeyProvider {
             KeyProvider::YouTube => "API key YouTube",
             KeyProvider::Telegram => "Token bot Telegram",
             KeyProvider::ClaudeSubscription => "Token langganan Claude",
+            KeyProvider::CustomLlm => "API key LLM Custom",
         }
     }
 
@@ -236,6 +249,11 @@ impl KeyProvider {
                 "account-key-claude-subscription",
                 "account-region-claude-subscription",
             ),
+            KeyProvider::CustomLlm => (
+                "account-label-custom-llm",
+                "account-key-custom-llm",
+                "account-region-custom-llm",
+            ),
         }
     }
 
@@ -244,6 +262,7 @@ impl KeyProvider {
     pub fn key_placeholder(self) -> &'static str {
         match self {
             KeyProvider::Google => "AIza…",
+            KeyProvider::CustomLlm => "sk-…",
             _ => "Tempel API key…",
         }
     }
@@ -260,6 +279,7 @@ impl KeyProvider {
             KeyProvider::YouTube => "api-key-youtube",
             KeyProvider::Telegram => "api-key-telegram",
             KeyProvider::ClaudeSubscription => "api-key-claude-subscription",
+            KeyProvider::CustomLlm => "api-key-custom-llm",
         }
     }
 }
@@ -277,6 +297,7 @@ impl From<studio::Provider> for KeyProvider {
             studio::Provider::YouTube => KeyProvider::YouTube,
             studio::Provider::Telegram => KeyProvider::Telegram,
             studio::Provider::ClaudeSubscription => KeyProvider::ClaudeSubscription,
+            studio::Provider::CustomLlm => KeyProvider::CustomLlm,
         }
     }
 }
@@ -294,6 +315,7 @@ impl From<KeyProvider> for studio::Provider {
             KeyProvider::YouTube => studio::Provider::YouTube,
             KeyProvider::Telegram => studio::Provider::Telegram,
             KeyProvider::ClaudeSubscription => studio::Provider::ClaudeSubscription,
+            KeyProvider::CustomLlm => studio::Provider::CustomLlm,
         }
     }
 }
@@ -422,6 +444,15 @@ pub struct AccountView {
     pub region: Option<String>,
     /// When it was added, e.g. `5 Des 2026`.
     pub added: String,
+    /// An LLM Custom account's server, e.g. `http://10.0.0.5:8000/v1`.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// An LLM Custom account's model.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// An LLM Custom account saved without an API key.
+    #[serde(default)]
+    pub keyless: bool,
 }
 
 /// A provider's accounts, oldest first.
@@ -487,6 +518,19 @@ pub enum AccountOutcome {
     ActiveAccountInUse,
     /// The provider keeps a single account (the Telegram bot).
     SingleAccount,
+    /// The LLM Custom base URL is not an `http`/`https` URL.
+    BaseUrl,
+    /// The LLM Custom account has no model name.
+    ModelEmpty,
+    /// The LLM Custom server does not list `model`; it has `available`.
+    ModelMissing {
+        model: String,
+        available: Vec<String>,
+    },
+    /// The LLM Custom server does not answer through a JSON schema.
+    NoJsonSchema {
+        reason: String,
+    },
 }
 
 #[cfg(feature = "ssr")]
@@ -501,6 +545,9 @@ pub(crate) fn account_view(account: studio::ProviderAccount) -> AccountView {
         quota_warning,
         region: account.region,
         added: crate::server::wib_date(account.created_at),
+        base_url: account.base_url,
+        model: account.model,
+        keyless: account.keyless,
     }
 }
 
@@ -537,6 +584,12 @@ async fn outcome<T>(
         Err(E::NotFound) => AccountOutcome::NotFound,
         Err(E::ActiveAccountInUse) => AccountOutcome::ActiveAccountInUse,
         Err(E::SingleAccount) => AccountOutcome::SingleAccount,
+        Err(E::BaseUrl) => AccountOutcome::BaseUrl,
+        Err(E::ModelEmpty) => AccountOutcome::ModelEmpty,
+        Err(E::ModelMissing { model, available }) => {
+            AccountOutcome::ModelMissing { model, available }
+        }
+        Err(E::NoJsonSchema { reason }) => AccountOutcome::NoJsonSchema { reason },
         Err(E::Studio(error)) => return Err(internal(error)),
     })
 }
@@ -613,6 +666,51 @@ pub async fn edit_provider_account(
     outcome(provider, result).await
 }
 
+/// Tests the endpoint and adds LLM Custom account `label`:
+/// `POST /api/provider-accounts/custom-llm/add`.
+#[server(endpoint = "provider-accounts/custom-llm/add")]
+pub async fn add_custom_llm_account(
+    label: String,
+    base_url: String,
+    model: String,
+    #[server(default)] key: String,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?
+        .add_custom_llm_account(studio::CustomLlmFields {
+            label: &label,
+            base_url: &base_url,
+            model: &model,
+            api_key: Some(&key),
+        })
+        .await;
+    outcome(KeyProvider::CustomLlm, result).await
+}
+
+/// Renames LLM Custom account `id` and sets its endpoint; a new base URL,
+/// model or key (an empty key keeps the saved one) is tested first:
+/// `POST /api/provider-accounts/custom-llm/edit`.
+#[server(endpoint = "provider-accounts/custom-llm/edit")]
+pub async fn edit_custom_llm_account(
+    id: i64,
+    label: String,
+    base_url: String,
+    model: String,
+    #[server(default)] key: String,
+) -> Result<AccountOutcome, ServerFnError> {
+    let result = studio()?
+        .edit_custom_llm_account(
+            id.into(),
+            studio::CustomLlmFields {
+                label: &label,
+                base_url: &base_url,
+                model: &model,
+                api_key: Some(&key),
+            },
+        )
+        .await;
+    outcome(KeyProvider::CustomLlm, result).await
+}
+
 /// Deletes account `id`: `POST /api/provider-accounts/delete`.
 #[server(endpoint = "provider-accounts/delete")]
 pub async fn delete_provider_account(
@@ -632,6 +730,7 @@ mod tests {
         for provider in studio::Provider::ALL.into_iter().chain([
             studio::Provider::Telegram,
             studio::Provider::ClaudeSubscription,
+            studio::Provider::CustomLlm,
         ]) {
             assert_eq!(KeyProvider::from(provider).name(), provider.name());
         }

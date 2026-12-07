@@ -466,7 +466,11 @@ async fn the_setup_wizard_saves_each_key_as_the_providers_active_utama_account()
     );
     assert_eq!(s.fal_key().await.as_deref(), Some(FAL_KANTOR));
     let lists = s.studio.all_provider_accounts().await.unwrap();
-    let providers: Vec<_> = lists.iter().map(|list| list.provider).collect();
+    let providers: Vec<_> = lists
+        .iter()
+        .map(|list| list.provider)
+        .filter(|provider| *provider != Provider::CustomLlm)
+        .collect();
     assert_eq!(providers, Provider::ALL);
 }
 

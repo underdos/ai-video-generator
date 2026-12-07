@@ -208,6 +208,12 @@ impl Studio {
         if provider == Provider::ClaudeSubscription {
             return self.check_claude_token(key).await;
         }
+        if provider == Provider::CustomLlm {
+            // Tested with its base URL and model (`custom_llm`).
+            return Err(SaveApiKeyError::ProviderUnavailable {
+                reason: "an LLM Custom account is saved with its base URL and model".into(),
+            });
+        }
 
         let credentials = Credentials {
             key: key.to_owned(),
@@ -313,6 +319,8 @@ impl Studio {
                         usage_limit_until: None,
                         now,
                         active: true,
+                        base_url: None,
+                        model: None,
                     },
                 )
                 .await?;
@@ -361,7 +369,7 @@ impl Studio {
         }))
     }
 
-    fn master_key(&self) -> Result<&crate::MasterKey, Error> {
+    pub(crate) fn master_key(&self) -> Result<&crate::MasterKey, Error> {
         self.master_key
             .as_deref()
             .ok_or_else(|| Error::Internal("no master key configured".into()))
@@ -400,6 +408,14 @@ pub struct ProviderAccount {
     /// A Claude subscription account at its usage limit: when the limit
     /// resets (it may have passed). `None` for every other provider.
     pub usage_limit_until: Option<OffsetDateTime>,
+    /// An LLM Custom account's server, ending in `/v1`; `None` for every
+    /// other provider.
+    pub base_url: Option<String>,
+    /// An LLM Custom account's model, as its server lists it.
+    pub model: Option<String>,
+    /// An LLM Custom account saved without an API key: its calls send no
+    /// `Authorization` header.
+    pub keyless: bool,
 }
 
 impl ProviderAccount {
@@ -445,6 +461,22 @@ pub enum ProviderAccountError {
     /// The provider keeps one account only (the Telegram bot).
     #[error("this provider keeps a single account")]
     SingleAccount,
+    /// An LLM Custom base URL that is not an `http` or `https` URL (or an
+    /// LLM Custom account added without one).
+    #[error("the base URL is not an http or https URL")]
+    BaseUrl,
+    /// An LLM Custom account needs a model name.
+    #[error("the model name is empty")]
+    ModelEmpty,
+    /// The LLM Custom server does not list `model`; it has `available`.
+    #[error("the server has no model {model:?}")]
+    ModelMissing {
+        model: String,
+        available: Vec<String>,
+    },
+    /// The LLM Custom server did not answer a chat through a JSON schema.
+    #[error("the server does not support JSON schema output: {reason}")]
+    NoJsonSchema { reason: String },
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -469,7 +501,7 @@ impl From<SaveApiKeyError> for ProviderAccountError {
 
 /// A row of `provider_accounts`, as [`ACCOUNT_COLUMNS`] selects it.
 #[derive(sqlx::FromRow)]
-struct AccountRow {
+pub(crate) struct AccountRow {
     id: i64,
     /// The provider's slug.
     provider: String,
@@ -484,23 +516,29 @@ struct AccountRow {
     created_at: OffsetDateTime,
     active: bool,
     usage_limit_until: Option<OffsetDateTime>,
+    base_url: Option<String>,
+    model: Option<String>,
 }
 
-const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, region, \
-     quota_used_percent, checked_at, created_at, active, usage_limit_until";
+pub(crate) const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, \
+     region, quota_used_percent, checked_at, created_at, active, usage_limit_until, base_url, model";
 
 /// A new row of `provider_accounts`.
-struct NewAccount<'a> {
-    id: i64,
-    provider: Provider,
-    label: &'a str,
-    nonce: Vec<u8>,
-    ciphertext: Vec<u8>,
-    region: Option<&'a str>,
-    quota_used_percent: Option<u8>,
-    usage_limit_until: Option<OffsetDateTime>,
-    now: OffsetDateTime,
-    active: bool,
+pub(crate) struct NewAccount<'a> {
+    pub id: i64,
+    pub provider: Provider,
+    pub label: &'a str,
+    pub nonce: Vec<u8>,
+    pub ciphertext: Vec<u8>,
+    pub region: Option<&'a str>,
+    pub quota_used_percent: Option<u8>,
+    pub usage_limit_until: Option<OffsetDateTime>,
+    pub now: OffsetDateTime,
+    pub active: bool,
+    /// LLM Custom only.
+    pub base_url: Option<&'a str>,
+    /// LLM Custom only.
+    pub model: Option<&'a str>,
 }
 
 impl Studio {
@@ -524,10 +562,16 @@ impl Studio {
     }
 
     /// The accounts of every provider on the API Keys tab, in
-    /// [`Provider::ALL`] order.
+    /// [`Provider::ALL`] order with LLM Custom before ElevenLabs.
     pub async fn all_provider_accounts(&self) -> Result<Vec<ProviderAccountList>, Error> {
-        let mut lists = Vec::with_capacity(Provider::ALL.len());
-        for provider in Provider::ALL {
+        let tab = Provider::ALL.into_iter().flat_map(|provider| {
+            (provider == Provider::ElevenLabs)
+                .then_some(Provider::CustomLlm)
+                .into_iter()
+                .chain([provider])
+        });
+        let mut lists = Vec::with_capacity(Provider::ALL.len() + 1);
+        for provider in tab {
             let accounts = self.provider_accounts(provider).await?;
             lists.push(ProviderAccountList { provider, accounts });
         }
@@ -560,6 +604,10 @@ impl Studio {
         key: &str,
         region: Option<&str>,
     ) -> Result<ProviderAccount, ProviderAccountError> {
+        if provider == Provider::CustomLlm {
+            // Saved with its endpoint: `add_custom_llm_account`.
+            return Err(ProviderAccountError::BaseUrl);
+        }
         let label = valid_label(label)?;
         let existing = self.provider_accounts(provider).await?;
         if provider == Provider::Telegram && !existing.is_empty() {
@@ -602,6 +650,8 @@ impl Studio {
                 usage_limit_until: checked.usage_limit_until,
                 now,
                 active: !has_active,
+                base_url: None,
+                model: None,
             },
         )
         .await
@@ -627,6 +677,9 @@ impl Studio {
             checked_at: now,
             created_at: now,
             usage_limit_until: checked.usage_limit_until,
+            base_url: None,
+            model: None,
+            keyless: false,
         })
     }
 
@@ -775,7 +828,7 @@ impl Studio {
         Ok(())
     }
 
-    async fn provider_account(
+    pub(crate) async fn provider_account(
         &self,
         id: ProviderAccountId,
     ) -> Result<ProviderAccount, ProviderAccountError> {
@@ -805,7 +858,7 @@ impl Studio {
     /// The account in `row` and its decrypted key (`None` when this master
     /// key cannot read it). A key sealed before Provider Accounts existed
     /// is sealed again to its account on the way.
-    async fn open_account(
+    pub(crate) async fn open_account(
         &self,
         row: AccountRow,
     ) -> Result<(ProviderAccount, Option<ApiKey>), Error> {
@@ -822,6 +875,8 @@ impl Studio {
             created_at,
             active,
             usage_limit_until,
+            base_url,
+            model,
         } = row;
         let provider = provider_of(&slug)?;
         let master_key = self.master_key()?;
@@ -851,17 +906,22 @@ impl Studio {
                 "saved API key cannot be decrypted with this master key; it must be entered again"
             ),
         }
+        // An LLM Custom account without an API key seals an empty one.
+        let keyless = key.as_deref() == Some("");
         let account = ProviderAccount {
             id: ProviderAccountId::from(id),
             provider,
             label,
             active,
-            masked: key.as_deref().map(mask),
+            masked: key.as_deref().filter(|key| !key.is_empty()).map(mask),
             quota_used_percent: quota_used_percent.and_then(|used| u8::try_from(used).ok()),
             region,
             checked_at,
             created_at,
             usage_limit_until,
+            base_url,
+            model,
+            keyless,
         };
         Ok((account, key.map(ApiKey)))
     }
@@ -869,7 +929,7 @@ impl Studio {
 
 /// The associated data a key is sealed with: its provider and account, so
 /// a ciphertext moved to another row no longer opens.
-fn sealed_for(provider: Provider, id: i64) -> String {
+pub(crate) fn sealed_for(provider: Provider, id: i64) -> String {
     format!("{}:{id}", provider.slug())
 }
 
@@ -879,7 +939,7 @@ fn provider_of(slug: &str) -> Result<Provider, Error> {
 }
 
 /// `label` trimmed, if it is a usable account name.
-fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
+pub(crate) fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
     let label = label.trim();
     if label.is_empty() {
         return Err(ProviderAccountError::LabelMissing);
@@ -891,14 +951,14 @@ fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
 }
 
 /// Labels compare ignoring case, as the database's unique index does.
-fn same_label(a: &str, b: &str) -> bool {
+pub(crate) fn same_label(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
 /// A label clash reported by the database becomes [`LabelTaken`].
 ///
 /// [`LabelTaken`]: ProviderAccountError::LabelTaken
-fn label_taken(error: sqlx::Error) -> ProviderAccountError {
+pub(crate) fn label_taken(error: sqlx::Error) -> ProviderAccountError {
     match &error {
         sqlx::Error::Database(database)
             if database.constraint() == Some("provider_accounts_label") =>
@@ -911,7 +971,7 @@ fn label_taken(error: sqlx::Error) -> ProviderAccountError {
 
 /// Serialises changes to one provider's accounts (the one-active rule spans
 /// rows).
-async fn lock_provider(
+pub(crate) async fn lock_provider(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     provider: Provider,
 ) -> Result<(), sqlx::Error> {
@@ -924,7 +984,7 @@ async fn lock_provider(
 
 /// A fresh account id, known before the row is written so the key can be
 /// sealed to it.
-async fn next_account_id(
+pub(crate) async fn next_account_id(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('provider_accounts', 'id'))")
@@ -932,14 +992,14 @@ async fn next_account_id(
         .await
 }
 
-async fn insert_account(
+pub(crate) async fn insert_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account: NewAccount<'_>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO provider_accounts (id, provider, label, nonce, ciphertext, region, \
-         quota_used_percent, checked_at, created_at, active, usage_limit_until) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)",
+         quota_used_percent, checked_at, created_at, active, usage_limit_until, base_url, model) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)",
     )
     .bind(account.id)
     .bind(account.provider.slug())
@@ -951,6 +1011,8 @@ async fn insert_account(
     .bind(account.now)
     .bind(account.active)
     .bind(account.usage_limit_until)
+    .bind(account.base_url)
+    .bind(account.model)
     .execute(&mut **tx)
     .await?;
     Ok(())

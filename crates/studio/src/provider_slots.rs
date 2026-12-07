@@ -49,7 +49,7 @@ impl Default for ProviderConcurrency {
 
 impl ProviderConcurrency {
     /// The limit for `provider`; `None` for one that is never limited (the
-    /// Telegram bot spends nothing).
+    /// Telegram bot spends nothing; LLM Custom is the Operator's own server).
     pub fn limit(&self, provider: Provider) -> Option<usize> {
         match provider {
             // Claude calls take Anthropic's slots on either backend.
@@ -60,7 +60,8 @@ impl ProviderConcurrency {
             Provider::ElevenLabs => Some(self.elevenlabs),
             Provider::YouTube => Some(self.youtube),
             Provider::AzureSpeech => Some(self.azure),
-            Provider::Telegram => None,
+            // The Operator's own server; not limited yet.
+            Provider::Telegram | Provider::CustomLlm => None,
         }
     }
 }
