@@ -97,7 +97,11 @@ fn ProviderAccounts(list: ProviderAccountsView, toast: RwSignal<Option<String>>)
             )
         })
     });
-    let grouped = move || managing.get() || accounts.with(|accounts| accounts.len() > 1);
+    // A provider with a note always shows its group, so the note is seen
+    // (S8-01 `z6mJKQ`).
+    let grouped = move || {
+        managing.get() || provider.note().is_some() || accounts.with(|accounts| accounts.len() > 1)
+    };
 
     move || {
         if grouped() {
@@ -201,9 +205,19 @@ fn AccountGroup(
             .collect_view()
     };
 
+    let note = provider.note().map(|note| {
+        view! {
+            <p
+                data-pencil-id="z6mJKQ"
+                class="px-[16px] pb-[14px] text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+            >
+                {note}
+            </p>
+        }
+    });
     view! {
         <section
-            data-pencil-id="Hae3K"
+            data-pencil-id=group_pencil_id(provider)
             aria-label=provider.title()
             class="flex w-full flex-col gap-[12px] rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[var(--surface)] p-[16px]"
         >
@@ -248,6 +262,7 @@ fn AccountGroup(
                 (open.get() == Open::Add)
                     .then(|| view! { <AddAccountForm provider accounts saved open toast /> })
             }}
+            {note}
         </section>
     }
 }
@@ -269,6 +284,15 @@ struct RowLook {
     replace: &'static str,
 }
 
+/// A provider's account group node: S8-01 `s4Na2J` for Runware, S7-01
+/// `Hae3K` for the others.
+fn group_pencil_id(provider: KeyProvider) -> &'static str {
+    match provider {
+        KeyProvider::Runware => "s4Na2J",
+        _ => "Hae3K",
+    }
+}
+
 fn row_look(provider: KeyProvider) -> RowLook {
     if provider == KeyProvider::ClaudeSubscription {
         RowLook {
@@ -277,6 +301,15 @@ fn row_look(provider: KeyProvider) -> RowLook {
             list: "buW4q",
             noun: "token",
             replace: "Ganti token",
+        }
+    } else if provider == KeyProvider::Runware {
+        // S8-01 draws only the active row; inactive rows look like S7-01's.
+        RowLook {
+            row: ("F8qRZk", "LKKtI"),
+            delete: ("SjWgD", "SKCoZ"),
+            list: "rN1bO",
+            noun: "akun",
+            replace: "Ganti key",
         }
     } else {
         RowLook {

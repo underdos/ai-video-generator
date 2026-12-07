@@ -150,5 +150,7 @@ pub fn list_price(model: &str, duration: Duration) -> Option<Cost> {
     match id.provider() {
         MediaProvider::Fal => Some(fal::list_price(id.name(), duration)),
         MediaProvider::Google => Some(google::list_price(id.name(), duration)),
+        // Runware's Motion Clips come with their adapter (#69).
+        MediaProvider::Runware => None,
     }
 }

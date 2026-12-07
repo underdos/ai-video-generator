@@ -135,7 +135,7 @@ Kling 2.1 Standard, the app's fal fallback, isn't in Runware's catalog. The cata
 | Case | HTTP | Body `errors[].code` | Retry? |
 | --- | --- | --- | --- |
 | Bad or deleted key | 401 | `invalidApiKey` ("Invalid API key. Get one at https://runware.ai/signup") | no |
-| **Out of credit** | **402** "Your account balance is insufficient." | *unverified*: the raw code isn't documented. The SDK maps it to `quota` ("Insufficient credits; prompt the user to top up") | no |
+| **Out of credit** | **402** "Your account balance is insufficient." | *unverified*: the raw code isn't documented (re-checked 2026-12-07 in the full docs, [RU13]). The SDKs map it to `quota` ("Insufficient credits; prompt the user to top up"). The Python SDK's mapper sends every raw code containing `Credits`, `Quota` or `Balance`, plus `quotaExceeded` and `paymentRequired`, to `quota` [RU14], so the raw code is likely one of those shapes. The app goes by the HTTP status alone | no |
 | Model queue full | 429 + `Retry-After` | `serviceOverloaded`, with `retryAfter` seconds. "rejected before it enters the queue, so retrying it cannot run it twice" | yes, after `retryAfter` |
 | Org rate limit | 429 + `Retry-After` | `inferenceRateLimitExceeded`. "the request **was not processed**" | yes |
 | Request too large | 429 | `inferenceRateLimitRequestTooLarge` | no, split it |
@@ -149,6 +149,15 @@ Body shape: `{"errors": [{"code", "message", "parameter", "taskType", "taskUUID"
 - "You will access the Services only through the interfaces we provide or document, including our website, dashboard, APIs, SDKs and command-line tools." There's no clause against an automated backend. The anti-bot clauses are about scraping the *Site*.
 - "For Partner Models, Runware has obtained rights from the model owner that permit you to use Outputs generated using those Partner Models for commercial purposes".
 - C2PA marking and an invisible watermark are optional: "Content Marking is a **workspace setting**, off by default." [RU12]
+
+### 2.7 Key check (settled in #65, 2026-12-07) [RU15, RU16]
+
+The app checks a new key with **`accountManagement` / `getDetails`**: `POST /v1` with `[{"taskType": "accountManagement", "taskUUID": <fresh>, "operation": "getDetails"}]` and the bearer key.
+- It's a utility task that reads the workspace's details and runs no model, so it costs nothing. The docs document a 200 with `data[0]` holding `organizationName`, `balance`, `team`, `apiKeys` and `usage`. The app reads only the status and stores none of it.
+- A bad, deleted or expired key gets 401 `invalidApiKey` like any task. 5xx counts as "provider unavailable".
+- Why not `getTaskDetails` on a random UUID: for an unknown task it answers `taskNotFound` [RU16], and the docs don't give that answer's HTTP status. A valid key would then come back as an error that has to be told apart from a refusal.
+- *Unverified:* whether a key of a `Developer`-role member, or a key with narrowed permissions, gets 403 on `accountManagement`. The docs list no key scopes. If it does, the check would refuse a key that can still run models. Watch for it in the live check (#72).
+- Fixtures: `crates/providers/tests/recorded/runware/` (built from the docs' examples, not recorded from a live call).
 
 ## 3. Other "Re…" names checked
 
@@ -203,7 +212,7 @@ Body shape: `{"errors": [{"code", "message", "parameter", "taskType", "taskUUID"
 ### 4.4 What the adapter would need
 
 These details aren't in `image-video-providers.md` §4:
-- **Key:** a `Provider::Runware` key in Provider Accounts. For the key check, an authenticated `getTaskDetails` on a random UUID, or Account Management, should answer without generating anything. Which call is free and returns a clean 401 is *unverified*; pick it in the ticket.
+- **Key:** a `Provider::Runware` key in Provider Accounts, checked with `accountManagement` / `getDetails` (§2.7).
 - **Error mapping** (§2.5):
   - 402 is out of credit (fatal).
   - 429 waits `Retry-After` or `retryAfter`, then retries.
@@ -216,7 +225,7 @@ These details aren't in `image-video-providers.md` §4:
 ## 5. Left unverified
 
 - rewind.ai: premium model token prices; whether API keys need the Pro plan; whether `api.rewind.ai` lets a keyed server request past Cloudflare; the multi-reference edit input; the image-to-video request field; 9:16 `size` values; error bodies and rate limits.
-- Runware: the raw `errors[].code` for a 402. Which call checks a key for free. Quality of Seedream 5.0 Flash on our Scenes.
+- Runware: the raw `errors[].code` for a 402. Whether `accountManagement` refuses keys of some roles (§2.7). Quality of Seedream 5.0 Flash on our Scenes.
 - Reve: everything (docs host down).
 
 ## Sources
@@ -249,5 +258,9 @@ rewind.ai pages were read from Internet Archive copies, because the live site an
 - [RU10] Runware errors, https://runware.ai/docs/models-api/errors.md
 - [RU11] Runware TypeScript SDK errors, https://runware.ai/docs/tools/typescript/errors.md
 - [RU12] Runware content marking, https://runware.ai/docs/models-api/content-marking.md
+- [RU13] Runware full docs, https://runware.ai/docs/llms-full.txt (read 2026-12-07; "402 Payment Required - Your account balance is insufficient." is the only Models API mention)
+- [RU14] Runware Python SDK error mapping, https://github.com/Runware/runware-python/blob/main/runware/errors.py (read 2026-12-07)
+- [RU15] Runware account management, https://runware.ai/docs/models-api/account-management.md
+- [RU16] Runware task details, https://runware.ai/docs/models-api/task-details.md
 - [RC1] Recraft API for agents, https://www.recraft.ai/docs/api-reference/agents.md , and docs index https://www.recraft.ai/docs/llms.txt
 - fal and Google prices: `docs/research/image-video-providers.md` §1c and `docs/research/gemini-media.md` (read 2026-12-06).

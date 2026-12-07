@@ -484,3 +484,81 @@ async fn google_that_does_not_answer_in_time_cannot_verify_the_key() {
         }
     );
 }
+
+/// The JSON body of the one key check sent to Runware.
+async fn runware_check_body(server: &MockServer) -> serde_json::Value {
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    serde_json::from_slice(&requests[0].body).unwrap()
+}
+
+#[tokio::test]
+async fn runware_key_is_valid_when_the_account_details_answer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(header("authorization", format!("Bearer {KEY}").as_str()))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/runware/account_details_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Runware, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Valid {
+            quota_used_percent: None
+        }
+    );
+    // One free task: the account's details, under a fresh UUID.
+    let body = runware_check_body(&server).await;
+    let tasks = body.as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["taskType"], "accountManagement");
+    assert_eq!(tasks[0]["operation"], "getDetails");
+    assert!(uuid::Uuid::parse_str(tasks[0]["taskUUID"].as_str().unwrap()).is_ok());
+}
+
+#[tokio::test]
+async fn runware_rejection_carries_the_providers_reason() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .respond_with(recorded(
+            401,
+            include_str!("recorded/runware/invalid_api_key.json"),
+        ))
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Runware, KEY).await;
+
+    assert_eq!(
+        result,
+        KeyCheck::Rejected {
+            reason: "401 Unauthorized: Invalid API key. Get one at https://runware.ai/signup"
+                .into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn runware_outage_cannot_verify_the_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .respond_with(recorded(
+            503,
+            include_str!("recorded/runware/server_error.json"),
+        ))
+        .mount(&server)
+        .await;
+
+    let result = check(&server, Provider::Runware, KEY).await;
+
+    assert!(matches!(result, KeyCheck::Unavailable { .. }), "{result:?}");
+}

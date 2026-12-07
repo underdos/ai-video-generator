@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "taskType": "accountManagement",
+      "taskUUID": "f4dd3dfe-955f-49d5-a785-7e3b633d6e7a",
+      "operation": "getDetails",
+      "organizationUUID": "a6379343-9ff2-46a0-996b-e4a7b3057c88",
+      "organizationName": "Acme Corporation",
+      "AIRSource": "acme",
+      "balance": 2450.75,
+      "team": [],
+      "apiKeys": [],
+      "usage": {
+        "today": { "credits": 35.80, "requests": 1850 },
+        "total": { "credits": 48920.50, "requests": 2540318 }
+      }
+    }
+  ]
+}
