@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use super::{ModelPrice, TIMEOUT, check_stop_reason, post_messages, token_cost};
 use crate::keys::ProviderEndpoints;
-use crate::quality::{QualityChecker, QualityRequest, QualitySubject, Verdict};
+use crate::quality::prompts;
+use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::{Billed, BoxFuture, KeyStore, Media, Provider, ProviderError};
 
 /// Room for a short verdict with a little thinking.
@@ -61,15 +62,15 @@ impl ClaudeQualityCheck {
             return Err(ProviderError::fatal("nothing to Quality Check: no image"));
         }
         let mut content: Vec<Value> = request.frames.iter().map(image_block).collect();
-        content.push(json!({ "type": "text", "text": prompt(request) }));
+        content.push(json!({ "type": "text", "text": prompts::prompt(request) }));
         let body = json!({
             "model": self.price.model,
             "max_tokens": MAX_TOKENS,
-            "system": SYSTEM,
+            "system": prompts::SYSTEM,
             "messages": [{ "role": "user", "content": content }],
             "output_config": {
                 "effort": "low",
-                "format": { "type": "json_schema", "schema": schema() },
+                "format": { "type": "json_schema", "schema": prompts::schema() },
             },
             "fallbacks": "default",
         });
@@ -100,101 +101,18 @@ impl QualityChecker for ClaudeQualityCheck {
     }
 }
 
-pub(super) const SYSTEM: &str = "You are the Quality Check of a faceless short-video studio. You judge one \
-generated Scene visual: does it show what its visual description asks for, and is it free of \
-visible defects? Defects are things a viewer would notice: malformed hands or fingers, extra or \
-missing limbs, distorted or melted faces, garbled, mirrored, or nonsense text, broken anatomy, \
-obvious artifacts, or (for a video) subjects morphing or flickering between frames. Style choices \
-and small imperfections are not defects. Pass the visual unless it clearly fails. Write the \
-summary and each defect in Bahasa Indonesia, short (a few words each), for the Operator.";
-
 fn image_block(media: &Media) -> Value {
-    let media_type = match media.extension {
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        _ => "image/png",
-    };
     json!({
         "type": "image",
         "source": {
             "type": "base64",
-            "media_type": media_type,
+            "media_type": prompts::media_type(media),
             "data": base64::engine::general_purpose::STANDARD.encode(&media.bytes),
         },
     })
 }
 
-pub(super) fn prompt(request: &QualityRequest) -> String {
-    let subject = match request.subject {
-        QualitySubject::Still => {
-            "The image above is the Scene's still; it is shown with a slow camera move.".to_owned()
-        }
-        QualitySubject::MotionClip => format!(
-            "The {} images above are frames of the Scene's Motion Clip, in playing order.",
-            request.frames.len()
-        ),
-    };
-    let style = request.style.trim();
-    let style = if style.is_empty() {
-        String::new()
-    } else {
-        format!("\nVisual style: {style}")
-    };
-    format!(
-        "{subject}\n\nVisual description: {}{style}\n\nJudge it. `passed` is false when it \
-         does not match the description or has a visible defect; list each in `defects`.",
-        request.visual_description.trim()
-    )
-}
-
-pub(super) fn schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "passed": { "type": "boolean" },
-            "summary": { "type": "string" },
-            "defects": { "type": "array", "items": { "type": "string" } },
-        },
-        "required": ["passed", "summary", "defects"],
-        "additionalProperties": false,
-    })
-}
-
+/// The verdict in Claude's answer.
 pub(super) fn parse(value: &Value) -> Result<Verdict, ProviderError> {
-    let passed = value
-        .get("passed")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| ProviderError::retryable("Claude's verdict has no `passed`"))?;
-    let summary = value
-        .get("summary")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let defects: Vec<String> = value
-        .get("defects")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::trim)
-        .filter(|defect| !defect.is_empty())
-        .map(str::to_owned)
-        .collect();
-    // A failed verdict always says why.
-    let defects = if !passed && defects.is_empty() {
-        vec![if summary.is_empty() {
-            "tidak cocok dengan deskripsi".to_owned()
-        } else {
-            summary.clone()
-        }]
-    } else {
-        defects
-    };
-    Ok(Verdict {
-        passed,
-        summary,
-        defects,
-    })
+    prompts::parse(value).map_err(|_| ProviderError::retryable("Claude's verdict has no `passed`"))
 }

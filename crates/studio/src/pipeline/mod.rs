@@ -412,7 +412,17 @@ impl<'a> StepContext<'a> {
     /// Monthly Spending Limit (spec #64, US 18). The writer routes the call
     /// itself (`providers::language_models`).
     pub async fn paid_writer(&self) -> Result<Paid<'_>, StepError> {
-        let provider = match self.studio.language_model(LanguageTask::Writing).await? {
+        self.paid_language(LanguageTask::Writing).await
+    }
+
+    /// The providers for one Quality Check, on the language model Settings
+    /// names for it now, like [`Self::paid_writer`].
+    pub async fn paid_quality(&self) -> Result<Paid<'_>, StepError> {
+        self.paid_language(LanguageTask::Quality).await
+    }
+
+    async fn paid_language(&self, task: LanguageTask) -> Result<Paid<'_>, StepError> {
+        let provider = match self.studio.language_model(task).await? {
             LanguageModel::Claude => Provider::Anthropic,
             LanguageModel::CustomLlm => Provider::CustomLlm,
         };

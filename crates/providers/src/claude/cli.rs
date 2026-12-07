@@ -674,15 +674,15 @@ impl QualityChecker for ClaudeCli {
                 .collect();
             let prompt = format!(
                 "Read each of these image files with the Read tool, in this order:\n{list}\n{}",
-                super::quality::prompt(request).replace("above", "listed")
+                crate::quality::prompts::prompt(request).replace("above", "listed")
             );
             let billed = self
                 .ask(Call {
                     model: &self.light_model.model,
                     effort: "low",
-                    system: super::quality::SYSTEM,
+                    system: crate::quality::prompts::SYSTEM,
                     prompt,
-                    schema: super::quality::schema(),
+                    schema: crate::quality::prompts::schema(),
                     tools: Tools::ReadOwnFiles,
                     files,
                     timeout: TIMEOUT,

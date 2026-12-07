@@ -16,6 +16,7 @@
 
 use providers::claude::ClaudeBackend;
 use providers::language_models::{LanguageModel, LanguageTask};
+use providers::openai_compat::VisionCheck;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -54,6 +55,15 @@ pub enum LanguageModelError {
     /// LLM Custom needs a saved account (Pengaturan → API Keys).
     #[error("no LLM Custom account is saved")]
     NoCustomLlmAccount,
+    /// Quality Check stays on Claude: the active LLM Custom account
+    /// `label`'s `model` failed the image test, and `reason` is what its
+    /// server said (spec #64, US 15).
+    #[error("LLM Custom {label:?} ({model}) failed the image test: {reason}")]
+    CannotReadImages {
+        label: String,
+        model: String,
+        reason: String,
+    },
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -237,12 +247,16 @@ impl Studio {
     }
 
     /// Gives `task` to `model` from the next step on. LLM Custom needs a
-    /// saved account; nothing switches back automatically.
+    /// saved account, and for Quality Check its model must first read a
+    /// small test image (US 15); nothing switches back automatically.
     pub async fn set_language_model(
         &self,
         task: LanguageTask,
         model: LanguageModel,
     ) -> Result<(), LanguageModelError> {
+        if (task, model) == (LanguageTask::Quality, LanguageModel::CustomLlm) {
+            self.test_vision().await?;
+        }
         let mut tx = self.pool.begin().await?;
         crate::api_keys::lock_provider(&mut tx, Provider::CustomLlm).await?;
         if model == LanguageModel::CustomLlm {
@@ -270,6 +284,32 @@ impl Studio {
             "language model chosen"
         );
         Ok(())
+    }
+
+    /// Tests the active LLM Custom account with an image before Quality
+    /// Check moves to it. Runs before the choice is written, without
+    /// holding a lock, since a self-hosted model may take a while.
+    async fn test_vision(&self) -> Result<(), LanguageModelError> {
+        let account = self
+            .active_custom_llm()
+            .await?
+            .ok_or(LanguageModelError::NoCustomLlmAccount)?;
+        match self.key_validator.check_vision(&account.endpoint).await {
+            VisionCheck::Valid => Ok(()),
+            VisionCheck::Failed { reason } => {
+                tracing::info!(
+                    account = account.id.get(),
+                    model = account.endpoint.model(),
+                    %reason,
+                    "LLM Custom failed the image test; Quality Check stays on Claude"
+                );
+                Err(LanguageModelError::CannotReadImages {
+                    label: account.label,
+                    model: account.endpoint.model().to_owned(),
+                    reason,
+                })
+            }
+        }
     }
 
     /// Sends every Claude job to `backend` from now on. Never switched

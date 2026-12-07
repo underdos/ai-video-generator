@@ -81,44 +81,15 @@ pub fn SettingsClaude() -> impl IntoView {
 /// Why LLM Custom can't be picked yet (spec #64, US 16).
 const NO_CUSTOM_LLM: &str = "Tambahkan akun LLM Custom di Pengaturan → API Keys";
 
-/// `F7jAi` · Model per tugas: who does Penulisan (`H3R0m`), and Riset
-/// (`uM4yo`), which always stays on Claude. Quality Check's row comes with
-/// its vision test (spec #64, ticket #71).
+/// `F7jAi` · Model per tugas: who does Penulisan (`H3R0m`) and Quality
+/// Check (`z9vwKu`), and Riset (`uM4yo`), which always stays on Claude.
+/// Quality Check moves to LLM Custom only once its model reads a test
+/// image; when it doesn't, the alert `nFE3W` says so (spec #64, US 15).
 #[component]
 fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -> impl IntoView {
-    let writer = RwSignal::new(view.writer_model);
-    let choose = ServerAction::<SetLanguageModel>::new();
     let account = view.custom_llm.clone();
     let has_account = account.is_some();
-    let pick = move |model: ModelChoice| {
-        if writer.get_untracked() != model {
-            writer.set(model);
-            choose.dispatch(SetLanguageModel {
-                task: TaskChoice::Writing,
-                model,
-            });
-        }
-    };
-    let previous = view.writer_model;
-    Effect::new(move |_| match choose.value().get() {
-        Some(Ok(LanguageModelOutcome::Done)) => {
-            toast.set(Some(match writer.get_untracked() {
-                ModelChoice::Claude => "Penulisan kini memakai Claude.".to_owned(),
-                ModelChoice::CustomLlm => {
-                    "Penulisan kini memakai LLM Custom, mulai langkah berikutnya.".to_owned()
-                }
-            }));
-        }
-        Some(Ok(LanguageModelOutcome::NoCustomLlmAccount)) => {
-            writer.set(previous);
-            toast.set(Some(NO_CUSTOM_LLM.to_owned()));
-        }
-        Some(Err(_)) => {
-            writer.set(previous);
-            toast.set(Some("Terjadi kesalahan di server. Coba lagi.".to_owned()));
-        }
-        None => {}
-    });
+    let refusal = RwSignal::new(None::<String>);
     let description = match &account {
         Some(account) => format!(
             "Pilih siapa yang mengerjakan tiap tugas. LLM Custom memakai akun aktif di tab API Keys — sekarang “{}” ({}).",
@@ -145,30 +116,42 @@ fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -
                     title="Penulisan"
                     detail="Story, cek & penyesuaian durasi Story, Publish Kit."
                 />
-                <div class="flex flex-col items-end gap-[var(--space-1)]">
-                    <SegmentedControl label="Model Penulisan">
-                        <Segment
-                            label="Claude"
-                            active=Signal::derive(move || writer.get() == ModelChoice::Claude)
-                            on_select=Callback::new(move |()| pick(ModelChoice::Claude))
-                        />
-                        <Segment
-                            label="LLM Custom"
-                            active=Signal::derive(move || writer.get() == ModelChoice::CustomLlm)
-                            on_select=Callback::new(move |()| pick(ModelChoice::CustomLlm))
-                            disabled=!has_account
-                        />
-                    </SegmentedControl>
-                    {(!has_account)
-                        .then(|| {
-                            view! {
-                                <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
-                                    {NO_CUSTOM_LLM}
-                                </p>
-                            }
-                        })}
-                </div>
+                <TaskModelChoice
+                    task=TaskChoice::Writing
+                    initial=view.writer_model
+                    has_account
+                    toast
+                    refusal
+                />
             </div>
+            <div data-pencil-id="z9vwKu" class="flex w-full flex-wrap items-center gap-[16px]">
+                <TaskText
+                    title="Quality Check"
+                    detail="Menilai still dan Motion Clip. Perlu model yang bisa membaca gambar — dites dengan gambar kecil sebelum disimpan."
+                />
+                <TaskModelChoice
+                    task=TaskChoice::Quality
+                    initial=view.quality_model
+                    has_account
+                    toast
+                    refusal
+                />
+            </div>
+            {move || {
+                refusal
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <div data-pencil-id="nFE3W" class="w-full">
+                                <Alert
+                                    tone=AlertTone::Danger
+                                    title="LLM Custom belum dipakai untuk Quality Check"
+                                    description=message
+                                />
+                            </div>
+                        }
+                    })
+            }}
             <div data-pencil-id="uM4yo" class="flex w-full flex-wrap items-center gap-[16px]">
                 <TaskText
                     title="Riset tren"
@@ -183,6 +166,104 @@ fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -
                 </span>
             </div>
         </section>
+    }
+}
+
+/// The Claude / LLM Custom choice of one task's row. A Quality Check
+/// refused by the image test goes back to Claude and puts the server's
+/// answer in `refusal`, for the card's alert.
+#[component]
+fn TaskModelChoice(
+    task: TaskChoice,
+    initial: ModelChoice,
+    has_account: bool,
+    toast: RwSignal<Option<String>>,
+    refusal: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let chosen = RwSignal::new(initial);
+    let saved = RwSignal::new(initial);
+    let choose = ServerAction::<SetLanguageModel>::new();
+    let pick = move |model: ModelChoice| {
+        if chosen.get_untracked() != model {
+            chosen.set(model);
+            choose.dispatch(SetLanguageModel { task, model });
+        }
+    };
+    let (name, control_label) = match task {
+        TaskChoice::Writing => ("Penulisan", "Model Penulisan"),
+        TaskChoice::Quality => ("Quality Check", "Model Quality Check"),
+    };
+    Effect::new(move |_| {
+        let go_back = move || chosen.set(saved.get_untracked());
+        match choose.value().get() {
+            Some(Ok(LanguageModelOutcome::Done)) => {
+                let model = chosen.get_untracked();
+                saved.set(model);
+                if task == TaskChoice::Quality {
+                    refusal.set(None);
+                }
+                toast.set(Some(match model {
+                    ModelChoice::Claude => format!("{name} kini memakai Claude."),
+                    ModelChoice::CustomLlm => {
+                        format!("{name} kini memakai LLM Custom, mulai langkah berikutnya.")
+                    }
+                }));
+            }
+            Some(Ok(LanguageModelOutcome::NoCustomLlmAccount)) => {
+                go_back();
+                toast.set(Some(NO_CUSTOM_LLM.to_owned()));
+            }
+            Some(Ok(LanguageModelOutcome::CannotReadImages { message })) => {
+                go_back();
+                refusal.set(Some(message));
+            }
+            Some(Err(_)) => {
+                go_back();
+                toast.set(Some("Terjadi kesalahan di server. Coba lagi.".to_owned()));
+            }
+            None => {}
+        }
+    });
+    let testing = move || {
+        task == TaskChoice::Quality
+            && choose.pending().get()
+            && chosen.get() == ModelChoice::CustomLlm
+    };
+
+    view! {
+        <div class="flex flex-col items-end gap-[var(--space-1)]">
+            <SegmentedControl label=control_label>
+                <Segment
+                    label="Claude"
+                    active=Signal::derive(move || chosen.get() == ModelChoice::Claude)
+                    on_select=Callback::new(move |()| pick(ModelChoice::Claude))
+                />
+                <Segment
+                    label="LLM Custom"
+                    active=Signal::derive(move || chosen.get() == ModelChoice::CustomLlm)
+                    on_select=Callback::new(move |()| pick(ModelChoice::CustomLlm))
+                    disabled=!has_account
+                />
+            </SegmentedControl>
+            {(!has_account)
+                .then(|| {
+                    view! {
+                        <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                            {NO_CUSTOM_LLM}
+                        </p>
+                    }
+                })}
+            {move || {
+                testing()
+                    .then(|| {
+                        view! {
+                            <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                                "Menguji dengan gambar kecil…"
+                            </p>
+                        }
+                    })
+            }}
+        </div>
     }
 }
 

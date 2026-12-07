@@ -7,7 +7,8 @@
 //! so a change in Settings reaches the next step. Penulisan (Story writing,
 //! Story check and fit, Publish Kit) follows [`LanguageTask::Writing`].
 //! Riset (Ideas from trend research) always goes to Claude: it needs web
-//! search. Nothing switches between Claude and LLM Custom automatically.
+//! search. The Quality Check follows [`LanguageTask::Quality`]. Nothing
+//! switches between Claude and LLM Custom automatically.
 //!
 //! A new task routed this way is a [`Routes`] field, one builder method,
 //! and the trait impl that calls [`LanguageModels::route`] with its task.
@@ -15,7 +16,8 @@
 use std::sync::Arc;
 
 use crate::claude::ClaudeBackends;
-use crate::openai_compat::OpenAiCompatWriter;
+use crate::openai_compat::{OpenAiCompatQuality, OpenAiCompatWriter};
+use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::stand_in::Unavailable;
 use crate::writer::{
@@ -109,6 +111,7 @@ impl<T: ?Sized> Clone for Routes<T> {
 pub struct LanguageModels {
     keys: Arc<dyn KeyStore>,
     writer: Routes<dyn Writer>,
+    quality: Routes<dyn QualityChecker>,
 }
 
 impl std::fmt::Debug for LanguageModels {
@@ -126,6 +129,10 @@ impl LanguageModels {
             keys,
             writer: Routes {
                 claude: unavailable.clone(),
+                custom_llm: unavailable.clone(),
+            },
+            quality: Routes {
+                claude: unavailable.clone(),
                 custom_llm: unavailable,
             },
         }
@@ -135,16 +142,29 @@ impl LanguageModels {
     /// LLM Custom on the OpenAI-compatible adapters, all with keys from
     /// `keys`.
     pub fn on_claude(keys: Arc<dyn KeyStore>, claude: ClaudeBackends) -> Self {
+        let claude = Arc::new(claude);
         let custom_writer = OpenAiCompatWriter::new(keys.clone());
-        Self::new(keys).writing(Routes {
-            claude: Arc::new(claude),
-            custom_llm: Arc::new(custom_writer),
-        })
+        let custom_quality = OpenAiCompatQuality::new(keys.clone());
+        Self::new(keys)
+            .writing(Routes {
+                claude: claude.clone(),
+                custom_llm: Arc::new(custom_writer),
+            })
+            .quality(Routes {
+                claude,
+                custom_llm: Arc::new(custom_quality),
+            })
     }
 
     /// Penulisan goes to `writer`'s adapters; Riset to its Claude one.
     pub fn writing(mut self, writer: Routes<dyn Writer>) -> Self {
         self.writer = writer;
+        self
+    }
+
+    /// The Quality Check goes to `quality`'s adapters.
+    pub fn quality(mut self, quality: Routes<dyn QualityChecker>) -> Self {
+        self.quality = quality;
         self
     }
 
@@ -205,5 +225,17 @@ impl Writer for LanguageModels {
         brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
         self.writer.claude.propose_ideas(brief)
+    }
+}
+
+impl QualityChecker for LanguageModels {
+    fn check<'a>(
+        &'a self,
+        request: &'a QualityRequest,
+    ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>> {
+        Box::pin(async move {
+            let checker = self.route(LanguageTask::Quality, &self.quality).await?;
+            checker.check(request).await
+        })
     }
 }

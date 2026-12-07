@@ -18,7 +18,6 @@ use providers::{Billed, Capability, Cost, Media};
 
 use super::visuals::{self, PlannedScene};
 use super::{StepContext, StepError};
-use crate::Provider;
 use crate::storyboard_gate::VisualKind;
 use crate::{Error, QualityCheckSettings, StepState};
 
@@ -269,12 +268,7 @@ async fn judge(
         style: ctx.production.niche.style.visual_style.prompt().to_owned(),
         frames,
     };
-    Ok(ctx
-        .paid(Provider::Anthropic)
-        .await?
-        .quality
-        .check(&request)
-        .await?)
+    Ok(ctx.paid_quality().await?.quality.check(&request).await?)
 }
 
 /// A small JPEG of the asset `key` (an image, or a video at `at`), made at

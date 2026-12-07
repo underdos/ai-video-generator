@@ -6,8 +6,12 @@
 //! The verdict's summary and defects are written for the Operator, in
 //! Bahasa Indonesia.
 //!
-//! `claude::ClaudeQualityCheck` is the real adapter;
-//! `stand_in::StandInQuality` is the scriptable stand-in.
+//! `claude::ClaudeQualityCheck` and, on LLM Custom,
+//! `openai_compat::OpenAiCompatQuality` are the real adapters, asking with
+//! the same [`prompts`]; `stand_in::StandInQuality` is the scriptable
+//! stand-in.
+
+pub(crate) mod prompts;
 
 use crate::{Billed, BoxFuture, Media, ProviderError};
 

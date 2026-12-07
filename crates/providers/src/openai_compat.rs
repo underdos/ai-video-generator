@@ -3,10 +3,11 @@
 //! (spec #64, US 11–13).
 //!
 //! [`Client`] speaks the two calls the app needs: `GET {base}/models` and
-//! `POST {base}/chat/completions` with a JSON schema in `response_format`.
-//! [`Client::check`] tests an [`Endpoint`] before its account is saved; the
-//! Writer and Quality Check adapters build their requests on
-//! [`Client::chat`].
+//! `POST {base}/chat/completions` with a JSON schema in `response_format`,
+//! and images as `image_url` [`Part`]s. [`Client::check`] tests an
+//! [`Endpoint`] before its account is saved, and [`Client::check_vision`]
+//! before Quality Check moves to it; the Writer and Quality Check adapters
+//! build their requests on [`Client::chat`].
 //!
 //! The base URL always ends in `/v1` ([`normalise_base_url`]). Private and
 //! loopback addresses are allowed: the server is the Operator's own. An
@@ -19,11 +20,15 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::ProviderError;
 use crate::keys::{ProviderAccountId, reason, redact};
+use crate::language_models::LanguageTask;
+use crate::quality::prompts;
+use crate::{Billed, Cost, KeyStore, Media, Provider, ProviderError, Tokens};
 
+mod quality;
 mod writer;
 
+pub use quality::{OpenAiCompatQuality, VisionCheck};
 pub use writer::{OpenAiCompatWriter, WRITER_TIMEOUT};
 
 /// How long one call of [`Client::check`] may take (each of its two).
@@ -159,23 +164,72 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatMessage {
     pub role: Role,
-    pub content: String,
+    pub content: Content,
 }
 
 impl ChatMessage {
     pub fn system(content: impl Into<String>) -> Self {
         Self {
             role: Role::System,
-            content: content.into(),
+            content: Content::Text(content.into()),
         }
     }
 
     pub fn user(content: impl Into<String>) -> Self {
         Self {
             role: Role::User,
-            content: content.into(),
+            content: Content::Text(content.into()),
         }
     }
+
+    /// A user message of several parts, e.g. images and then a question.
+    pub fn user_parts(parts: Vec<Part>) -> Self {
+        Self {
+            role: Role::User,
+            content: Content::Parts(parts),
+        }
+    }
+}
+
+/// What a message says: plain text (sent as a string), or parts (sent as
+/// an array).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Content {
+    Text(String),
+    Parts(Vec<Part>),
+}
+
+/// One part of a message: `{"type": "text", "text": ..}` or `{"type":
+/// "image_url", "image_url": {"url": "data:image/jpeg;base64,.."}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Part {
+    Text { text: String },
+    ImageUrl { image_url: ImageUrl },
+}
+
+impl Part {
+    pub fn text(text: impl Into<String>) -> Self {
+        Part::Text { text: text.into() }
+    }
+
+    /// `media` inline, as a base64 data URL.
+    pub fn image(media: &Media) -> Self {
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.encode(&media.bytes);
+        Part::ImageUrl {
+            image_url: ImageUrl {
+                url: format!("data:{};base64,{data}", prompts::media_type(media)),
+            },
+        }
+    }
+}
+
+/// Where an image part's image is: here always a data URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImageUrl {
+    pub url: String,
 }
 
 /// A JSON schema the answer must follow, sent as `response_format:
@@ -487,6 +541,72 @@ impl Default for Client {
     /// [`CHECK_TIMEOUT`].
     fn default() -> Self {
         Self::new(CHECK_TIMEOUT)
+    }
+}
+
+/// One call for `task` on the active LLM Custom account in `keys`: sends
+/// `request`, reads the answer as JSON and `parse`s it, and bills it at $0
+/// under [`Provider::CustomLlm`] with the tokens the server reports. An
+/// answer that `parse` refuses is retryable, like a server that is down or
+/// too slow; a refused key or request is fatal. Every error names the
+/// account.
+async fn ask<T>(
+    client: &Client,
+    keys: &dyn KeyStore,
+    task: LanguageTask,
+    request: &ChatRequest,
+    parse: impl FnOnce(&Value) -> Option<T>,
+) -> Result<Billed<T>, ProviderError> {
+    let account = keys.custom_llm().await?.ok_or_else(|| {
+        ProviderError::fatal(format!(
+            "Belum ada akun LLM Custom aktif: tambahkan di Pengaturan → API Keys, \
+             atau pindahkan {} ke Claude",
+            task.name()
+        ))
+    })?;
+    let tag = |error: ProviderError| error.on_account(Some(account.id));
+    let reply = client
+        .chat(&account.endpoint, request)
+        .await
+        .map_err(|error| tag(call_failed(&account, error)))?;
+    let value = reply
+        .json::<Value>()
+        .ok()
+        .and_then(|json| parse(&json))
+        .ok_or_else(|| tag(not_json(&account)))?;
+    let tokens = Tokens {
+        prompt: reply.usage.prompt_tokens,
+        completion: reply.usage.completion_tokens,
+    };
+    Ok(Billed::new(value, Provider::CustomLlm, Cost::ZERO).with_tokens(tokens))
+}
+
+/// An answer that is not the JSON the step asked for: worth asking again.
+fn not_json(account: &CustomLlmAccount) -> ProviderError {
+    ProviderError::retryable(format!(
+        "LLM Custom “{}” menjawab bukan JSON yang valid",
+        account.label
+    ))
+}
+
+/// A call that failed, in the Operator's words, with the account's name.
+fn call_failed(account: &CustomLlmAccount, error: CallError) -> ProviderError {
+    let label = &account.label;
+    match error {
+        CallError::Unreachable { reason } => ProviderError::retryable(format!(
+            "LLM Custom “{label}” tidak bisa dihubungi: {reason}"
+        )),
+        CallError::Rejected { reason } => {
+            ProviderError::fatal(format!("LLM Custom “{label}” menolak API key: {reason}"))
+        }
+        CallError::InvalidResponse { .. } => not_json(account),
+        CallError::Refused { status, reason } => {
+            let message = format!("LLM Custom “{label}” gagal menjawab: {reason}");
+            match StatusCode::from_u16(status) {
+                Ok(status) => ProviderError::from_status(status, message),
+                Err(_) => ProviderError::fatal(message),
+            }
+        }
     }
 }
 

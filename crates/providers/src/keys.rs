@@ -14,7 +14,7 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use serde_json::Value;
 
-use crate::openai_compat::{self, Endpoint, EndpointCheck};
+use crate::openai_compat::{self, Endpoint, EndpointCheck, VisionCheck};
 
 /// A boxed `Send` future, so validators can sit behind `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -247,6 +247,15 @@ pub trait KeyValidator: Send + Sync + 'static {
         let _ = endpoint;
         Box::pin(std::future::ready(EndpointCheck::Unreachable {
             reason: "this validator cannot check LLM Custom endpoints".into(),
+        }))
+    }
+
+    /// Tests whether an LLM Custom endpoint's model reads images, before
+    /// Quality Check moves to it ([`openai_compat::Client::check_vision`]).
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        let _ = endpoint;
+        Box::pin(std::future::ready(VisionCheck::Failed {
+            reason: "this validator cannot test LLM Custom endpoints with an image".into(),
         }))
     }
 }
@@ -497,6 +506,10 @@ impl KeyValidator for HttpKeyValidator {
     fn check_endpoint<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, EndpointCheck> {
         Box::pin(self.llm.check(endpoint))
     }
+
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        Box::pin(self.llm.check_vision(endpoint))
+    }
 }
 
 /// A failed request, described without its URL (YouTube's and Telegram's
@@ -585,6 +598,8 @@ struct StandInState {
     checks: Vec<Provider>,
     endpoint_answer: Option<EndpointCheck>,
     endpoints: Vec<Endpoint>,
+    vision_answer: Option<VisionCheck>,
+    visions: Vec<Endpoint>,
 }
 
 impl StandInKeyValidator {
@@ -611,6 +626,17 @@ impl StandInKeyValidator {
     /// The LLM Custom endpoints checked so far, in order.
     pub fn endpoints_checked(&self) -> Vec<Endpoint> {
         self.lock().endpoints.clone()
+    }
+
+    /// From now on, every image test gets `answer` (until then, every
+    /// endpoint reads images).
+    pub fn answer_vision(&self, answer: VisionCheck) {
+        self.lock().vision_answer = Some(answer);
+    }
+
+    /// The LLM Custom endpoints tested with an image so far, in order.
+    pub fn visions_checked(&self) -> Vec<Endpoint> {
+        self.lock().visions.clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, StandInState> {
@@ -645,6 +671,15 @@ impl KeyValidator for StandInKeyValidator {
                 .endpoint_answer
                 .clone()
                 .unwrap_or(EndpointCheck::Valid)
+        };
+        Box::pin(std::future::ready(answer))
+    }
+
+    fn check_vision<'a>(&'a self, endpoint: &'a Endpoint) -> BoxFuture<'a, VisionCheck> {
+        let answer = {
+            let mut state = self.lock();
+            state.visions.push(endpoint.clone());
+            state.vision_answer.clone().unwrap_or(VisionCheck::Valid)
         };
         Box::pin(std::future::ready(answer))
     }

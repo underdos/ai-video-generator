@@ -103,11 +103,31 @@ pub struct CustomLlmView {
 }
 
 /// What became of moving a task to another language model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LanguageModelOutcome {
     Done,
     /// LLM Custom needs a saved account first.
     NoCustomLlmAccount,
+    /// The active LLM Custom account's model failed the image test, so
+    /// Quality Check stays on Claude; `message` is the alert's text
+    /// ([`cannot_read_images`]).
+    CannotReadImages {
+        message: String,
+    },
+}
+
+/// The alert's text when LLM Custom fails the image test (spec #64, US
+/// 15), with the server's own message.
+pub fn cannot_read_images(label: &str, model: &str, reason: &str) -> String {
+    let reason = reason.trim();
+    let mut message = format!(
+        "“{label}” ({model}) menolak gambar uji: model ini tidak bisa membaca gambar. \
+         Quality Check tetap memakai Claude."
+    );
+    if !reason.is_empty() {
+        message.push_str(&format!(" Pesan server: {reason}"));
+    }
+    message
 }
 
 /// Where the saved token stands, for its badge and alert.
@@ -230,6 +250,13 @@ pub async fn set_language_model(
         Err(studio::LanguageModelError::NoCustomLlmAccount) => {
             Ok(LanguageModelOutcome::NoCustomLlmAccount)
         }
+        Err(studio::LanguageModelError::CannotReadImages {
+            label,
+            model,
+            reason,
+        }) => Ok(LanguageModelOutcome::CannotReadImages {
+            message: cannot_read_images(&label, &model, &reason),
+        }),
         Err(studio::LanguageModelError::Studio(error)) => Err(internal(error)),
     }
 }

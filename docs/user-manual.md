@@ -263,7 +263,7 @@ sama persis. Biayanya $0 selama masih dalam kuota gratis (lihat [bagian 11](#11-
 - **Aktifkan Captions**: disarankan untuk 9:16, karena banyak penonton menonton tanpa suara.
 - **Gaya Captions**: **Bold Pop**, **Minimal**, atau **Karaoke**.
 
-**Quality Check**: Claude memeriksa setiap visual Scene, apakah sesuai deskripsinya dan bebas cacat yang terlihat (tangan
+**Quality Check**: Claude (atau LLM Custom, lihat [bagian 16.5](#165-memindahkan-quality-check-ke-llm-custom)) memeriksa setiap visual Scene, apakah sesuai deskripsinya dan bebas cacat yang terlihat (tangan
 rusak, teks kacau, dan sejenisnya).
 
 - **Aktifkan Quality Check**: nyalakan atau matikan. Mematikannya menghemat biaya.
@@ -1784,7 +1784,7 @@ atau LLM Custom yang mengerjakannya:
 | Tugas | Isinya | Bisa LLM Custom? |
 |---|---|---|
 | **Penulisan** | Menulis Story, mengecek Story, menyesuaikan durasi Story, Publish Kit. | Ya. |
-| **Quality Check** | Menilai still dan Motion Clip. | Ya, setelah fitur berikutnya ada; perlu model yang bisa membaca gambar. |
+| **Quality Check** | Menilai still dan Motion Clip. | Ya, dengan model yang bisa membaca gambar (model vision, mis. `qwen3-vl`). Diuji dulu dengan gambar kecil, lihat bagian 16.5. |
 | **Riset tren** | Mencari Idea dari web. | **Tidak.** Selalu Claude, karena butuh web search yang tidak dimiliki LLM Custom. |
 
 Kedua tugas memakai Claude sampai Anda menggantinya. Studio tidak pernah berpindah sendiri antara Claude dan LLM Custom:
@@ -1849,7 +1849,27 @@ salinan pilihan ini. Mengembalikan ke **Claude** juga langsung berlaku untuk lan
 
 Baris **Riset tren** selalu bertuliskan **Selalu Claude**.
 
-### 16.5 Biaya
+### 16.5 Memindahkan Quality Check ke LLM Custom
+
+Quality Check mengirim still, atau beberapa frame Motion Clip, sebagai gambar. Jadi modelnya harus bisa **membaca gambar**
+(model vision, mis. `qwen3-vl-32b`, `gemma3`, `llava`), dan servernya harus menerima gambar di pesan chat
+(`image_url` berisi data URL base64). Model teks biasa tidak bisa.
+
+1. Di kartu **Model per tugas**, baris **Quality Check**, pilih **LLM Custom**.
+2. Studio langsung menguji akun yang aktif: satu gambar kecil (kotak merah di latar putih) dengan pertanyaan Quality Check
+   yang sama seperti untuk Claude. Selama pengujian tertulis "Menguji dengan gambar kecil…".
+3. Kalau model menjawab dengan penilaian yang valid, pilihan disimpan dan berlaku mulai langkah berikutnya.
+4. Kalau model menolak gambar, server gagal, atau jawabannya bukan penilaian, Quality Check **tetap memakai Claude** dan
+   muncul peringatan merah "LLM Custom belum dipakai untuk Quality Check": "“<nama>” (<model>) menolak gambar uji: model ini
+   tidak bisa membaca gambar. Quality Check tetap memakai Claude.", diikuti pesan server.
+
+Pengujian hanya dijalankan saat Anda memilih LLM Custom. Kalau nanti Anda mengaktifkan akun LLM Custom lain, akun itu
+**tidak** diuji ulang; pilih **Claude** lalu **LLM Custom** lagi untuk mengujinya.
+
+Penulisan dan Quality Check dipilih terpisah: Quality Check bisa di LLM Custom sementara Penulisan tetap di Claude, atau
+sebaliknya.
+
+### 16.6 Biaya
 
 Panggilan LLM Custom dicatat di Pengeluaran dengan biaya **$0** di bawah provider LLM Custom, bersama jumlah token prompt
 dan jawabannya. Panggilan ini tidak menambah Video Budget maupun Monthly Spending Limit, dan tidak pernah ditahan oleh
@@ -1857,13 +1877,14 @@ Monthly Spending Limit. Listrik dan GPU server Anda tentu tidak tercatat.
 
 Kuota langganan Claude yang habis tidak menjeda langkah yang dikerjakan LLM Custom.
 
-### 16.6 Kalau ada masalah
+### 16.7 Kalau ada masalah
 
 | Gejala | Artinya dan solusinya |
 |---|---|
 | Gagal dengan **LLM Custom “<nama>” tidak bisa dihubungi: …** | Server mati, alamatnya salah, atau terlalu lama menjawab (batas 10 menit per panggilan). Studio sudah mencoba ulang beberapa kali. Nyalakan server (cek juga bagian 16.2), lalu **Coba lagi**. |
 | Gagal dengan **LLM Custom “<nama>” menjawab bukan JSON yang valid** | Model menjawab di luar schema berulang kali. Pakai model yang lebih besar atau yang mendukung JSON schema, atau kembalikan Penulisan ke Claude, lalu **Coba lagi**. |
 | Gagal dengan **LLM Custom “<nama>” menolak API key** | Key di akun salah atau server meminta key. Perbarui akun di **Pengaturan → API Keys**, lalu **Coba lagi**. |
+| Gagal dengan **LLM Custom “<nama>” gagal menjawab: 400 …** saat Quality Check | Model atau server menolak permintaan, biasanya karena tidak menerima gambar (mis. akun aktif diganti ke model teks). Ini tidak dicoba ulang. Pindahkan Quality Check ke Claude, atau aktifkan akun dengan model vision, lalu **Coba lagi**. |
 | Akun LLM Custom terakhir tidak bisa dihapus: "Pindahkan Penulisan/Quality Check ke Claude dulu" | Masih ada tugas yang memakai LLM Custom. Pilih **Claude** di **Pengaturan → Claude & LLM**, lalu hapus akunnya. |
 
 ---

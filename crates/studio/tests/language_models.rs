@@ -1,6 +1,8 @@
 //! Seam 1: the language model per task (spec #64, US 14–21; ADR-0008).
-//! Penulisan goes to Claude or to the active LLM Custom account as Settings
-//! → Claude & LLM says when each step runs; Riset always goes to Claude.
+//! Penulisan and Quality Check each go to Claude or to the active LLM
+//! Custom account as Settings → Claude & LLM says when each step runs;
+//! Riset always goes to Claude. Quality Check moves to LLM Custom only
+//! after its model reads a test image.
 //! LLM Custom calls are charged $0 with their tokens, a Claude usage limit
 //! never pauses them, and the last LLM Custom account can't be deleted
 //! while a task uses it.
@@ -12,7 +14,8 @@ use std::sync::Arc;
 use common::{Harness, short_niche, studio_with, work_through_gates};
 use providers::keys::StandInKeyValidator;
 use providers::language_models::{LanguageModels, Routes};
-use providers::stand_in::{StandInSpeech, StandInTrends, StandInWriter};
+use providers::openai_compat::VisionCheck;
+use providers::stand_in::{StandInQuality, StandInSpeech, StandInTrends, StandInWriter};
 use providers::{Cost, Provider, ProviderError, Providers, Tokens};
 use studio::{
     Capability, Clock, CustomLlmFields, LanguageModel, LanguageModelError, LanguageTask, MasterKey,
@@ -26,13 +29,17 @@ const TOKENS: Tokens = Tokens {
     completion: 412,
 };
 
-/// Studio with stand-in Claude and stand-in LLM Custom writers behind the
-/// real router, which reads the Operator's choice from Studio.
+/// Studio with stand-in Claude and stand-in LLM Custom writers and Quality
+/// Checks behind the real router, which reads the Operator's choice from
+/// Studio.
 struct Setup {
     harness: Harness,
     claude: StandInWriter,
     custom: StandInWriter,
+    claude_quality: StandInQuality,
+    custom_quality: StandInQuality,
     speech: StandInSpeech,
+    validator: StandInKeyValidator,
 }
 
 async fn setup() -> Setup {
@@ -40,19 +47,32 @@ async fn setup() -> Setup {
     let custom = StandInWriter::new();
     custom.script().bill_as(Provider::CustomLlm, None);
     custom.script().report_tokens(TOKENS);
+    let claude_quality = StandInQuality::new();
+    let custom_quality = StandInQuality::new();
+    custom_quality.script().bill_as(Provider::CustomLlm, None);
+    custom_quality.script().report_tokens(TOKENS);
     let speech = StandInSpeech::new();
+    let validator = StandInKeyValidator::new();
     let mut harness = studio_with(Providers::stand_ins()).await;
     harness.studio = harness
         .studio
         .clone()
         .with_master_key(MasterKey::generate())
-        .with_key_validator(StandInKeyValidator::new());
-    let models = LanguageModels::new(harness.studio.key_store()).writing(Routes {
-        claude: Arc::new(claude.clone()),
-        custom_llm: Arc::new(custom.clone()),
-    });
+        .with_key_validator(validator.clone());
+    let models = Arc::new(
+        LanguageModels::new(harness.studio.key_store())
+            .writing(Routes {
+                claude: Arc::new(claude.clone()),
+                custom_llm: Arc::new(custom.clone()),
+            })
+            .quality(Routes {
+                claude: Arc::new(claude_quality.clone()),
+                custom_llm: Arc::new(custom_quality.clone()),
+            }),
+    );
     harness.studio = harness.studio.clone().with_providers(Providers {
-        writer: Arc::new(models),
+        writer: models.clone(),
+        quality: models,
         speech: Arc::new(speech.clone()),
         trends: vec![Arc::new(StandInTrends::web_search())],
         ..Providers::stand_ins()
@@ -61,7 +81,10 @@ async fn setup() -> Setup {
         harness,
         claude,
         custom,
+        claude_quality,
+        custom_quality,
         speech,
+        validator,
     }
 }
 
@@ -136,6 +159,107 @@ async fn both_tasks_default_to_claude_and_need_an_llm_custom_account_to_move() {
     let account = settings.custom_llm.expect("the active LLM Custom account");
     assert_eq!(account.label, "Server rumah");
     assert_eq!(account.model.as_deref(), Some("qwen3-32b"));
+}
+
+#[tokio::test]
+async fn quality_check_moves_to_llm_custom_only_after_its_model_reads_the_test_image() {
+    let setup = setup().await;
+    let studio = setup.studio();
+    setup.add_account("Server rumah").await;
+    setup.writing_on(LanguageModel::CustomLlm).await;
+    assert!(
+        setup.validator.visions_checked().is_empty(),
+        "Penulisan needs no image test"
+    );
+
+    studio
+        .set_language_model(LanguageTask::Quality, LanguageModel::CustomLlm)
+        .await
+        .unwrap();
+
+    let tested = setup.validator.visions_checked();
+    assert_eq!(tested.len(), 1, "one image test");
+    assert_eq!(tested[0].base_url(), "http://10.0.0.5:8000/v1");
+    assert_eq!(tested[0].model(), "qwen3-32b");
+    assert_eq!(
+        studio.claude_settings().await.unwrap().quality_model,
+        LanguageModel::CustomLlm
+    );
+}
+
+#[tokio::test]
+async fn a_failed_image_test_keeps_quality_check_on_claude_with_the_servers_message() {
+    let setup = setup().await;
+    let studio = setup.studio();
+    setup.add_account("Server rumah").await;
+    let reason = "400 Bad Request: This model does not support image input";
+    setup.validator.answer_vision(VisionCheck::Failed {
+        reason: reason.into(),
+    });
+
+    let refused = studio
+        .set_language_model(LanguageTask::Quality, LanguageModel::CustomLlm)
+        .await
+        .unwrap_err();
+
+    let LanguageModelError::CannotReadImages {
+        label,
+        model,
+        reason: said,
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        (label.as_str(), model.as_str(), said.as_str()),
+        ("Server rumah", "qwen3-32b", reason)
+    );
+    let settings = studio.claude_settings().await.unwrap();
+    assert_eq!(settings.quality_model, LanguageModel::Claude);
+    assert_eq!(settings.writer_model, LanguageModel::Claude);
+}
+
+#[tokio::test]
+async fn with_quality_check_on_llm_custom_visuals_are_judged_there_while_penulisan_stays_on_claude()
+{
+    let setup = setup().await;
+    let studio = setup.studio();
+    setup.add_account("Server rumah").await;
+    studio
+        .set_language_model(LanguageTask::Quality, LanguageModel::CustomLlm)
+        .await
+        .unwrap();
+    let niche = short_niche(studio).await;
+    let id = setup.start(niche).await;
+
+    work_through_gates(studio, id).await;
+
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
+    assert!(
+        !setup.custom_quality.requests().is_empty(),
+        "Scene visuals judged on LLM Custom"
+    );
+    assert!(
+        setup.claude_quality.requests().is_empty(),
+        "no Quality Check on Claude"
+    );
+    assert!(setup.claude.tasks().contains(&"write_story"));
+    assert_eq!(setup.custom.tasks(), Vec::<&str>::new(), "no writing there");
+
+    let checks: Vec<_> = studio
+        .production_spending(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.charge.capability == Capability::Quality)
+        .collect();
+    assert_eq!(checks.len(), setup.custom_quality.requests().len());
+    for entry in &checks {
+        assert_eq!(entry.charge.provider, Provider::CustomLlm);
+        assert_eq!(entry.charge.cost, Cost::ZERO);
+        assert_eq!(entry.charge.tokens, Some(TOKENS));
+    }
 }
 
 #[tokio::test]

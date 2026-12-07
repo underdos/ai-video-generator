@@ -13,14 +13,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{CallError, ChatMessage, ChatRequest, Client, CustomLlmAccount, JsonSchema};
+use super::{ChatMessage, ChatRequest, Client, JsonSchema};
+use crate::language_models::LanguageTask;
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::writer::prompts::{self, Ask, parse_check, parse_publish_kit, parse_story};
 use crate::writer::{
     FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
     StoryDraft, Writer,
 };
-use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError, Tokens};
+use crate::{Billed, BoxFuture, KeyStore, ProviderError};
 
 /// How long one writing call may take: self-hosted models can be slow.
 pub const WRITER_TIMEOUT: Duration = Duration::from_secs(600);
@@ -63,13 +64,6 @@ impl OpenAiCompatWriter {
         ask: Ask,
         parse: impl FnOnce(&Value) -> Result<T, prompts::Malformed>,
     ) -> Result<Billed<T>, ProviderError> {
-        let account = self.keys.custom_llm().await?.ok_or_else(|| {
-            ProviderError::fatal(
-                "Belum ada akun LLM Custom aktif: tambahkan di Pengaturan → API Keys, \
-                 atau pindahkan Penulisan ke Claude",
-            )
-        })?;
-        let tag = |error: ProviderError| error.on_account(Some(account.id));
         let request = ChatRequest {
             messages: vec![
                 ChatMessage::system(ask.system),
@@ -79,50 +73,14 @@ impl OpenAiCompatWriter {
             max_tokens: None,
             temperature: None,
         };
-        let reply = self
-            .client
-            .chat(&account.endpoint, &request)
-            .await
-            .map_err(|error| tag(call_failed(&account, error)))?;
-        let value = reply
-            .json::<Value>()
-            .ok()
-            .and_then(|json| parse(&json).ok())
-            .ok_or_else(|| tag(not_json(&account)))?;
-        let tokens = Tokens {
-            prompt: reply.usage.prompt_tokens,
-            completion: reply.usage.completion_tokens,
-        };
-        Ok(Billed::new(value, Provider::CustomLlm, Cost::ZERO).with_tokens(tokens))
-    }
-}
-
-/// An answer that is not the JSON the step asked for: worth asking again.
-fn not_json(account: &CustomLlmAccount) -> ProviderError {
-    ProviderError::retryable(format!(
-        "LLM Custom “{}” menjawab bukan JSON yang valid",
-        account.label
-    ))
-}
-
-/// A call that failed, in the Operator's words, with the account's name.
-fn call_failed(account: &CustomLlmAccount, error: CallError) -> ProviderError {
-    let label = &account.label;
-    match error {
-        CallError::Unreachable { reason } => ProviderError::retryable(format!(
-            "LLM Custom “{label}” tidak bisa dihubungi: {reason}"
-        )),
-        CallError::Rejected { reason } => {
-            ProviderError::fatal(format!("LLM Custom “{label}” menolak API key: {reason}"))
-        }
-        CallError::InvalidResponse { .. } => not_json(account),
-        CallError::Refused { status, reason } => {
-            let message = format!("LLM Custom “{label}” gagal menjawab: {reason}");
-            match reqwest::StatusCode::from_u16(status) {
-                Ok(status) => ProviderError::from_status(status, message),
-                Err(_) => ProviderError::fatal(message),
-            }
-        }
+        super::ask(
+            &self.client,
+            self.keys.as_ref(),
+            LanguageTask::Writing,
+            &request,
+            |json| parse(json).ok(),
+        )
+        .await
     }
 }
 
