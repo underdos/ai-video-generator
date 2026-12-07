@@ -2,9 +2,13 @@
 //! Claude, on the backend the Operator chose (ADR-0007), or the active LLM
 //! Custom account, the Operator's own OpenAI-compatible server.
 //!
-//! [`LanguageModels`] is the one switch. Every call asks the [`KeyStore`]
-//! which model the Operator chose for its [`LanguageTask`] at that moment,
-//! so a change in Settings reaches the next step. Penulisan (Story writing,
+//! [`LanguageModels`] is the one switch. A caller that has read the
+//! Operator's choice for a [`LanguageTask`] (Studio does, once per call, to
+//! decide its spending hold and concurrency slot) takes the adapter for it
+//! with `on_model`, so the call goes where the hold was decided. A call made
+//! on the router itself asks the [`KeyStore`] which model the Operator
+//! chose at that moment, so a change in Settings reaches the next step.
+//! Penulisan (Story writing,
 //! Story check and fit, Publish Kit) follows [`LanguageTask::Writing`].
 //! Riset (Ideas from trend research) always goes to Claude: it needs web
 //! search. The Quality Check follows [`LanguageTask::Quality`]. Nothing
@@ -56,6 +60,15 @@ impl LanguageModel {
         match self {
             LanguageModel::Claude => "Claude",
             LanguageModel::CustomLlm => Provider::CustomLlm.name(),
+        }
+    }
+
+    /// The provider a call on this model goes to: its concurrency slot and
+    /// spending hold.
+    pub fn provider(self) -> Provider {
+        match self {
+            LanguageModel::Claude => Provider::Anthropic,
+            LanguageModel::CustomLlm => Provider::CustomLlm,
         }
     }
 }
@@ -226,6 +239,10 @@ impl Writer for LanguageModels {
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>> {
         self.writer.claude.propose_ideas(brief)
     }
+
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn Writer>> {
+        Some(self.writer.on(model).clone())
+    }
 }
 
 impl QualityChecker for LanguageModels {
@@ -237,5 +254,9 @@ impl QualityChecker for LanguageModels {
             let checker = self.route(LanguageTask::Quality, &self.quality).await?;
             checker.check(request).await
         })
+    }
+
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn QualityChecker>> {
+        Some(self.quality.on(model).clone())
     }
 }

@@ -444,6 +444,55 @@ async fn a_task_runware_never_got_is_sent_again_with_the_same_task_uuid() {
 }
 
 #[tokio::test]
+async fn a_server_error_on_submit_keeps_the_clip_so_the_retry_uses_the_same_task_uuid() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_partial_json(json!([{ "taskType": "videoInference" }])))
+        .respond_with(recorded(
+            503,
+            include_str!("recorded/runware/server_error.json"),
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_poll(
+        &server,
+        recorded(400, include_str!("recorded/runware/task_not_found.json")),
+        Some(1),
+    )
+    .await;
+    mount_submit(
+        &server,
+        recorded(
+            200,
+            include_str!("recorded/runware/video_inference_async.json"),
+        ),
+    )
+    .await;
+    mount_poll(&server, finished(&server), None).await;
+    mount_download(&server).await;
+    let adapter = video(&server);
+    let request = clip_request(SEEDANCE, Duration::from_secs(5));
+
+    let error = adapter.generate(&request).await.unwrap_err();
+    assert!(error.retryable, "{error:?}");
+    let billed = adapter.generate(&request).await.unwrap();
+
+    let tasks = sent_tasks(&server).await;
+    let submits = of_type(&tasks, "videoInference");
+    assert_eq!(submits.len(), 2);
+    assert_eq!(
+        submits[0], submits[1],
+        "Runware may have the first: the retry never makes a second taskUUID"
+    );
+    for poll in of_type(&tasks, "getResponse") {
+        assert_eq!(poll["taskUUID"], submits[0]["taskUUID"]);
+    }
+    assert_eq!(billed.value.bytes, CLIP);
+}
+
+#[tokio::test]
 async fn a_task_runware_already_has_is_polled() {
     let server = MockServer::start().await;
     mount_submit(

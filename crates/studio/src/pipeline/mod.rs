@@ -28,6 +28,7 @@ mod storyboard;
 mod visuals;
 mod voices;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use providers::claude::ClaudeBackend;
@@ -306,7 +307,7 @@ pub(crate) struct StepContext<'a> {
 /// The providers for one paid call, from [`StepContext::paid`]. Keep it
 /// for the length of the call: it holds the provider's concurrency slot.
 pub(crate) struct Paid<'a> {
-    providers: &'a Providers,
+    providers: Cow<'a, Providers>,
     _slot: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
@@ -314,7 +315,28 @@ impl std::ops::Deref for Paid<'_> {
     type Target = Providers;
 
     fn deref(&self) -> &Providers {
-        self.providers
+        &self.providers
+    }
+}
+
+impl Paid<'_> {
+    /// Sends this call's `task` to the adapter of `model`: the choice its
+    /// slot and spending hold were decided on, never a second reading of
+    /// Settings.
+    fn on_model(mut self, task: LanguageTask, model: LanguageModel) -> Self {
+        match task {
+            LanguageTask::Writing => {
+                if let Some(writer) = self.providers.writer.on_model(model) {
+                    self.providers.to_mut().writer = writer;
+                }
+            }
+            LanguageTask::Quality => {
+                if let Some(quality) = self.providers.quality.on_model(model) {
+                    self.providers.to_mut().quality = quality;
+                }
+            }
+        }
+        self
     }
 }
 
@@ -335,7 +357,7 @@ impl Studio {
     ) -> Result<Paid<'_>, StepError> {
         if dry_run {
             return Ok(Paid {
-                providers: &self.dry_run_providers,
+                providers: Cow::Borrowed(&self.dry_run_providers),
                 _slot: None,
             });
         }
@@ -352,7 +374,7 @@ impl Studio {
             }
         }
         Ok(Paid {
-            providers: &self.providers,
+            providers: Cow::Borrowed(&self.providers),
             _slot: slot,
         })
     }
@@ -409,8 +431,8 @@ impl<'a> StepContext<'a> {
     /// The providers for one Penulisan call (Story, Story check and fit,
     /// Publish Kit), on the language model Settings names for it now:
     /// Claude, or LLM Custom, which costs nothing and is never held by the
-    /// Monthly Spending Limit (spec #64, US 18). The writer routes the call
-    /// itself (`providers::language_models`).
+    /// Monthly Spending Limit (spec #64, US 18). The call goes to the
+    /// router's adapter for that model (`providers::language_models`).
     pub async fn paid_writer(&self) -> Result<Paid<'_>, StepError> {
         self.paid_language(LanguageTask::Writing).await
     }
@@ -421,12 +443,11 @@ impl<'a> StepContext<'a> {
         self.paid_language(LanguageTask::Quality).await
     }
 
+    /// Reads the choice for `task` once: the slot, the spending hold and
+    /// the call all follow it.
     async fn paid_language(&self, task: LanguageTask) -> Result<Paid<'_>, StepError> {
-        let provider = match self.studio.language_model(task).await? {
-            LanguageModel::Claude => Provider::Anthropic,
-            LanguageModel::CustomLlm => Provider::CustomLlm,
-        };
-        self.paid(provider).await
+        let model = self.studio.language_model(task).await?;
+        Ok(self.paid(model.provider()).await?.on_model(task, model))
     }
 
     /// The providers for one paid image call, on the provider of the

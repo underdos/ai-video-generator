@@ -8,8 +8,9 @@
 //! which spares a second download that could fail after the still was paid
 //! for; a URL or data URI in the answer is read too. A still Runware has not
 //! finished within its 120 s sync wait comes back `processing` and is polled
-//! by its `taskUUID` (`getResponse`), never sent again: a new task would be
-//! billed a second time.
+//! by its `taskUUID` (`getResponse`). A still is never sent twice under two
+//! `taskUUID`s, so it is never billed twice: the shared task flow
+//! ([`crate::runware::Tasks`]) remembers it across the step's retries.
 //!
 //! The ledger records the `cost` Runware reports (`includeCost`); when an
 //! answer has none, and for every estimate, the adapter's list prices. The
@@ -18,15 +19,15 @@
 //! §2.3).
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::{ImageGenerator, ImageRequest, extension};
 use crate::fal::data_uri;
-use crate::keys::{AccountKey, ProviderEndpoints};
-use crate::runware::{Runware, TaskResult};
+use crate::keys::ProviderEndpoints;
+use crate::runware::{Finished, Polling, Runware, Tasks};
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// The provider's name in errors.
@@ -97,13 +98,6 @@ pub(super) fn list_price(air: &str, width: u32, height: u32, references: usize) 
     model(air).map_or(Cost::ZERO, |model| model.price(width, height, references))
 }
 
-/// How often and how long a still past Runware's sync wait is polled.
-#[derive(Debug, Clone, Copy)]
-struct Polling {
-    interval: Duration,
-    deadline: Duration,
-}
-
 /// Polls every 3 s, for up to 5 minutes after the sync wait: Seedream
 /// stills take about 20 s.
 const POLLING: Polling = Polling {
@@ -114,24 +108,35 @@ const POLLING: Polling = Polling {
 /// The real adapter.
 #[derive(Clone, Debug)]
 pub struct RunwareImages {
-    runware: Runware,
-    polling: Polling,
+    tasks: Tasks,
 }
 
 impl RunwareImages {
     pub fn new(endpoints: &ProviderEndpoints, keys: Arc<dyn KeyStore>) -> Self {
+        Self::from_client(Runware::new(endpoints, keys))
+    }
+
+    /// An adapter whose requests each give up after `timeout` (tests).
+    pub fn with_timeout(
+        endpoints: &ProviderEndpoints,
+        keys: Arc<dyn KeyStore>,
+        timeout: Duration,
+    ) -> Self {
+        Self::from_client(Runware::with_timeout(endpoints, keys, timeout))
+    }
+
+    fn from_client(runware: Runware) -> Self {
         Self {
-            runware: Runware::new(endpoints, keys),
-            polling: POLLING,
+            tasks: Tasks::new(runware, POLLING, "still"),
         }
     }
 
-    /// Polls a still past the sync wait every `interval`, giving up after
-    /// `deadline` (tests).
+    /// Polls a still past the sync wait every `interval`, giving an
+    /// attempt up after `deadline` (tests).
+    #[must_use]
     pub fn with_polling(self, interval: Duration, deadline: Duration) -> Self {
         Self {
-            polling: Polling { interval, deadline },
-            ..self
+            tasks: self.tasks.with_polling(interval, deadline),
         }
     }
 
@@ -158,13 +163,11 @@ impl RunwareImages {
         if !references.is_empty() {
             task["inputs"] = json!({ "referenceImages": references });
         }
-        let key = self.runware.key().await?;
-        let mut result = self.runware.run(&key, task).await?;
-        if result.is_processing() {
-            result = self.finished(&key, &result.task_uuid).await?;
-        }
-        let bytes = self.image(&key, &result.data).await?;
-        let cost = result
+        let finished = self.tasks.run(task).await?;
+        let bytes = self.image(&finished).await?;
+        self.tasks.done(&finished);
+        let cost = finished
+            .result
             .cost
             .unwrap_or_else(|| model.price(request.width, request.height, references.len()));
         let extension = extension(None, &bytes);
@@ -175,53 +178,22 @@ impl RunwareImages {
         ))
     }
 
-    /// The task `task_uuid` once it is no longer processing.
-    async fn finished(
-        &self,
-        key: &AccountKey,
-        task_uuid: &str,
-    ) -> Result<TaskResult, ProviderError> {
-        let started = Instant::now();
-        loop {
-            tokio::time::sleep(self.polling.interval).await;
-            let result = self.runware.response(key, task_uuid).await?;
-            if !result.is_processing() {
-                return Ok(result);
-            }
-            if started.elapsed() >= self.polling.deadline {
-                // Fatal: a retry would send the still again and pay twice.
-                return Err(key.tag(ProviderError::fatal(format!(
-                    "{NAME}: the still was not ready after {} s",
-                    self.polling.deadline.as_secs()
-                ))));
-            }
-        }
-    }
-
     /// The still's bytes, from whichever form the answer carries it in.
-    async fn image(&self, key: &AccountKey, data: &Value) -> Result<Vec<u8>, ProviderError> {
+    async fn image(&self, finished: &Finished) -> Result<Vec<u8>, ProviderError> {
+        let data = &finished.result.data;
         let field = |name: &str| data.get(name).and_then(Value::as_str);
         let encoded = field("imageBase64Data").or_else(|| {
             field("imageDataURI").and_then(|uri| uri.split_once(',').map(|(_, data)| data))
         });
-        if let Some(encoded) = encoded {
-            return base64::engine::general_purpose::STANDARD
+        match encoded {
+            Some(encoded) => base64::engine::general_purpose::STANDARD
                 .decode(encoded.trim())
                 .map_err(|_| {
-                    key.tag(ProviderError::retryable(format!(
+                    finished.key.tag(ProviderError::retryable(format!(
                         "{NAME} answered with an image that is not base64"
                     )))
-                });
-        }
-        match field("imageURL") {
-            Some(url) => self
-                .runware
-                .download(url, "still")
-                .await
-                .map_err(|error| key.tag(error)),
-            None => Err(key.tag(ProviderError::retryable(format!(
-                "{NAME} answered without an image"
-            )))),
+                }),
+            None => self.tasks.download(finished, "imageURL").await,
         }
     }
 }

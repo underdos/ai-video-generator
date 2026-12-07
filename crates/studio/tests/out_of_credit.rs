@@ -272,7 +272,7 @@ async fn out_of_credit_while_regenerating_at_the_storyboard_gate_is_reported_the
 const FREE_TIER: &str = "Google Gemini: 429 Too Many Requests: Rate limit exceeded for model \
                          gemini-3.1-flash-image (limit: 0 requests per day on Free Tier). \
                          Please upgrade your tier at https://ai.dev/rate-limit \
-                         Upgrade tier Google di https://ai.dev/rate-limit (perlu billing aktif).";
+                         Upgrade tier Google (perlu billing aktif).";
 
 #[tokio::test]
 async fn the_google_free_tier_stops_the_production_without_retries_until_the_tier_is_upgraded() {

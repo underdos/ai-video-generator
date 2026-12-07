@@ -291,8 +291,11 @@ async fn a_spend_cap_in_googles_standard_error_format_is_out_of_credit() {
 const UPGRADE_HINT: &str =
     " Upgrade tier Google di https://ai.dev/rate-limit (perlu billing aktif).";
 
+/// The hint after a message that already names Google's upgrade page.
+const SHORT_UPGRADE_HINT: &str = " Upgrade tier Google (perlu billing aktif).";
+
 #[tokio::test]
-async fn a_free_tier_refusal_is_out_of_credit_with_the_upgrade_hint() {
+async fn a_free_tier_refusal_is_out_of_credit_with_the_upgrade_hint_naming_googles_page_once() {
     // Recorded in production, 2026-12-07: the Free Tier has 0 quota for
     // every image and video model.
     let error = refusal(429, include_str!("recorded/google/free_tier.json")).await;
@@ -304,8 +307,12 @@ async fn a_free_tier_refusal_is_out_of_credit_with_the_upgrade_hint() {
         format!(
             "Google Gemini: 429 Too Many Requests: Rate limit exceeded for model \
              gemini-3.1-flash-image (limit: 0 requests per day on Free Tier). \
-             Please upgrade your tier at https://ai.dev/rate-limit{UPGRADE_HINT}"
+             Please upgrade your tier at https://ai.dev/rate-limit{SHORT_UPGRADE_HINT}"
         )
+    );
+    assert_eq!(
+        error.message.matches("https://ai.dev/rate-limit").count(),
+        1
     );
 }
 

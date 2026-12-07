@@ -13,6 +13,9 @@
 
 pub(crate) mod prompts;
 
+use std::sync::Arc;
+
+use crate::language_models::LanguageModel;
 use crate::{Billed, BoxFuture, Media, ProviderError};
 
 /// Quality Checks generated Scene visuals.
@@ -21,6 +24,13 @@ pub trait QualityChecker: Send + Sync + 'static {
         &'a self,
         request: &'a QualityRequest,
     ) -> BoxFuture<'a, Result<Billed<Verdict>, ProviderError>>;
+
+    /// The adapter that judges on `model`, when this checker routes between
+    /// language models, like [`crate::writer::Writer::on_model`].
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn QualityChecker>> {
+        let _ = model;
+        None
+    }
 }
 
 /// Which kind of Scene visual is judged.

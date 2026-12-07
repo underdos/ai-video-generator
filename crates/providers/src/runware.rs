@@ -13,20 +13,23 @@ use serde_json::Value;
 use crate::keys::{AccountKey, ProviderEndpoints, reason, redact};
 use crate::{Cost, KeyStore, Provider, ProviderError};
 
+mod tasks;
+
+pub use tasks::{Finished, Polling, Tasks};
+
 /// The provider's name in errors.
 const NAME: &str = Provider::Runware.name();
 
 /// How long one task may take: a still comes back in the same call.
 const TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Error codes of an upstream provider's outage or throttling: worth
-/// retrying whatever HTTP status carries them.
-const RETRYABLE_CODES: [&str; 4] = [
-    "timeoutProvider",
-    "providerRateLimitExceeded",
-    "serviceOverloaded",
-    "inferenceRateLimitExceeded",
-];
+/// Error codes of the upstream provider's timeout or throttling: the task
+/// itself is over, and a new one is worth trying.
+const UPSTREAM_CODES: [&str; 2] = ["timeoutProvider", "providerRateLimitExceeded"];
+
+/// Error codes of Runware's own load: the request was turned away, and is
+/// worth trying again.
+const LOAD_CODES: [&str; 2] = ["serviceOverloaded", "inferenceRateLimitExceeded"];
 
 /// A client of Runware's REST API.
 #[derive(Clone)]
@@ -180,6 +183,7 @@ impl Runware {
             return Err(Failure::Refused {
                 error: refusal(status, wait, &body, key),
                 code,
+                status,
             });
         }
         match body.pointer("/data/0") {
@@ -222,9 +226,13 @@ pub enum Failure {
     /// No answer arrived: the connection dropped, timed out, or the answer
     /// was unreadable. Runware may have the task.
     NoAnswer(ProviderError),
-    /// Runware refused the request; `code` is its `errors[0].code` (empty
-    /// when the body names none).
-    Refused { error: ProviderError, code: String },
+    /// Runware refused the request with `status`; `code` is its
+    /// `errors[0].code` (empty when the body names none).
+    Refused {
+        error: ProviderError,
+        code: String,
+        status: StatusCode,
+    },
     /// Runware answered, and the task itself failed: a 200 whose body holds
     /// only `errors`, as `getResponse` reports a generation that failed.
     Failed { error: ProviderError, code: String },
@@ -250,9 +258,14 @@ impl Failure {
     fn tag(self, key: &AccountKey) -> Self {
         match self {
             Self::NoAnswer(error) => Self::NoAnswer(key.tag(error)),
-            Self::Refused { error, code } => Self::Refused {
+            Self::Refused {
+                error,
+                code,
+                status,
+            } => Self::Refused {
                 error: key.tag(error),
                 code,
+                status,
             },
             Self::Failed { error, code } => Self::Failed {
                 error: key.tag(error),
@@ -312,7 +325,7 @@ fn refusal(
     if code == "inferenceRateLimitRequestTooLarge" {
         return ProviderError::fatal(message);
     }
-    let error = if RETRYABLE_CODES.contains(&code) {
+    let error = if UPSTREAM_CODES.contains(&code) || LOAD_CODES.contains(&code) {
         ProviderError::retryable(message)
     } else {
         ProviderError::from_status(status, message)

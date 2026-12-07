@@ -351,6 +351,113 @@ async fn a_still_past_runwares_sync_wait_is_polled_by_its_task_uuid_never_sent_a
     assert_eq!(billed.cost, Cost::from_micros(20_000));
 }
 
+/// Answers every `getResponse` with `response`.
+async fn mount_poll(server: &MockServer, response: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_partial_json(json!([{ "taskType": "getResponse" }])))
+        .respond_with(response)
+        .mount(server)
+        .await;
+}
+
+/// The tasks of `task_type` among `tasks`.
+fn of_type<'a>(tasks: &'a [Value], task_type: &str) -> Vec<&'a Value> {
+    tasks
+        .iter()
+        .filter(|task| task["taskType"] == task_type)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_still_whose_connection_drops_is_polled_not_sent_again() {
+    let server = MockServer::start().await;
+    // The still arrives, but its answer never does.
+    mount_inference(
+        &server,
+        recorded(
+            200,
+            include_str!("recorded/runware/image_inference_base64.json"),
+        )
+        .set_delay(Duration::from_secs(3)),
+    )
+    .await;
+    mount_poll(
+        &server,
+        recorded(
+            200,
+            include_str!("recorded/runware/get_response_image_ok.json"),
+        ),
+    )
+    .await;
+    let client = RunwareImages::with_timeout(
+        &ProviderEndpoints::all_at(&server.uri()),
+        Arc::new(Keys(Some(KEY))),
+        Duration::from_millis(300),
+    )
+    .with_polling(Duration::from_millis(10), Duration::from_secs(5));
+    let request = still_request(SEEDREAM_5_5);
+
+    // The step retries a failed attempt; neither attempt sends it again.
+    let billed = match client.generate(&request).await {
+        Ok(billed) => billed,
+        Err(_) => client.generate(&request).await.unwrap(),
+    };
+
+    let tasks = sent_tasks(&server).await;
+    let submits = of_type(&tasks, "imageInference");
+    assert_eq!(submits.len(), 1, "exactly one submit: a second bills twice");
+    let polls = of_type(&tasks, "getResponse");
+    assert!(!polls.is_empty());
+    for poll in polls {
+        assert_eq!(poll["taskUUID"], submits[0]["taskUUID"]);
+    }
+    assert_eq!(billed.value.bytes, STILL);
+}
+
+#[tokio::test]
+async fn a_still_refused_by_a_server_error_is_looked_up_on_the_retry_under_the_same_task_uuid() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_partial_json(json!([{ "taskType": "imageInference" }])))
+        .respond_with(recorded(
+            503,
+            include_str!("recorded/runware/server_error.json"),
+        ))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_poll(
+        &server,
+        recorded(400, include_str!("recorded/runware/task_not_found.json")),
+    )
+    .await;
+    mount_inference(
+        &server,
+        recorded(
+            200,
+            include_str!("recorded/runware/image_inference_base64.json"),
+        ),
+    )
+    .await;
+    let client = images(&server).with_polling(Duration::from_millis(10), Duration::from_secs(5));
+    let request = still_request(SEEDREAM_5_5);
+
+    let error = client.generate(&request).await.unwrap_err();
+    assert!(error.retryable, "{error:?}");
+    let billed = client.generate(&request).await.unwrap();
+
+    let tasks = sent_tasks(&server).await;
+    let submits = of_type(&tasks, "imageInference");
+    assert_eq!(submits.len(), 2);
+    assert_eq!(
+        submits[0], submits[1],
+        "the same task and taskUUID: Runware refuses it if the first arrived"
+    );
+    assert_eq!(billed.value.bytes, STILL);
+}
+
 #[tokio::test]
 async fn an_empty_balance_is_out_of_credit_on_the_account_whose_key_was_used() {
     let server = MockServer::start().await;

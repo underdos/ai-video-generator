@@ -7,6 +7,9 @@
 //! prompts and schemas they share in `prompts`; the pipeline never sees
 //! prompt wording.
 
+use std::sync::Arc;
+
+use crate::language_models::LanguageModel;
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::{Billed, BoxFuture, ProviderError};
 
@@ -51,6 +54,15 @@ pub trait Writer: Send + Sync + 'static {
         &'a self,
         brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>>;
+
+    /// The adapter that writes on `model`, when this writer routes between
+    /// language models ([`crate::language_models::LanguageModels`]): the
+    /// caller that resolved the choice sends the call there. `None` for a
+    /// writer that is one model.
+    fn on_model(&self, model: LanguageModel) -> Option<Arc<dyn Writer>> {
+        let _ = model;
+        None
+    }
 }
 
 /// Everything the writer needs to write a Story.

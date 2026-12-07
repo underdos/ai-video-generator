@@ -12,15 +12,16 @@ mod common;
 use std::sync::Arc;
 
 use common::{Harness, short_niche, studio_with, work_through_gates};
+use providers::keys::BoxFuture;
 use providers::keys::StandInKeyValidator;
 use providers::language_models::{LanguageModels, Routes};
 use providers::openai_compat::VisionCheck;
 use providers::stand_in::{StandInQuality, StandInSpeech, StandInTrends, StandInWriter};
-use providers::{Cost, Provider, ProviderError, Providers, Tokens};
+use providers::{Cost, KeyStore, Provider, ProviderError, Providers, Tokens};
 use studio::{
     Capability, Clock, CustomLlmFields, LanguageModel, LanguageModelError, LanguageTask, MasterKey,
     NicheId, ProductionId, ProductionStatus, ProviderAccount, ProviderAccountError,
-    StartProduction, StartResearch, Step, Studio,
+    StartProduction, StartResearch, Step, Studio, Usd,
 };
 
 const IDEA: &str = "Jembatan yang runtuh tiga kali di malam yang sama";
@@ -520,5 +521,64 @@ async fn an_inactive_llm_custom_account_can_be_deleted_while_penulisan_uses_the_
             .unwrap()
             .len(),
         1
+    );
+}
+
+/// A key store that keeps no choice of language model: a router reading
+/// it would send everything to Claude.
+struct NoChoice;
+
+impl KeyStore for NoChoice {
+    fn api_key(&self, _provider: Provider) -> BoxFuture<'_, Result<Option<String>, ProviderError>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+}
+
+#[tokio::test]
+async fn the_spending_hold_and_the_call_follow_the_same_choice_of_language_model() {
+    let mut setup = setup().await;
+    setup.claude.script().charge(Cost::from_cents(3));
+    // The router could read a different choice than the step did (the
+    // Operator switched in between): here its own reading says Claude.
+    let models = Arc::new(LanguageModels::new(Arc::new(NoChoice)).writing(Routes {
+        claude: Arc::new(setup.claude.clone()),
+        custom_llm: Arc::new(setup.custom.clone()),
+    }));
+    setup.harness.studio = setup.harness.studio.clone().with_providers(Providers {
+        writer: models,
+        speech: Arc::new(setup.speech.clone()),
+        ..Providers::stand_ins()
+    });
+    let studio = setup.studio();
+    setup.add_account("Server rumah").await;
+    setup.writing_on(LanguageModel::CustomLlm).await;
+    studio
+        .set_monthly_spending_limit(Usd::from_cents(1))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO spending (provider, capability, step, cost_micros, note, recorded_at) \
+         VALUES ('fal', 'image', 'storyboard', 20000, 'earlier', $1)",
+    )
+    .bind(setup.harness.clock.now())
+    .execute(&setup.harness.pool)
+    .await
+    .unwrap();
+    assert!(studio.monthly_spending().await.unwrap().reached);
+    let niche = short_niche(studio).await;
+    let id = setup.start(niche).await;
+
+    studio.work_until_idle().await.unwrap();
+
+    assert_eq!(
+        setup.claude.tasks(),
+        Vec::<&str>::new(),
+        "no Claude call past the Monthly Spending Limit"
+    );
+    assert_eq!(setup.custom.tasks(), vec!["write_story", "check_story"]);
+    let production = studio.production(id).await.unwrap().unwrap();
+    assert_eq!(
+        (production.status, production.step),
+        (ProductionStatus::Waiting, Step::Story)
     );
 }
