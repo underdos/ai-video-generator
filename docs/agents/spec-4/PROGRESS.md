@@ -31,7 +31,14 @@ S8 row in `design/ai-video-studio.pen`: S8-01 `taBso`, S8-02 `BtCy5`, S8-03 `u1d
 - 72 Live check (Operator, ready-for-human) <- 68, 69, 71, 67
 
 ## Status
-In progress: #65 and #66 started 2026-12-07 (two implementers in parallel). Next: #67, then #68/#69 after #65 and #70 after #66.
+Merged: #65 (75da420).
+
+In progress: #66, #68. Next: #69 and #67, then #70 after #66.
 
 ## Decisions made by implementers, for the user to review
-(none yet)
+- #65:
+  - **Key check:** `accountManagement`/`getDetails`.
+  - **402:** any 402 is out of credit (the raw code isn't documented).
+  - **Retry wait:** `ProviderError::retry_after`; Studio waits the longer of Runware's wait and its backoff.
+  - **UI:** the Runware group always shows, and the wizard lists Runware as optional.
+- **Disk:** a full `cargo test --workspace` in a worktree filled the disk once, because each `app` test binary is about 1.3 GB. Run the `app` tests in batches and prune `target/`.

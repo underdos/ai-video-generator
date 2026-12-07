@@ -33,5 +33,5 @@ Waiting: never end your turn while a background command is still running, becaus
 Parallel runs: other agents may build at the same time.
 - Keep scratch files in a subdirectory named after your ticket, e.g. `<scratchpad>/t65/`.
 - Never call a paid or real provider API (Runware, Google, fal, Claude). Work from `docs/research/rewind-runware.md`, public docs pages and mock servers. Fetching public docs pages (e.g. Runware `schema.json`) is fine.
-- Disk is shared: keep your `target/` under the cap in your prompt, and run focused tests (`-p <crate> --test <name>`) while iterating.
+- Disk is shared: keep your `target/` under the cap in your prompt, and run focused tests (`-p <crate> --test <name>`) while iterating. Never run a plain `cargo test --workspace`: each `app` test binary is about 1.3 GB and it once filled the disk. Run the tests crate by crate, with the `app` tests in batches of about 5 (`-p app --test a --test b ...`), and delete old binaries in `target/debug/deps` between batches.
 - Use the `CARGO_BUILD_JOBS` value your prompt gives.
