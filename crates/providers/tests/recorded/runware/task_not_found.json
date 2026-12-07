@@ -1,0 +1,13 @@
+{
+  "data": [],
+  "errors": [
+    {
+      "code": "taskNotFound",
+      "message": "No task found for the provided 'taskUUID'. The taskUUID may not exist or may belong to a different organization.",
+      "parameter": "taskUUID",
+      "type": "string",
+      "documentation": "https://runware.ai/docs",
+      "taskUUID": "24cd5dff-cb81-4db5-8506-b72a9425f9d1"
+    }
+  ]
+}

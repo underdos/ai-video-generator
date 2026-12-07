@@ -13,9 +13,9 @@ use crate::niche_style::{
     CheckMusicFolder, EstimateBasis, IMAGE_MENU_PENCIL_ID, IMAGE_SELECT_PENCIL_ID, ModelGroupView,
     MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData, NicheStyleFieldError,
     NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle, SaveNicheStyleOutcome,
-    VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind, image_option_groups,
-    list_voice_choices, load_niche_style, made_on_demand, model_note, model_option_groups,
-    voice_provider_title,
+    VIDEO_SELECT_PENCIL_ID, VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind,
+    image_option_groups, list_voice_choices, load_niche_style, made_on_demand, model_note,
+    model_option_groups, voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -308,6 +308,7 @@ fn VisualStyleCard(
                             (String::new(), "Tanpa Motion Clip · Animated Still saja".to_owned()),
                         ]
                         groups=video_groups
+                        pencil_id=VIDEO_SELECT_PENCIL_ID
                     />
                     <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)] empty:hidden">
                         {video_note}

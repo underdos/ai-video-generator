@@ -61,18 +61,6 @@ fn start(niche: studio::NicheId) -> StartProduction {
 }
 
 #[tokio::test]
-async fn a_new_niche_makes_motion_clips_with_seedance() {
-    // Its stills: Seedream 5.5 on Runware (`runware_images.rs`).
-    let harness = studio_with(Providers::stand_ins()).await;
-
-    let niche = short_niche(&harness.studio).await;
-
-    let style = harness.studio.niche(niche).await.unwrap().unwrap().style;
-    assert_eq!(style.video_model.as_deref(), Some(SEEDANCE));
-    assert_eq!(NicheStyle::default().video_model.as_deref(), Some(SEEDANCE));
-}
-
-#[tokio::test]
 async fn a_bare_fal_endpoint_is_saved_qualified() {
     let harness = studio_with(Providers::stand_ins()).await;
     let niche = short_niche(&harness.studio).await;
@@ -174,6 +162,18 @@ async fn the_video_budget_estimate_prices_seedance_clips_from_fals_price_table()
     providers.video = Arc::new(VideoRouter::new().with(MediaProvider::Fal, Arc::new(fal)));
     let harness = studio_with(providers).await;
     let niche = short_niche(&harness.studio).await;
+    // New Niches default to Seedance on Runware (`runware_video.rs`).
+    harness
+        .studio
+        .edit_niche_style(
+            niche,
+            NicheStyle {
+                video_model: Some(SEEDANCE.into()),
+                ..NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
     let id = harness.studio.start_production(start(niche)).await.unwrap();
 
     work_to_storyboard_gate(&harness.studio, id).await;
@@ -233,8 +233,7 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
         "fal.ai's cheapest good model first"
     );
 
-    let fal_video = &choices.video[0];
-    assert_eq!(fal_video.provider, MediaProvider::Fal);
+    let fal_video = &fal_group(&choices.video);
     let clip = |id: &str| {
         fal_video
             .models

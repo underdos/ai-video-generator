@@ -276,9 +276,21 @@ impl VideoModel {
     }
 }
 
-/// The video models the editor offers, grouped by provider, the default
-/// first. Clip lengths come from the provider adapter, not from here.
-pub const VIDEO_MODELS: [VideoModel; 6] = [
+/// The video models the editor offers, grouped by provider in the
+/// picker's order, the default (Seedance 1.0 Pro Fast on Runware, spec #64
+/// US 10) first. Clip lengths come from the provider adapter, not from
+/// here.
+pub const VIDEO_MODELS: [VideoModel; 8] = [
+    VideoModel {
+        id: "runware:bytedance:2@2",
+        name: "Seedance 1.0 Pro Fast · 720p",
+        note: "Klip 2–12 detik sepanjang Scene · default",
+    },
+    VideoModel {
+        id: "runware:klingai:6@0",
+        name: "Kling 2.5 Turbo",
+        note: "Standard · klip 5 atau 10 detik",
+    },
     VideoModel {
         id: "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
         name: "Seedance 1.0 Pro Fast",
@@ -356,9 +368,9 @@ impl NicheStyle {
 }
 
 impl Default for NicheStyle {
-    /// Sinematik Gelap on Seedream 5.5 (Runware) with Motion Clips by
-    /// Seedance 1.0 Pro Fast, no Narrator voice yet, Bold Pop Captions on,
-    /// and no music library.
+    /// Sinematik Gelap on Seedream 5.5 with Motion Clips by Seedance 1.0
+    /// Pro Fast (both on Runware), no Narrator voice yet, Bold Pop Captions
+    /// on, and no music library.
     fn default() -> Self {
         Self {
             visual_style: VisualStyle::default(),

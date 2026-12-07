@@ -91,11 +91,14 @@ impl Runware {
     /// Runs `task` (a JSON object with its `taskType`) with `key`, alone in
     /// its request. It gets a fresh `taskUUID` unless it names one, and
     /// `includeCost: true`.
-    pub async fn run(
-        &self,
-        key: &AccountKey,
-        mut task: Value,
-    ) -> Result<TaskResult, ProviderError> {
+    pub async fn run(&self, key: &AccountKey, task: Value) -> Result<TaskResult, ProviderError> {
+        self.send(key, task).await.map_err(Failure::into_error)
+    }
+
+    /// [`Runware::run`], telling a refusal apart from a request that got no
+    /// answer: an async task whose answer was lost may be running, so it is
+    /// looked up by its `taskUUID`, never sent again under a new one.
+    pub async fn send(&self, key: &AccountKey, mut task: Value) -> Result<TaskResult, Failure> {
         let task_uuid = match task.get("taskUUID").and_then(Value::as_str) {
             Some(uuid) => uuid.to_owned(),
             None => uuid::Uuid::new_v4().to_string(),
@@ -107,13 +110,8 @@ impl Runware {
         let data = self
             .post(&key.key, &task)
             .await
-            .map_err(|error| key.tag(error))?;
-        let cost = data.get("cost").and_then(Value::as_f64).map(dollars);
-        Ok(TaskResult {
-            data,
-            task_uuid,
-            cost,
-        })
+            .map_err(|failure| failure.tag(key))?;
+        Ok(TaskResult::new(data, task_uuid))
     }
 
     /// The task `task_uuid` as Runware has it now (`getResponse`): its
@@ -125,17 +123,17 @@ impl Runware {
         key: &AccountKey,
         task_uuid: &str,
     ) -> Result<TaskResult, ProviderError> {
+        self.poll(key, task_uuid).await.map_err(Failure::into_error)
+    }
+
+    /// [`Runware::response`], with the refusal's code kept (`taskNotFound`).
+    pub async fn poll(&self, key: &AccountKey, task_uuid: &str) -> Result<TaskResult, Failure> {
         let task = serde_json::json!({ "taskType": "getResponse", "taskUUID": task_uuid });
         let data = self
             .post(&key.key, &task)
             .await
-            .map_err(|error| key.tag(error))?;
-        let cost = data.get("cost").and_then(Value::as_f64).map(dollars);
-        Ok(TaskResult {
-            data,
-            task_uuid: task_uuid.to_owned(),
-            cost,
-        })
+            .map_err(|failure| failure.tag(key))?;
+        Ok(TaskResult::new(data, task_uuid.to_owned()))
     }
 
     /// A finished file at `url` (Runware's media storage), downloaded
@@ -161,7 +159,7 @@ impl Runware {
         Ok(bytes.to_vec())
     }
 
-    async fn post(&self, key: &str, task: &Value) -> Result<Value, ProviderError> {
+    async fn post(&self, key: &str, task: &Value) -> Result<Value, Failure> {
         let response = self
             .client
             .post(&self.base)
@@ -169,27 +167,106 @@ impl Runware {
             .json(&[task])
             .send()
             .await
-            .map_err(|error| request_failed(&error))?;
+            .map_err(|error| Failure::NoAnswer(request_failed(&error)))?;
         let status = response.status();
         let wait = retry_after_header(response.headers());
-        let text = response.text().await.unwrap_or_default();
+        let text = response
+            .text()
+            .await
+            .map_err(|error| Failure::NoAnswer(request_failed(&error)))?;
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let code = error_code(&body).to_owned();
         if !status.is_success() {
-            return Err(refusal(status, wait, &body, key));
+            return Err(Failure::Refused {
+                error: refusal(status, wait, &body, key),
+                code,
+            });
         }
         match body.pointer("/data/0") {
             Some(data) => Ok(data.clone()),
             // A failed task can come back beside a 200 when a request holds
-            // several; one task alone fails with its status, but read it
-            // the same way.
-            None if body.pointer("/errors/0").is_some() => {
-                Err(refusal(StatusCode::BAD_REQUEST, wait, &body, key))
-            }
-            None => Err(ProviderError::retryable(format!(
+            // several, and a failed async task comes back that way from
+            // `getResponse`; read it as a refusal.
+            None if body.pointer("/errors/0").is_some() => Err(Failure::Failed {
+                error: refusal(StatusCode::BAD_REQUEST, wait, &body, key),
+                code,
+            }),
+            // An answer that is no answer: whatever Runware did with the
+            // task is unknown.
+            None => Err(Failure::NoAnswer(ProviderError::retryable(format!(
                 "{NAME} answered with an unexpected body"
-            ))),
+            )))),
         }
     }
+}
+
+impl TaskResult {
+    fn new(data: Value, task_uuid: String) -> Self {
+        let cost = data.get("cost").and_then(Value::as_f64).map(dollars);
+        Self {
+            data,
+            task_uuid,
+            cost,
+        }
+    }
+
+    /// Runware is still making the task's result (`status: "processing"`).
+    pub fn is_processing(&self) -> bool {
+        self.data.get("status").and_then(Value::as_str) == Some("processing")
+    }
+}
+
+/// Why a request to Runware returned no task result.
+#[derive(Debug, Clone)]
+pub enum Failure {
+    /// No answer arrived: the connection dropped, timed out, or the answer
+    /// was unreadable. Runware may have the task.
+    NoAnswer(ProviderError),
+    /// Runware refused the request; `code` is its `errors[0].code` (empty
+    /// when the body names none).
+    Refused { error: ProviderError, code: String },
+    /// Runware answered, and the task itself failed: a 200 whose body holds
+    /// only `errors`, as `getResponse` reports a generation that failed.
+    Failed { error: ProviderError, code: String },
+}
+
+impl Failure {
+    pub fn into_error(self) -> ProviderError {
+        match self {
+            Self::NoAnswer(error) | Self::Refused { error, .. } | Self::Failed { error, .. } => {
+                error
+            }
+        }
+    }
+
+    /// The refusal's error code, if Runware answered with one.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::NoAnswer(_) => None,
+            Self::Refused { code, .. } | Self::Failed { code, .. } => Some(code),
+        }
+    }
+
+    fn tag(self, key: &AccountKey) -> Self {
+        match self {
+            Self::NoAnswer(error) => Self::NoAnswer(key.tag(error)),
+            Self::Refused { error, code } => Self::Refused {
+                error: key.tag(error),
+                code,
+            },
+            Self::Failed { error, code } => Self::Failed {
+                error: key.tag(error),
+                code,
+            },
+        }
+    }
+}
+
+/// The code of Runware's first error in `body`, or "".
+fn error_code(body: &Value) -> &str {
+    body.pointer("/errors/0/code")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 /// `dollars` as Runware reports a cost, in micros.
@@ -231,10 +308,7 @@ fn refusal(
     if status == StatusCode::PAYMENT_REQUIRED {
         return out_of_credit(message);
     }
-    let code = body
-        .pointer("/errors/0/code")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let code = error_code(body);
     if code == "inferenceRateLimitRequestTooLarge" {
         return ProviderError::fatal(message);
     }
