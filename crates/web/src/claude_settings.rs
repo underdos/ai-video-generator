@@ -195,6 +195,8 @@ fn status_view(status: studio::ClaudeTokenStatus) -> TokenStatusView {
 
 #[cfg(feature = "ssr")]
 fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
+    let writer_model = settings.language_model(studio::LanguageTask::Writing);
+    let quality_model = settings.language_model(studio::LanguageTask::Quality);
     let accounts = settings
         .accounts
         .into_iter()
@@ -211,12 +213,8 @@ fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
         status: status_view(settings.status),
         accounts,
         estimate_this_month: settings.estimate_this_month.to_string(),
-        writer_model: settings
-            .language_model(studio::LanguageTask::Writing)
-            .into(),
-        quality_model: settings
-            .language_model(studio::LanguageTask::Quality)
-            .into(),
+        writer_model: writer_model.into(),
+        quality_model: quality_model.into(),
         custom_llm: settings.custom_llm.map(|account| CustomLlmView {
             label: account.label,
             model: account.model.unwrap_or_default(),
