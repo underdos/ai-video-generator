@@ -107,11 +107,11 @@ fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -
                 <h2 class="text-[16px] font-semibold text-[color:var(--text-primary)]">
                     "Model per tugas"
                 </h2>
-                <p class="text-[13px] leading-[19px] text-[color:var(--text-muted)]">
+                <p class="text-[length:var(--text-sm)] leading-[19px] text-[color:var(--text-muted)]">
                     {description}
                 </p>
             </div>
-            <div data-pencil-id="H3R0m" class="flex w-full flex-wrap items-center gap-[16px]">
+            <div data-pencil-id="H3R0m" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
                 <TaskText
                     title="Penulisan"
                     detail="Story, cek & penyesuaian durasi Story, Publish Kit."
@@ -124,7 +124,7 @@ fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -
                     refusal
                 />
             </div>
-            <div data-pencil-id="z9vwKu" class="flex w-full flex-wrap items-center gap-[16px]">
+            <div data-pencil-id="z9vwKu" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
                 <TaskText
                     title="Quality Check"
                     detail="Menilai still dan Motion Clip. Perlu model yang bisa membaca gambar — dites dengan gambar kecil sebelum disimpan."
@@ -152,14 +152,14 @@ fn ModelPerTaskCard(view: ClaudeSettingsView, toast: RwSignal<Option<String>>) -
                         }
                     })
             }}
-            <div data-pencil-id="uM4yo" class="flex w-full flex-wrap items-center gap-[16px]">
+            <div data-pencil-id="uM4yo" class="flex w-full flex-wrap items-center gap-[var(--space-4)]">
                 <TaskText
                     title="Riset tren"
                     detail="Mencari Ide dari web. Selalu Claude, karena butuh web search yang tidak dimiliki LLM Custom."
                 />
                 <span
                     data-pencil-id="rpadj"
-                    class="inline-flex items-center gap-[6px] rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-[10px] py-[4px] text-[12px] font-medium text-[color:var(--accent-hover)]"
+                    class="inline-flex items-center gap-[6px] rounded-[var(--radius-pill)] bg-[var(--accent-soft)] px-[10px] py-[var(--space-1)] text-[length:var(--text-xs)] font-medium text-[color:var(--accent-hover)]"
                 >
                     <span class="size-[6px] rounded-full bg-[var(--accent-hover)]"></span>
                     "Selalu Claude"
@@ -258,7 +258,7 @@ fn TaskModelChoice(
                     .then(|| {
                         view! {
                             <p class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
-                                "Menguji dengan gambar kecil…"
+                                "Mengetes dengan gambar kecil…"
                             </p>
                         }
                     })
@@ -272,8 +272,8 @@ fn TaskModelChoice(
 fn TaskText(title: &'static str, detail: &'static str) -> impl IntoView {
     view! {
         <div class="flex min-w-[240px] flex-1 flex-col gap-[var(--space-1)]">
-            <h3 class="text-[14px] font-semibold text-[color:var(--text-primary)]">{title}</h3>
-            <p class="text-[12px] leading-[17px] text-[color:var(--text-muted)]">{detail}</p>
+            <h3 class="text-[length:var(--text-body)] font-semibold text-[color:var(--text-primary)]">{title}</h3>
+            <p class="text-[length:var(--text-xs)] leading-[17px] text-[color:var(--text-muted)]">{detail}</p>
         </div>
     }
 }

@@ -157,6 +157,9 @@ pub struct ImageModel {
     pub name: &'static str,
     /// One line on what the model is for, under its name in the picker.
     pub note: &'static str,
+    /// Its option's node in the picker's open menu (S8-03 `SJXr1` in
+    /// `design/ai-video-studio.pen`), when the design draws it.
+    pub design_node: Option<&'static str>,
 }
 
 /// The stills a video's image estimate counts.
@@ -205,46 +208,55 @@ pub const IMAGE_MODELS: [ImageModel; 9] = [
         id: "runware:bytedance:seedream@5.5",
         name: "Seedream 5.5",
         note: "Still & Character (≤10 referensi) dalam satu model · default",
+        design_node: Some("V8Qqn"),
     },
     ImageModel {
         id: "runware:bytedance:seedream@5.0-flash",
         name: "Seedream 5.0 Flash · hemat",
         note: "Referensi gratis · coba dulu di beberapa Scene",
+        design_node: Some("o5HcC"),
     },
     ImageModel {
         id: "fal:fal-ai/flux-2",
         name: "FLUX.2 Dev",
         note: "Still biasa · Character lewat Seedream 4.5 Edit",
+        design_node: Some("eG1sG"),
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1",
         name: "FLUX 1.1 Pro",
         note: "Kualitas tinggi · Character lewat Seedream 4.5 Edit",
+        design_node: Some("d6I9D7"),
     },
     ImageModel {
         id: "fal:fal-ai/flux-pro/v1.1-ultra",
         name: "FLUX 1.1 Pro Ultra",
         note: "Kualitas tertinggi FLUX · Character lewat Seedream 4.5 Edit",
+        design_node: None,
     },
     ImageModel {
         id: "fal:fal-ai/flux/dev",
         name: "FLUX.1 Dev",
         note: "Character lewat Seedream 4.5 Edit",
+        design_node: None,
     },
     ImageModel {
         id: "fal:fal-ai/flux/schnell",
         name: "FLUX.1 Schnell",
         note: "Paling murah, kualitas terendah",
+        design_node: Some("H8iJ9i"),
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@1K",
         name: "Nano Banana 2",
         note: "Still & Character dalam satu model · 1K",
+        design_node: Some("w6gjYX"),
     },
     ImageModel {
         id: "google:gemini-3.1-flash-image@0.5K",
         name: "Nano Banana 2 · hemat",
         note: "Resolusi 0.5K, di-upscale ke 1080×1920",
+        design_node: Some("e5WG9w"),
     },
 ];
 

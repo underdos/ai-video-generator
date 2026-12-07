@@ -13,7 +13,7 @@ pub struct OptionGroup {
     /// The design node the group is drawn from, if the design draws it.
     pub pencil_id: Option<&'static str>,
     /// `(value, design node)` of the options the design draws.
-    pub option_pencil_ids: Vec<(String, &'static str)>,
+    pub option_pencil_ids: Vec<(String, String)>,
 }
 
 /// pen.dev `VAUvW` · Select: a label over a native `<select>` with the
@@ -42,7 +42,7 @@ pub fn Select(
     #[prop(optional)]
     menu_pencil_id: Option<&'static str>,
 ) -> impl IntoView {
-    let option = move |(option, text): (String, String), pencil_id: Option<&'static str>| {
+    let option = move |(option, text): (String, String), pencil_id: Option<String>| {
         let this = option.clone();
         let selected = move || value.with(|v| *v == this);
         view! {
@@ -96,7 +96,7 @@ pub fn Select(
                                         let id = ids
                                             .iter()
                                             .find(|(value, _)| *value == pair.0)
-                                            .map(|(_, id)| *id);
+                                            .map(|(_, id)| id.clone());
                                         option(pair, id)
                                     })
                                     .collect_view();

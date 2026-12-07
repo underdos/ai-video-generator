@@ -125,6 +125,8 @@ impl EstimateBasis {
 pub struct ModelGroupView {
     /// The provider's name, e.g. `fal.ai`.
     pub provider: String,
+    /// Whose account the provider's calls use.
+    pub key_provider: crate::api_keys::KeyProvider,
     /// The label of the provider's active account; without one its models
     /// are shown disabled.
     pub account: Option<String>,
@@ -142,6 +144,8 @@ pub struct ModelOptionView {
     /// The estimate, e.g. `$0.29` (per video for images, per 5 s clip for
     /// video).
     pub estimate: String,
+    /// Its option's node in the design, when the design draws it.
+    pub pencil_id: Option<String>,
 }
 
 /// Who pays for an estimate, after what it counts.
@@ -190,11 +194,12 @@ pub fn image_option_groups(groups: &[ModelGroupView]) -> Vec<crate::components::
         .map(|(option_group, group)| crate::components::OptionGroup {
             pencil_id: IMAGE_MENU_GROUPS
                 .iter()
-                .find(|(provider, _)| *provider == group.provider)
+                .find(|(provider, _)| *provider == group.key_provider)
                 .map(|(_, id)| *id),
-            option_pencil_ids: IMAGE_MENU_OPTIONS
+            option_pencil_ids: group
+                .models
                 .iter()
-                .map(|(model, id)| ((*model).to_owned(), *id))
+                .filter_map(|model| Some((model.id.clone(), model.pencil_id.clone()?)))
                 .collect(),
             ..option_group
         })
@@ -208,21 +213,12 @@ pub const IMAGE_MENU_PENCIL_ID: &str = "SJXr1";
 /// its groups follow the image menu's pattern, providers in
 /// `VIDEO_MODELS` order (Runware first).
 pub const VIDEO_SELECT_PENCIL_ID: &str = "a14Ig";
-/// The menu's provider groups, by provider name.
-const IMAGE_MENU_GROUPS: [(&str, &str); 3] = [
-    ("Runware", "iXQmQ"),
-    ("fal.ai", "fTezY"),
-    ("Google Gemini", "FOfgW"),
-];
-/// The menu's options, by model id.
-const IMAGE_MENU_OPTIONS: [(&str, &str); 7] = [
-    ("runware:bytedance:seedream@5.5", "V8Qqn"),
-    ("runware:bytedance:seedream@5.0-flash", "o5HcC"),
-    ("fal:fal-ai/flux-2", "eG1sG"),
-    ("fal:fal-ai/flux-pro/v1.1", "d6I9D7"),
-    ("fal:fal-ai/flux/schnell", "H8iJ9i"),
-    ("google:gemini-3.1-flash-image@1K", "w6gjYX"),
-    ("google:gemini-3.1-flash-image@0.5K", "e5WG9w"),
+/// The menu's provider groups, by provider. Its options' nodes come with
+/// the models (`studio::ImageModel::design_node`).
+const IMAGE_MENU_GROUPS: [(crate::api_keys::KeyProvider, &str); 3] = [
+    (crate::api_keys::KeyProvider::Runware, "iXQmQ"),
+    (crate::api_keys::KeyProvider::Fal, "fTezY"),
+    (crate::api_keys::KeyProvider::Google, "FOfgW"),
 ];
 
 /// The note of the model `id` among `groups`, if it is one of them.
@@ -570,6 +566,7 @@ pub(crate) mod convert {
             .into_iter()
             .map(|group| ModelGroupView {
                 provider: group.provider.title().to_owned(),
+                key_provider: group.provider.key_provider().into(),
                 account: group.account,
                 models: group
                     .models
@@ -579,6 +576,7 @@ pub(crate) mod convert {
                         name: model.name.to_owned(),
                         note: model.note.to_owned(),
                         estimate: model.estimate.to_string(),
+                        pencil_id: model.design_node.map(str::to_owned),
                     })
                     .collect(),
             })

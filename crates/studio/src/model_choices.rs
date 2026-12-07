@@ -17,6 +17,8 @@ pub struct ModelChoice {
     /// ([`crate::ImageModel::estimate_per_video`]); for a video model, one
     /// 5 s clip ([`crate::VideoModel::estimate_per_clip`]).
     pub estimate: Cost,
+    /// Its option's node in the design ([`crate::ImageModel::design_node`]).
+    pub design_node: Option<&'static str>,
 }
 
 /// One provider's models in a picker, in the order offered.
@@ -55,10 +57,11 @@ impl Studio {
             &accounts,
             IMAGE_MODELS.iter().map(|model| {
                 let estimate = model.estimate_per_video();
-                (
-                    model.provider(),
-                    choice(model.id, model.name, model.note, estimate),
-                )
+                let choice = ModelChoice {
+                    design_node: model.design_node,
+                    ..choice(model.id, model.name, model.note, estimate)
+                };
+                (model.provider(), choice)
             }),
         );
         let video = groups(
@@ -104,5 +107,6 @@ fn choice(id: &'static str, name: &'static str, note: &'static str, estimate: Co
         name,
         note,
         estimate,
+        design_node: None,
     }
 }

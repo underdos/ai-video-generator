@@ -229,7 +229,7 @@ fn AccountGroup(
         view! {
             <p
                 data-pencil-id="z6mJKQ"
-                class="px-[16px] pb-[14px] text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+                class="px-[var(--space-4)] pb-[14px] text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
             >
                 {note}
             </p>
@@ -694,6 +694,33 @@ fn llm_errors(outcome: Option<&Result<AccountOutcome, ServerFnError>>) -> Option
     Some(errors)
 }
 
+/// Where a saved account shows: the provider's list, its active key, the
+/// open form, and the toast.
+#[derive(Clone, Copy)]
+struct Saved {
+    accounts: RwSignal<Vec<AccountView>>,
+    saved: RwSignal<Option<SavedKey>>,
+    open: RwSignal<Open>,
+    toast: RwSignal<Option<String>>,
+}
+
+/// What every account form does once its account is saved: the list and
+/// the active key follow, the form closes, and the toast says `message`.
+fn when_saved(
+    outcome: impl Fn() -> Option<Result<AccountOutcome, ServerFnError>> + 'static,
+    to: Saved,
+    message: impl Fn() -> String + 'static,
+) {
+    Effect::new(move |_| {
+        if let Some(Ok(AccountOutcome::Done(view))) = outcome() {
+            to.saved.set(view.active().and_then(AccountView::saved_key));
+            to.accounts.set(view.accounts);
+            to.open.set(Open::Nothing);
+            to.toast.set(Some(message()));
+        }
+    });
+}
+
 /// `XOxke` · Form · Tambah akun: name, key (and region), tested on save.
 #[component]
 fn AddAccountForm(
@@ -707,17 +734,21 @@ fn AddAccountForm(
     let label = RwSignal::new(String::new());
     let key = RwSignal::new(String::new());
     let region = RwSignal::new(String::new());
-    Effect::new(move |_| {
-        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
-            saved.set(view.active().and_then(AccountView::saved_key));
-            accounts.set(view.accounts);
-            open.set(Open::Nothing);
-            toast.set(Some(format!(
+    when_saved(
+        move || action.value().get(),
+        Saved {
+            accounts,
+            saved,
+            open,
+            toast,
+        },
+        move || {
+            format!(
                 "Akun {} valid dan tersimpan (terenkripsi).",
                 label.get_untracked().trim()
-            )));
-        }
-    });
+            )
+        },
+    );
     let errors = Signal::derive(move || form_errors(provider, action.value().get()));
     view! {
         <ActionForm action attr:class="contents">
@@ -755,17 +786,16 @@ fn EditAccountForm(
     let label = RwSignal::new(account.label.clone());
     let key = RwSignal::new(String::new());
     let region = RwSignal::new(account.region.clone().unwrap_or_default());
-    Effect::new(move |_| {
-        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
-            saved.set(view.active().and_then(AccountView::saved_key));
-            accounts.set(view.accounts);
-            open.set(Open::Nothing);
-            toast.set(Some(format!(
-                "Akun {} tersimpan.",
-                label.get_untracked().trim()
-            )));
-        }
-    });
+    when_saved(
+        move || action.value().get(),
+        Saved {
+            accounts,
+            saved,
+            open,
+            toast,
+        },
+        move || format!("Akun {} tersimpan.", label.get_untracked().trim()),
+    );
     let errors = Signal::derive(move || form_errors(provider, action.value().get()));
     view! {
         <ActionForm action attr:class="contents">
@@ -901,17 +931,21 @@ fn AddLlmAccountForm(
 ) -> impl IntoView {
     let action = ServerAction::<AddCustomLlmAccount>::new();
     let fields = LlmFields::new(None);
-    Effect::new(move |_| {
-        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
-            saved.set(view.active().and_then(AccountView::saved_key));
-            accounts.set(view.accounts);
-            open.set(Open::Nothing);
-            toast.set(Some(format!(
+    when_saved(
+        move || action.value().get(),
+        Saved {
+            accounts,
+            saved,
+            open,
+            toast,
+        },
+        move || {
+            format!(
                 "Akun {} valid dan tersimpan.",
                 fields.label.get_untracked().trim()
-            )));
-        }
-    });
+            )
+        },
+    );
     let errors = Signal::derive(move || form_errors(KeyProvider::CustomLlm, action.value().get()));
     view! {
         <ActionForm action attr:class="contents">
@@ -940,17 +974,16 @@ fn EditLlmAccountForm(
 ) -> impl IntoView {
     let action = ServerAction::<EditCustomLlmAccount>::new();
     let fields = LlmFields::new(Some(&account));
-    Effect::new(move |_| {
-        if let Some(Ok(AccountOutcome::Done(view))) = action.value().get() {
-            saved.set(view.active().and_then(AccountView::saved_key));
-            accounts.set(view.accounts);
-            open.set(Open::Nothing);
-            toast.set(Some(format!(
-                "Akun {} tersimpan.",
-                fields.label.get_untracked().trim()
-            )));
-        }
-    });
+    when_saved(
+        move || action.value().get(),
+        Saved {
+            accounts,
+            saved,
+            open,
+            toast,
+        },
+        move || format!("Akun {} tersimpan.", fields.label.get_untracked().trim()),
+    );
     let errors = Signal::derive(move || form_errors(KeyProvider::CustomLlm, action.value().get()));
     let key_help = if account.keyless {
         "Kosongkan bila server tetap tanpa key. Key baru dites sebelum disimpan."
@@ -1017,14 +1050,14 @@ fn LlmAccountFields(
     view! {
         <div
             data-pencil-id="IkyA0"
-            class="flex w-full flex-col gap-[12px] rounded-[var(--radius-md)] border border-dashed border-[color:var(--accent-border)] bg-[var(--bg)] p-[14px]"
+            class="flex w-full flex-col gap-[var(--space-3)] rounded-[var(--radius-md)] border border-dashed border-[color:var(--accent-border)] bg-[var(--bg)] p-[14px]"
         >
             <p class="text-[length:var(--text-sm)] font-semibold text-[color:var(--text-primary)]">
                 {title}
             </p>
             {id.map(|id| view! { <input type="hidden" name="id" value=id.to_string() /> })}
-            <div class="flex w-full flex-col gap-[12px]">
-                <div class="flex w-full flex-wrap items-start gap-[12px]">
+            <div class="flex w-full flex-col gap-[var(--space-3)]">
+                <div class="flex w-full flex-wrap items-start gap-[var(--space-3)]">
                     <div data-pencil-id="a9mK8z" class="w-[240px] max-w-full">
                         <Input
                             label="Nama akun"
@@ -1051,7 +1084,7 @@ fn LlmAccountFields(
                         />
                     </div>
                 </div>
-                <div class="flex w-full flex-wrap items-start gap-[12px]">
+                <div class="flex w-full flex-wrap items-start gap-[var(--space-3)]">
                     <div data-pencil-id="luv5R" class="min-w-[200px] flex-1">
                         <Input
                             label="Model"
@@ -1079,7 +1112,7 @@ fn LlmAccountFields(
                     </div>
                 </div>
             </div>
-            <div class="flex items-center gap-[8px]">
+            <div class="flex items-center gap-[var(--space-2)]">
                 <Button
                     kind=ButtonKind::Primary
                     size=ButtonSize::Sm
