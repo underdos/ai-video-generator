@@ -33,7 +33,7 @@ S8 row in `design/ai-video-studio.pen`: S8-01 `taBso`, S8-02 `BtCy5`, S8-03 `u1d
 ## Status
 Merged: #65 (75da420), #68 (33fabae), #66 (3ce3098), #69 (3306726), #70 (e617310), #67 (03d13f8), #71 (455b95a).
 
-All code tickets merged. Code review done (two axes); fixes listed in `docs/agents/spec-4/REVIEW.md`, in progress with one fixer.
+All code tickets merged. Code review fixes merged (e65d97f; list in `docs/agents/spec-4/REVIEW.md`). Left: CI on PR #73, deploy when the Operator says so, then the Operator's live check #72.
 
 Deploy note: #70 added `extra_hosts: host.docker.internal:host-gateway` to the compose files. The server's `/opt/ai-video-generator/docker-compose.yml` is a separate copy and needs the same line.
 
@@ -76,4 +76,9 @@ Deploy note: #70 added `extra_hosts: host.docker.internal:host-gateway` to the c
   - **Timeout:** 60 s for the image test.
   - **Account switch:** no re-test (manual §16.5).
   - **Shared prompts:** Quality Check prompts live in `providers::quality::prompts`.
+- Review fixes:
+  - **429 on submit:** every 4xx on a Runware submit, 429 included, forgets the task; only 5xx or no answer keeps it.
+  - **Slow stills:** a still not ready after 5 min is retryable and polled again.
+  - **One adapter:** `OpenAiCompatModel` serves writing and Quality Check, with a 10-min timeout.
+  - **Design nodes:** `ImageModel::design_node` puts pen.dev IDs in studio.
 - **Disk:** a full `cargo test --workspace` in a worktree filled the disk once, because each `app` test binary is about 1.3 GB. Run the `app` tests in batches and prune `target/`.
