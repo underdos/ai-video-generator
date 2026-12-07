@@ -11,11 +11,7 @@
 use providers::keys::Provider;
 use providers::openai_compat::{CustomLlmAccount, Endpoint, EndpointCheck, EndpointError};
 
-use crate::api_keys::{
-    ACCOUNT_COLUMNS, AccountRow, NewAccount, ProviderAccount, ProviderAccountError,
-    ProviderAccountId, insert_account, label_taken, lock_provider, next_account_id, same_label,
-    sealed_for, valid_label,
-};
+use crate::api_keys::{CheckedKey, ProviderAccount, ProviderAccountError, ProviderAccountId};
 use crate::{Error, Studio};
 
 /// What the Operator enters for an LLM Custom account.
@@ -33,62 +29,21 @@ pub struct CustomLlmFields<'a> {
 }
 
 impl Studio {
-    /// Tests the endpoint and saves it as a new LLM Custom account. The
-    /// first account becomes active; later ones are added inactive. An
-    /// endpoint that fails its test saves nothing.
+    /// Tests the endpoint and saves it as a new LLM Custom account, through
+    /// the common Provider Account path. The first account becomes active;
+    /// later ones are added inactive. An endpoint that fails its test saves
+    /// nothing.
     pub async fn add_custom_llm_account(
         &self,
         fields: CustomLlmFields<'_>,
     ) -> Result<ProviderAccount, ProviderAccountError> {
-        let label = valid_label(fields.label)?;
         let endpoint = endpoint(fields.base_url, fields.model, fields.api_key)?;
-        if self
-            .provider_accounts(Provider::CustomLlm)
-            .await?
-            .iter()
-            .any(|account| same_label(&account.label, label))
-        {
-            return Err(ProviderAccountError::LabelTaken);
-        }
-        let master_key = self.master_key()?;
-        self.test_endpoint(&endpoint).await?;
-
-        let now = self.clock.now();
-        let mut tx = self.pool.begin().await?;
-        lock_provider(&mut tx, Provider::CustomLlm).await?;
-        let has_active: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM provider_accounts WHERE provider = $1 AND active)",
-        )
-        .bind(Provider::CustomLlm.slug())
-        .fetch_one(&mut *tx)
-        .await?;
-        let id = next_account_id(&mut tx).await?;
-        let (nonce, ciphertext) = master_key.seal(
-            &sealed_for(Provider::CustomLlm, id),
-            endpoint.api_key().unwrap_or_default(),
-        );
-        insert_account(
-            &mut tx,
-            NewAccount {
-                id,
-                provider: Provider::CustomLlm,
-                label,
-                nonce,
-                ciphertext,
-                region: None,
-                quota_used_percent: None,
-                usage_limit_until: None,
-                now,
-                active: !has_active,
-                base_url: Some(endpoint.base_url()),
-                model: Some(endpoint.model()),
-            },
+        self.add_account(
+            Provider::CustomLlm,
+            fields.label,
+            self.test_endpoint(endpoint),
         )
         .await
-        .map_err(label_taken)?;
-        tx.commit().await?;
-        tracing::info!(account = id, "LLM Custom account added");
-        self.provider_account(ProviderAccountId::from(id)).await
     }
 
     /// Renames LLM Custom account `id` and sets its base URL, model and,
@@ -100,73 +55,40 @@ impl Studio {
         id: ProviderAccountId,
         fields: CustomLlmFields<'_>,
     ) -> Result<ProviderAccount, ProviderAccountError> {
-        let label = valid_label(fields.label)?;
-        let (current, current_key) = self.custom_llm_account(id).await?;
+        let (current, current_key) = self.provider_account_with_key(id).await?;
+        if current.provider != Provider::CustomLlm {
+            return Err(ProviderAccountError::NotFound);
+        }
         let new_key = fields.api_key.map(str::trim).filter(|key| !key.is_empty());
-        let key = new_key.or(current_key.as_deref());
+        let key = new_key.or(current_key.as_ref().map(|key| key.expose()));
         let endpoint = endpoint(fields.base_url, fields.model, key)?;
         let changed = new_key.is_some()
             || current.base_url.as_deref() != Some(endpoint.base_url())
             || current.model.as_deref() != Some(endpoint.model());
-
-        let mut sealed = None;
-        let mut checked_at = None;
-        if changed {
-            if current_key.is_none() && new_key.is_none() {
-                // This master key cannot read the saved key: enter it again.
-                return Err(ProviderAccountError::Empty);
-            }
-            let master_key = self.master_key()?;
-            self.test_endpoint(&endpoint).await?;
-            if let Some(key) = new_key {
-                sealed = Some(master_key.seal(&sealed_for(Provider::CustomLlm, id.get()), key));
-            }
-            checked_at = Some(self.clock.now());
+        if !changed {
+            return self.rename_provider_account(id, fields.label).await;
         }
-        let (nonce, ciphertext) = sealed.unzip();
-        let updated = sqlx::query(
-            "UPDATE provider_accounts SET label = $2, base_url = $3, model = $4, \
-             nonce = coalesce($5, nonce), ciphertext = coalesce($6, ciphertext), \
-             checked_at = coalesce($7, checked_at) \
-             WHERE id = $1 AND provider = $8",
-        )
-        .bind(id.get())
-        .bind(label)
-        .bind(endpoint.base_url())
-        .bind(endpoint.model())
-        .bind(nonce)
-        .bind(ciphertext)
-        .bind(checked_at)
-        .bind(Provider::CustomLlm.slug())
-        .execute(&self.pool)
-        .await
-        .map_err(label_taken)?;
-        if updated.rows_affected() == 0 {
-            return Err(ProviderAccountError::NotFound);
+        if current_key.is_none() && new_key.is_none() {
+            // This master key cannot read the saved key: enter it again.
+            return Err(ProviderAccountError::Empty);
         }
-        tracing::info!(
-            account = id.get(),
-            tested = changed,
-            "LLM Custom account edited"
-        );
-        self.provider_account(id).await
+        let account = self
+            .replace_account(
+                id,
+                Provider::CustomLlm,
+                Some(fields.label),
+                self.test_endpoint(endpoint),
+            )
+            .await?;
+        tracing::info!(account = id.get(), "LLM Custom endpoint changed");
+        Ok(account)
     }
 
     /// The active LLM Custom account with its endpoint, for the adapters
     /// (spec #64, US 18): `None` when no account is saved, or this master
     /// key cannot read its key.
     pub(crate) async fn active_custom_llm(&self) -> Result<Option<CustomLlmAccount>, Error> {
-        let row: Option<AccountRow> = sqlx::query_as(&format!(
-            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE provider = $1 AND active"
-        ))
-        .bind(Provider::CustomLlm.slug())
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let (account, key) = self.open_account(row).await?;
-        let Some(key) = key else {
+        let Some((account, key)) = self.active_account_with_key(Provider::CustomLlm).await? else {
             return Ok(None);
         };
         let endpoint = Endpoint::new(
@@ -184,29 +106,19 @@ impl Studio {
         }))
     }
 
-    /// LLM Custom account `id` and its key (`None` when this master key
-    /// cannot read it; empty for an account without one).
-    async fn custom_llm_account(
-        &self,
-        id: ProviderAccountId,
-    ) -> Result<(ProviderAccount, Option<String>), ProviderAccountError> {
-        let row: Option<AccountRow> = sqlx::query_as(&format!(
-            "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE id = $1 AND provider = $2"
-        ))
-        .bind(id.get())
-        .bind(Provider::CustomLlm.slug())
-        .fetch_optional(&self.pool)
-        .await?;
-        let row = row.ok_or(ProviderAccountError::NotFound)?;
-        let (account, key) = self.open_account(row).await?;
-        Ok((account, key.map(|key| key.expose().to_owned())))
-    }
-
-    /// Asks the server whether the endpoint works (US 12).
-    async fn test_endpoint(&self, endpoint: &Endpoint) -> Result<(), ProviderAccountError> {
-        let check = self.key_validator.check_endpoint(endpoint).await;
+    /// Asks the server whether `endpoint` works (US 12): what the account
+    /// saves when it does.
+    async fn test_endpoint(&self, endpoint: Endpoint) -> Result<CheckedKey, ProviderAccountError> {
+        let check = self.key_validator.check_endpoint(&endpoint).await;
         let error = match check {
-            EndpointCheck::Valid => return Ok(()),
+            EndpointCheck::Valid => {
+                return Ok(CheckedKey {
+                    key: endpoint.api_key().unwrap_or_default().to_owned(),
+                    base_url: Some(endpoint.base_url().to_owned()),
+                    model: Some(endpoint.model().to_owned()),
+                    ..CheckedKey::default()
+                });
+            }
             EndpointCheck::Rejected { reason } => ProviderAccountError::Rejected { reason },
             EndpointCheck::Unreachable { reason } => {
                 ProviderAccountError::ProviderUnavailable { reason }

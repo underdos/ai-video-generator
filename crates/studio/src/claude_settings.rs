@@ -14,6 +14,8 @@
 //! (`pipeline::pause_for_claude_limit`); activating another account resumes
 //! those Productions right away.
 
+use std::collections::HashMap;
+
 use providers::claude::ClaudeBackend;
 use providers::language_models::{LanguageModel, LanguageTask};
 use providers::openai_compat::VisionCheck;
@@ -40,13 +42,20 @@ pub struct ClaudeSettings {
     /// What this month's (UTC) subscription calls would have cost at API
     /// prices, by the CLI's estimates. Information only.
     pub estimate_this_month: Cost,
-    /// Who does Penulisan: Story writing, Story check and fit, Publish Kit.
-    pub writer_model: LanguageModel,
-    /// Who does the Quality Check of Scene visuals.
-    pub quality_model: LanguageModel,
+    /// Who does each task: Penulisan (Story writing, Story check and fit,
+    /// Publish Kit) and the Quality Check of Scene visuals; read with
+    /// [`ClaudeSettings::language_model`].
+    language_models: HashMap<LanguageTask, LanguageModel>,
     /// The active LLM Custom account (its name and model); `None` when none
     /// is saved, so no task can move to LLM Custom.
     pub custom_llm: Option<ProviderAccount>,
+}
+
+impl ClaudeSettings {
+    /// The language model `task` goes to.
+    pub fn language_model(&self, task: LanguageTask) -> LanguageModel {
+        self.language_models.get(&task).copied().unwrap_or_default()
+    }
 }
 
 /// Why a task stayed on its language model.
@@ -74,7 +83,8 @@ impl From<sqlx::Error> for LanguageModelError {
     }
 }
 
-/// The `claude_settings` column that holds `task`'s choice.
+/// The `claude_settings` column that holds `task`'s choice (the names
+/// predate the tasks' own: `writer_model` is Penulisan's).
 fn column(task: LanguageTask) -> &'static str {
     match task {
         LanguageTask::Writing => "writer_model",
@@ -93,11 +103,13 @@ fn model_of(slug: &str) -> Result<LanguageModel, Error> {
 /// [`Studio::set_language_model`] does, so deleting the last account and
 /// moving a task to LLM Custom can't cross.
 pub(crate) async fn custom_llm_in_use(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT writer_model = 'custom_llm' OR quality_model = 'custom_llm' FROM claude_settings",
-    )
-    .fetch_one(conn)
-    .await
+    let any_task = LanguageTask::ALL
+        .map(|task| format!("{} = $1", column(task)))
+        .join(" OR ");
+    sqlx::query_scalar(&format!("SELECT {any_task} FROM claude_settings"))
+        .bind(LanguageModel::CustomLlm.slug())
+        .fetch_one(conn)
+        .await
 }
 
 /// One saved Claude subscription token: a Provider Account of
@@ -214,9 +226,12 @@ impl Studio {
             .await?
             .into_iter()
             .find(|account| account.active);
+        let mut language_models = HashMap::new();
+        for task in LanguageTask::ALL {
+            language_models.insert(task, self.language_model(task).await?);
+        }
         Ok(ClaudeSettings {
-            writer_model: self.language_model(LanguageTask::Writing).await?,
-            quality_model: self.language_model(LanguageTask::Quality).await?,
+            language_models,
             custom_llm,
             backend,
             account: active.map(|claude| claude.account.label.clone()),
@@ -288,7 +303,8 @@ impl Studio {
 
     /// Tests the active LLM Custom account with an image before Quality
     /// Check moves to it. Runs before the choice is written, without
-    /// holding a lock, since a self-hosted model may take a while.
+    /// holding a lock, since a model on the Operator's own server may take
+    /// a while.
     async fn test_vision(&self) -> Result<(), LanguageModelError> {
         let account = self
             .active_custom_llm()

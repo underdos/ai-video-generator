@@ -211,8 +211,12 @@ fn view(settings: studio::ClaudeSettings) -> ClaudeSettingsView {
         status: status_view(settings.status),
         accounts,
         estimate_this_month: settings.estimate_this_month.to_string(),
-        writer_model: settings.writer_model.into(),
-        quality_model: settings.quality_model.into(),
+        writer_model: settings
+            .language_model(studio::LanguageTask::Writing)
+            .into(),
+        quality_model: settings
+            .language_model(studio::LanguageTask::Quality)
+            .into(),
         custom_llm: settings.custom_llm.map(|account| CustomLlmView {
             label: account.label,
             model: account.model.unwrap_or_default(),

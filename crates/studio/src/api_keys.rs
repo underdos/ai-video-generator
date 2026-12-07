@@ -104,14 +104,20 @@ struct Stored {
     region: Option<String>,
 }
 
-/// One provider's key, tested and normalised, ready to be sealed.
-struct CheckedKey {
-    key: String,
-    region: Option<String>,
-    quota_used_percent: Option<u8>,
+/// One provider's key, tested and normalised, ready to be sealed, with
+/// what the provider keeps next to it.
+#[derive(Default)]
+pub(crate) struct CheckedKey {
+    /// Empty for an LLM Custom account without an API key.
+    pub key: String,
+    pub region: Option<String>,
+    pub quota_used_percent: Option<u8>,
     /// A Claude subscription token that works, but whose subscription is
     /// at its usage limit until then.
-    usage_limit_until: Option<OffsetDateTime>,
+    pub usage_limit_until: Option<OffsetDateTime>,
+    /// An LLM Custom account's server and model.
+    pub base_url: Option<String>,
+    pub model: Option<String>,
 }
 
 impl Studio {
@@ -240,7 +246,7 @@ impl Studio {
             key: key.to_owned(),
             region,
             quota_used_percent,
-            usage_limit_until: None,
+            ..CheckedKey::default()
         })
     }
 
@@ -262,9 +268,8 @@ impl Studio {
         };
         Ok(CheckedKey {
             key: token.to_owned(),
-            region: None,
-            quota_used_percent: None,
             usage_limit_until,
+            ..CheckedKey::default()
         })
     }
 
@@ -353,6 +358,23 @@ impl Studio {
     }
 
     async fn stored_key(&self, provider: Provider) -> Result<Option<Stored>, Error> {
+        Ok(self
+            .active_account_with_key(provider)
+            .await?
+            .map(|(account, key)| Stored {
+                account: account.id,
+                key,
+                quota_used_percent: account.quota_used_percent,
+                region: account.region,
+            }))
+    }
+
+    /// `provider`'s active account and its key: `None` when it has no
+    /// account, or this master key cannot read the key.
+    pub(crate) async fn active_account_with_key(
+        &self,
+        provider: Provider,
+    ) -> Result<Option<(ProviderAccount, ApiKey)>, Error> {
         let row: Option<AccountRow> = sqlx::query_as(&format!(
             "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE provider = $1 AND active"
         ))
@@ -363,15 +385,10 @@ impl Studio {
             return Ok(None);
         };
         let (account, key) = self.open_account(row).await?;
-        Ok(key.map(|key| Stored {
-            account: account.id,
-            key,
-            quota_used_percent: account.quota_used_percent,
-            region: account.region,
-        }))
+        Ok(key.map(|key| (account, key)))
     }
 
-    pub(crate) fn master_key(&self) -> Result<&crate::MasterKey, Error> {
+    fn master_key(&self) -> Result<&crate::MasterKey, Error> {
         self.master_key
             .as_deref()
             .ok_or_else(|| Error::Internal("no master key configured".into()))
@@ -509,7 +526,7 @@ impl From<SaveApiKeyError> for ProviderAccountError {
 
 /// A row of `provider_accounts`, as [`ACCOUNT_COLUMNS`] selects it.
 #[derive(sqlx::FromRow)]
-pub(crate) struct AccountRow {
+struct AccountRow {
     id: i64,
     /// The provider's slug.
     provider: String,
@@ -528,25 +545,25 @@ pub(crate) struct AccountRow {
     model: Option<String>,
 }
 
-pub(crate) const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, \
+const ACCOUNT_COLUMNS: &str = "id, provider, label, nonce, ciphertext, legacy_seal, \
      region, quota_used_percent, checked_at, created_at, active, usage_limit_until, base_url, model";
 
 /// A new row of `provider_accounts`.
-pub(crate) struct NewAccount<'a> {
-    pub id: i64,
-    pub provider: Provider,
-    pub label: &'a str,
-    pub nonce: Vec<u8>,
-    pub ciphertext: Vec<u8>,
-    pub region: Option<&'a str>,
-    pub quota_used_percent: Option<u8>,
-    pub usage_limit_until: Option<OffsetDateTime>,
-    pub now: OffsetDateTime,
-    pub active: bool,
+struct NewAccount<'a> {
+    id: i64,
+    provider: Provider,
+    label: &'a str,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+    region: Option<&'a str>,
+    quota_used_percent: Option<u8>,
+    usage_limit_until: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    active: bool,
     /// LLM Custom only.
-    pub base_url: Option<&'a str>,
+    base_url: Option<&'a str>,
     /// LLM Custom only.
-    pub model: Option<&'a str>,
+    model: Option<&'a str>,
 }
 
 impl Studio {
@@ -616,6 +633,23 @@ impl Studio {
             // Saved with its endpoint: `add_custom_llm_account`.
             return Err(ProviderAccountError::BaseUrl);
         }
+        self.add_account(provider, label, self.check_key(provider, key, region))
+            .await
+    }
+
+    /// Saves a new account `label` for `provider` once `check` (the
+    /// provider's own test of what the Operator entered) passes; `check`
+    /// runs only after the label is found free. The provider's first
+    /// account becomes active; later ones are added inactive.
+    pub(crate) async fn add_account<E>(
+        &self,
+        provider: Provider,
+        label: &str,
+        check: impl Future<Output = Result<CheckedKey, E>>,
+    ) -> Result<ProviderAccount, ProviderAccountError>
+    where
+        ProviderAccountError: From<E>,
+    {
         let label = valid_label(label)?;
         let existing = self.provider_accounts(provider).await?;
         if provider == Provider::Telegram && !existing.is_empty() {
@@ -627,8 +661,8 @@ impl Studio {
         {
             return Err(ProviderAccountError::LabelTaken);
         }
-        let checked = self.check_key(provider, key, region).await?;
         let master_key = self.master_key()?;
+        let checked = check.await?;
 
         let now = self.clock.now();
         let mut tx = self.pool.begin().await?;
@@ -658,8 +692,8 @@ impl Studio {
                 usage_limit_until: checked.usage_limit_until,
                 now,
                 active: !has_active,
-                base_url: None,
-                model: None,
+                base_url: checked.base_url.as_deref(),
+                model: checked.model.as_deref(),
             },
         )
         .await
@@ -673,22 +707,7 @@ impl Studio {
         if provider == Provider::Telegram {
             self.telegram_bot_changed().await?;
         }
-
-        Ok(ProviderAccount {
-            id: ProviderAccountId::from(id),
-            provider,
-            label: label.to_owned(),
-            active: !has_active,
-            masked: Some(mask(&checked.key)),
-            quota_used_percent: checked.quota_used_percent,
-            region: checked.region,
-            checked_at: now,
-            created_at: now,
-            usage_limit_until: checked.usage_limit_until,
-            base_url: None,
-            model: None,
-            keyless: false,
-        })
+        self.provider_account(ProviderAccountId::from(id)).await
     }
 
     /// Makes `id` its provider's active account: every following call to
@@ -743,14 +762,33 @@ impl Studio {
         region: Option<&str>,
     ) -> Result<ProviderAccount, ProviderAccountError> {
         let provider = self.account_provider(id).await?;
-        let checked = self.check_key(provider, key, region).await?;
-        let (nonce, ciphertext) = self
-            .master_key()?
-            .seal(&sealed_for(provider, id.get()), &checked.key);
+        self.replace_account(id, provider, None, self.check_key(provider, key, region))
+            .await
+    }
+
+    /// Replaces what account `id` of `provider` holds once `check` passes:
+    /// its key and what the provider keeps next to it, and its name when
+    /// `label` is given. A failed check, or a name another account has,
+    /// leaves it as it was.
+    pub(crate) async fn replace_account<E>(
+        &self,
+        id: ProviderAccountId,
+        provider: Provider,
+        label: Option<&str>,
+        check: impl Future<Output = Result<CheckedKey, E>>,
+    ) -> Result<ProviderAccount, ProviderAccountError>
+    where
+        ProviderAccountError: From<E>,
+    {
+        let label = label.map(valid_label).transpose()?;
+        let master_key = self.master_key()?;
+        let checked = check.await?;
+        let (nonce, ciphertext) = master_key.seal(&sealed_for(provider, id.get()), &checked.key);
         let updated = sqlx::query(
             "UPDATE provider_accounts SET nonce = $2, ciphertext = $3, legacy_seal = false, \
              quota_used_percent = $4, region = $5, check_result = 'valid', checked_at = $6, \
-             usage_limit_until = $7 WHERE id = $1",
+             usage_limit_until = $7, base_url = $8, model = $9, label = coalesce($10, label) \
+             WHERE id = $1 AND provider = $11",
         )
         .bind(id.get())
         .bind(nonce)
@@ -759,8 +797,13 @@ impl Studio {
         .bind(checked.region.as_deref())
         .bind(self.clock.now())
         .bind(checked.usage_limit_until)
+        .bind(checked.base_url.as_deref())
+        .bind(checked.model.as_deref())
+        .bind(label)
+        .bind(provider.slug())
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(label_taken)?;
         if updated.rows_affected() == 0 {
             return Err(ProviderAccountError::NotFound);
         }
@@ -842,10 +885,19 @@ impl Studio {
         Ok(())
     }
 
-    pub(crate) async fn provider_account(
+    async fn provider_account(
         &self,
         id: ProviderAccountId,
     ) -> Result<ProviderAccount, ProviderAccountError> {
+        Ok(self.provider_account_with_key(id).await?.0)
+    }
+
+    /// Account `id` and its key (`None` when this master key cannot read
+    /// it).
+    pub(crate) async fn provider_account_with_key(
+        &self,
+        id: ProviderAccountId,
+    ) -> Result<(ProviderAccount, Option<ApiKey>), ProviderAccountError> {
         let row: Option<AccountRow> = sqlx::query_as(&format!(
             "SELECT {ACCOUNT_COLUMNS} FROM provider_accounts WHERE id = $1"
         ))
@@ -853,7 +905,7 @@ impl Studio {
         .fetch_optional(&self.pool)
         .await?;
         let row = row.ok_or(ProviderAccountError::NotFound)?;
-        Ok(self.open_account(row).await?.0)
+        Ok(self.open_account(row).await?)
     }
 
     async fn account_provider(
@@ -872,7 +924,7 @@ impl Studio {
     /// The account in `row` and its decrypted key (`None` when this master
     /// key cannot read it). A key sealed before Provider Accounts existed
     /// is sealed again to its account on the way.
-    pub(crate) async fn open_account(
+    async fn open_account(
         &self,
         row: AccountRow,
     ) -> Result<(ProviderAccount, Option<ApiKey>), Error> {
@@ -943,7 +995,7 @@ impl Studio {
 
 /// The associated data a key is sealed with: its provider and account, so
 /// a ciphertext moved to another row no longer opens.
-pub(crate) fn sealed_for(provider: Provider, id: i64) -> String {
+fn sealed_for(provider: Provider, id: i64) -> String {
     format!("{}:{id}", provider.slug())
 }
 
@@ -953,7 +1005,7 @@ fn provider_of(slug: &str) -> Result<Provider, Error> {
 }
 
 /// `label` trimmed, if it is a usable account name.
-pub(crate) fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
+fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
     let label = label.trim();
     if label.is_empty() {
         return Err(ProviderAccountError::LabelMissing);
@@ -965,14 +1017,14 @@ pub(crate) fn valid_label(label: &str) -> Result<&str, ProviderAccountError> {
 }
 
 /// Labels compare ignoring case, as the database's unique index does.
-pub(crate) fn same_label(a: &str, b: &str) -> bool {
+fn same_label(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
 /// A label clash reported by the database becomes [`LabelTaken`].
 ///
 /// [`LabelTaken`]: ProviderAccountError::LabelTaken
-pub(crate) fn label_taken(error: sqlx::Error) -> ProviderAccountError {
+fn label_taken(error: sqlx::Error) -> ProviderAccountError {
     match &error {
         sqlx::Error::Database(database)
             if database.constraint() == Some("provider_accounts_label") =>
@@ -998,7 +1050,7 @@ pub(crate) async fn lock_provider(
 
 /// A fresh account id, known before the row is written so the key can be
 /// sealed to it.
-pub(crate) async fn next_account_id(
+async fn next_account_id(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('provider_accounts', 'id'))")
@@ -1006,7 +1058,7 @@ pub(crate) async fn next_account_id(
         .await
 }
 
-pub(crate) async fn insert_account(
+async fn insert_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account: NewAccount<'_>,
 ) -> Result<(), sqlx::Error> {

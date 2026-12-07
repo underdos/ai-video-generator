@@ -134,8 +134,14 @@ async fn both_tasks_default_to_claude_and_need_an_llm_custom_account_to_move() {
     let studio = setup.studio();
 
     let settings = studio.claude_settings().await.unwrap();
-    assert_eq!(settings.writer_model, LanguageModel::Claude);
-    assert_eq!(settings.quality_model, LanguageModel::Claude);
+    assert_eq!(
+        settings.language_model(LanguageTask::Writing),
+        LanguageModel::Claude
+    );
+    assert_eq!(
+        settings.language_model(LanguageTask::Quality),
+        LanguageModel::Claude
+    );
     assert_eq!(settings.custom_llm, None);
 
     let refused = studio
@@ -147,7 +153,11 @@ async fn both_tasks_default_to_claude_and_need_an_llm_custom_account_to_move() {
         "{refused:?}"
     );
     assert_eq!(
-        studio.claude_settings().await.unwrap().writer_model,
+        studio
+            .claude_settings()
+            .await
+            .unwrap()
+            .language_model(LanguageTask::Writing),
         LanguageModel::Claude
     );
 
@@ -155,8 +165,14 @@ async fn both_tasks_default_to_claude_and_need_an_llm_custom_account_to_move() {
     setup.writing_on(LanguageModel::CustomLlm).await;
 
     let settings = studio.claude_settings().await.unwrap();
-    assert_eq!(settings.writer_model, LanguageModel::CustomLlm);
-    assert_eq!(settings.quality_model, LanguageModel::Claude);
+    assert_eq!(
+        settings.language_model(LanguageTask::Writing),
+        LanguageModel::CustomLlm
+    );
+    assert_eq!(
+        settings.language_model(LanguageTask::Quality),
+        LanguageModel::Claude
+    );
     let account = settings.custom_llm.expect("the active LLM Custom account");
     assert_eq!(account.label, "Server rumah");
     assert_eq!(account.model.as_deref(), Some("qwen3-32b"));
@@ -183,7 +199,11 @@ async fn quality_check_moves_to_llm_custom_only_after_its_model_reads_the_test_i
     assert_eq!(tested[0].base_url(), "http://10.0.0.5:8000/v1");
     assert_eq!(tested[0].model(), "qwen3-32b");
     assert_eq!(
-        studio.claude_settings().await.unwrap().quality_model,
+        studio
+            .claude_settings()
+            .await
+            .unwrap()
+            .language_model(LanguageTask::Quality),
         LanguageModel::CustomLlm
     );
 }
@@ -216,8 +236,14 @@ async fn a_failed_image_test_keeps_quality_check_on_claude_with_the_servers_mess
         ("Server rumah", "qwen3-32b", reason)
     );
     let settings = studio.claude_settings().await.unwrap();
-    assert_eq!(settings.quality_model, LanguageModel::Claude);
-    assert_eq!(settings.writer_model, LanguageModel::Claude);
+    assert_eq!(
+        settings.language_model(LanguageTask::Quality),
+        LanguageModel::Claude
+    );
+    assert_eq!(
+        settings.language_model(LanguageTask::Writing),
+        LanguageModel::Claude
+    );
 }
 
 #[tokio::test]
