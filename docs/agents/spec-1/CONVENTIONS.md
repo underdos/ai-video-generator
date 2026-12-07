@@ -652,7 +652,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
   regenerating/error` + a `production_updates` notify trigger on `production_characters`.
 - `ImageRequest.references: Vec<Media>` (test literals need it): reference images, in the order the prompt names them.
   `FalImages` sends any request with references to `fal-ai/flux-pro/kontext/max/multi` (`image_urls` as data URIs,
-  aspect ratio, $0.08/image; `quote` follows). `crate::fal::data_uri(&Media)` (providers-internal) builds them.
+  aspect ratio, $0.08/image; `quote` follows). `Media::data_uri()` (providers-internal, spec #64 review) builds them.
 - Pipeline (`pipeline/references.rs`): the Storyboard step first makes a reference for every new Cast Character without one
   (asset `character-<id>/reference-<v>.<ext>`, Working; prompt from the Scenes that show it, via
   `recurring_characters::reference_request`; charged Image "Character Reference · <name>"), then each still gets the
@@ -1082,8 +1082,8 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 ## Runware stills (from spec #64, #68)
 
 - `providers::image::RunwareImages` serves `runware:bytedance:seedream@5.5` and `runware:bytedance:seedream@5.0-flash`. Each still is one `imageInference` at the frame size, sent with `outputType: base64Data`. A Character still goes to the same model with `inputs.referenceImages` (first 10, data URIs). The ledger gets Runware's `cost`, or `image::list_price` when the answer has none.
-- `Runware::response(&key, task_uuid)` polls `getResponse`. It sends only `taskType` and `taskUUID`, without `includeCost`. `Runware::download(url, what)` fetches a result file without the key. Both live in the shared client, so #69 can reuse them.
-- `image::extension(mime, bytes)` is shared by the Google and Runware adapters.
+- `Runware::poll(&key, task_uuid)` polls `getResponse`. It sends only `taskType` and `taskUUID`, without `includeCost`. `Runware::download(url, what)` fetches a result file without the key.
+- `media::image_extension(mime, bytes)` is shared by the Google and Runware adapters.
 - New Niches default to Seedream 5.5 (`IMAGE_MODELS[0]`, migration `0042`). Each picker lists its providers in the order their models first appear in `IMAGE_MODELS` / `VIDEO_MODELS`. To put Runware first in the video picker, put its models first in `VIDEO_MODELS`.
 - The image estimate per video counts `REFERENCES_PER_CHARACTER_STILL` (2) references for each of the 3 Character stills. fal and Google price a still the same whatever its references.
 - Web: `OptionGroup` gained `pencil_id` and `option_pencil_ids`. `Select` gained `pencil_id` (instead of `VAUvW`) and `menu_pencil_id`. `niche_style::image_option_groups` tags the image picker with the S8-03 nodes (`cw3zX`, `SJXr1`, groups `iXQmQ`/`fTezY`/`FOfgW`, options).
@@ -1091,7 +1091,7 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 ## Runware Motion Clips (from spec #64, #69)
 
 - `providers::video::RunwareVideo` serves `runware:bytedance:2@2` (Seedance 1.0 Pro Fast, 704×1248, `duration` the Scene rounded up to whole seconds, 1.2–12 s) and `runware:klingai:6@0` (Kling 2.5 Turbo Standard, 5 or 10 s). One async `videoInference` per clip, polled with `getResponse` every 5 s for up to 10 min, then `videoURL` downloaded. `with_timeout` / `with_polling` speed up tests.
-- The shared client tells failures apart: `Runware::send` / `poll` return `runware::Failure::{NoAnswer, Refused{code}, Failed{code}}` (`run` / `response` keep returning `ProviderError`). `TaskResult::is_processing()` is shared by the image and video adapters.
+- The shared client tells failures apart: `Runware::run` / `poll` return `runware::Failure::{NoAnswer, Refused{code, status}, Failed{code}}`. `TaskResult::is_processing()` is shared by the image and video adapters.
 - No double billing: a submit with no answer, or refused with `conflictTaskUUID`, is polled; a poll answering `taskNotFound` sends the same task with the same `taskUUID` once. The adapter remembers each clip's task in memory (by a fingerprint of the request) until it is downloaded or has failed, so a retry after the 10-minute deadline or a dropped poll polls the same task. A worker restart forgets it.
 - New Niches default to Seedance on Runware (`VIDEO_MODELS[0]`, migration `0044`). Runware's video models come first in `VIDEO_MODELS`, so the video picker lists Runware first. The video select carries S8-03 `a14Ig` (`web::niche_style::VIDEO_SELECT_PENCIL_ID`); the design draws no open video menu.
 - Manual: `docs/user-manual.md` §15 Runware, linked from §2.2 and `docs/setup.md`.
@@ -1100,15 +1100,24 @@ Migrations 0006 `jobs`, 0007 productions (`ideas`, `productions`, `production_st
 
 - `providers::language_models`: `LanguageModel` (`claude` / `custom_llm`), `LanguageTask` (`Writing`, `Quality`), and the router `LanguageModels::new(keys).writing(Routes { claude, custom_llm })`; the real set is `LanguageModels::on_claude(keys, claude_backends)` (in `app/src/lib.rs` as `Providers.writer`). Each call asks `KeyStore::language_model(task)`; `propose_ideas` and the trend sources always go to Claude. Quality Check is routed the same way since #71 (below).
 - Writer prompts, schemas and parsers live once in `providers::writer::prompts` (`story`/`check`/`fit`/`publish_kit` → `Ask { name, system, prompt, schema }`; parsers return `Malformed`, which Claude maps with its own wording). Don't add prompt text to an adapter.
-- `KeyStore::custom_llm()` → `openai_compat::CustomLlmAccount { id, label, endpoint }` (Studio: `active_custom_llm`). `OpenAiCompatWriter` bills `Billed::new(.., Provider::CustomLlm, Cost::ZERO).with_tokens(Tokens)`; errors carry the account and the label.
+- `KeyStore::custom_llm()` → `openai_compat::CustomLlmAccount { id, label, endpoint }` (Studio: `active_custom_llm`). `OpenAiCompatModel` (Writer and Quality Check) bills `Billed::new(.., Provider::CustomLlm, Cost::ZERO).with_tokens(Tokens)`; errors carry the account and the label.
 - `Billed.tokens` / `Charge.tokens: Option<Tokens>` → `spending.prompt_tokens/completion_tokens` (migration 0045, with `claude_settings.writer_model/quality_model`). Stand-ins: `Script::report_tokens`, `StandInWriter::tasks()`.
-- Studio: `set_language_model(task, model)` → `LanguageModelError::NoCustomLlmAccount`; `ClaudeSettings.{writer_model, quality_model, custom_llm}`; deleting the last LLM Custom account while either task uses it → `ProviderAccountError::LanguageModelInUse` (both serialise on `lock_provider(CustomLlm)`). `paid(Provider::CustomLlm)` is free and never held; `Step::only_writes` steps are unheld while Penulisan is on LLM Custom.
+- Studio: `set_language_model(task, model)` → `LanguageModelError::NoCustomLlmAccount`; `ClaudeSettings::language_model(task)`, `ClaudeSettings.custom_llm`; deleting the last LLM Custom account while either task uses it → `ProviderAccountError::LanguageModelInUse` (both serialise on `lock_provider(CustomLlm)`). `paid(Provider::CustomLlm)` is free and never held; `Step::only_writes` steps are unheld while Penulisan is on LLM Custom.
 - Web: `claude_settings::{ModelChoice, TaskChoice, CustomLlmView, set_language_model}` (`/api/claude/language-model`, Json); `ModelPerTaskCard` (`F7jAi`, rows `H3R0m`, `uM4yo`) above the Claude card; the tab reads "Claude & LLM". Studio tests build the router with stand-ins: see `studio/tests/language_models.rs`.
 
 ## Quality Check on LLM Custom (from spec #64, #71)
 
 - `LanguageModels` routes `QualityChecker` too (`.quality(Routes { .. })`); `app` builds one `LanguageModels` and uses it as both `Providers.writer` and `Providers.quality`. Studio tests: see the `setup()` in `studio/tests/language_models.rs`. The pipeline asks `StepContext::paid_quality()`.
-- The Quality Check prompt, verdict schema and parser live once in `providers::quality::prompts` (`SYSTEM`, `prompt`, `schema`, `NAME`, `media_type`, `parse` → `Malformed`); Claude API, Claude CLI and LLM Custom all use them.
+- The Quality Check prompt, verdict schema and parser live once in `providers::quality::prompts` (`SYSTEM`, `prompt(request, Images::{Above, Listed})`, `schema`, `NAME`, `parse` → `Malformed`); Claude API, Claude CLI and LLM Custom all use them.
 - `openai_compat`: message content is `Content::{Text, Parts}`; `ChatMessage::user_parts(vec![Part::image(&media), Part::text(..)])` sends `image_url` data URLs. Both LLM Custom adapters call the shared `openai_compat::ask` (account lookup, $0 billing with tokens, error wording).
-- `OpenAiCompatQuality` (timeout `QUALITY_TIMEOUT`, 10 min). `Client::check_vision(&Endpoint) -> VisionCheck::{Valid, Failed{reason}}` judges the built-in `openai_compat/vision_test.jpg`; any verdict passes. Studio reaches it through `KeyValidator::check_vision` (`StandInKeyValidator::answer_vision` / `visions_checked`).
+- `OpenAiCompatModel` (timeout `openai_compat::TIMEOUT`, 10 min). `Client::check_vision(&Endpoint) -> VisionCheck::{Valid, Failed{reason}}` judges the built-in `openai_compat/vision_test.jpg`; any verdict passes. Studio reaches it through `KeyValidator::check_vision` (`StandInKeyValidator::answer_vision` / `visions_checked`).
 - `Studio::set_language_model(Quality, CustomLlm)` runs the image test first, outside the transaction → `LanguageModelError::CannotReadImages { label, model, reason }`; web turns it into `LanguageModelOutcome::CannotReadImages { message }` (`claude_settings::cannot_read_images`). UI: row `z9vwKu`, alert `nFE3W`, both rows through `TaskModelChoice`.
+
+## Spec #64 review fixes
+
+- Runware tasks run through `runware::Tasks` (`run(task)` → `Finished { key, result }`, `download(&finished, field)`, `done(&finished)`): one remembered-task flow for stills and clips, keyed by a fingerprint of the task JSON. A submit with no answer or `conflictTaskUUID` is polled; a 5xx on submit keeps the task for the retry, a 4xx forgets it; `taskNotFound` resends once under the same `taskUUID`; past the polling deadline the attempt is retryable and the task kept. `runware::model(&MODELS, air)` finds an adapter's model.
+- `Media::image_mime_type()` / `Media::data_uri()` / `media::image_extension()` are the one image MIME mapping.
+- The step resolves the language model once per call: `StepContext::paid_writer`/`paid_quality` read the choice, take the slot and hold of `LanguageModel::provider()`, and send the call to `Writer::on_model` / `QualityChecker::on_model` (the router's adapter for that model). A router call without it still reads the `KeyStore`.
+- `QualityRequest::with_frames()` is the one "no image" refusal. `writer::prompts::WritingPrompt` (was `Ask`).
+- Studio Provider Accounts: `add_account(provider, label, check)` / `replace_account(id, provider, label, check)` take a provider-specific check returning `CheckedKey` (with `base_url`/`model` for LLM Custom). New account kinds plug in there instead of reaching into `api_keys` internals.
+- Image picker design nodes: `studio::ImageModel::design_node` → `ModelOptionView::pencil_id`; groups by `KeyProvider` (`web::niche_style::IMAGE_MENU_GROUPS`). Account forms share `provider_accounts::when_saved`.

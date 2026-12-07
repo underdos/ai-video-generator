@@ -1751,8 +1751,11 @@ model yang dipilihnya.
 - Studio mencatat biaya yang dilaporkan Runware untuk setiap gambar dan klip. Kalau Runware tidak melaporkannya, harga
   daftar di atas yang dicatat.
 - Motion Clip Runware dibuat di latar belakang, dan studio menanyakan hasilnya setiap 5 detik. Kalau sambungan ke Runware
-  putus, studio menanyakan klip yang sama lagi, tidak mengirimnya ulang, jadi satu klip tidak pernah dibayar dua kali.
-  Klip yang belum selesai dalam 10 menit dicoba lagi nanti, dan percobaan itu menanyakan klip yang sama.
+  putus, atau Runware sedang gangguan (error 5xx), studio menanyakan klip yang sama lagi, tidak mengirimnya ulang, jadi
+  satu klip tidak pernah dibayar dua kali. Klip yang belum selesai dalam 10 menit dicoba lagi nanti, dan percobaan itu
+  menanyakan klip yang sama.
+- Still Runware diperlakukan sama: kalau sambungan putus saat still dibuat, studio menanyakan still itu, tidak membuatnya
+  ulang. Still yang belum selesai dalam 5 menit dicoba lagi nanti dengan still yang sama.
 
 **Biaya per video** dengan harga daftar, untuk 10 still (3 dengan Character, masing-masing 2 Character Reference), dan
 untuk 10 still ditambah 3 Motion Clip 5 detik:
@@ -1857,7 +1860,7 @@ Quality Check mengirim still, atau beberapa frame Motion Clip, sebagai gambar. J
 
 1. Di kartu **Model per tugas**, baris **Quality Check**, pilih **LLM Custom**.
 2. Studio langsung menguji akun yang aktif: satu gambar kecil (kotak merah di latar putih) dengan pertanyaan Quality Check
-   yang sama seperti untuk Claude. Selama pengujian tertulis "Menguji dengan gambar kecil…".
+   yang sama seperti untuk Claude. Selama pengujian tertulis "Mengetes dengan gambar kecil…".
 3. Kalau model menjawab dengan penilaian yang valid, pilihan disimpan dan berlaku mulai langkah berikutnya.
 4. Kalau model menolak gambar, server gagal, atau jawabannya bukan penilaian, Quality Check **tetap memakai Claude** dan
    muncul peringatan merah "LLM Custom belum dipakai untuk Quality Check": "“<nama>” (<model>) menolak gambar uji: model ini
