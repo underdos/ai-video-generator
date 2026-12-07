@@ -127,16 +127,3 @@ pub fn list_price(model: &str, width: u32, height: u32, references: usize) -> Op
         MediaProvider::Runware => Some(runware::list_price(id.name(), width, height, references)),
     }
 }
-
-/// The file extension of an image a provider returned: from its MIME type,
-/// or from its first bytes when it has none.
-fn extension(mime_type: Option<&str>, bytes: &[u8]) -> &'static str {
-    match mime_type {
-        Some("image/png") => "png",
-        Some("image/jpeg") => "jpg",
-        Some("image/webp") => "webp",
-        _ if bytes.starts_with(b"\xff\xd8\xff") => "jpg",
-        _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => "webp",
-        _ => "png",
-    }
-}

@@ -219,20 +219,6 @@ fn request_failed(error: &reqwest::Error) -> ProviderError {
     ProviderError::retryable(reason)
 }
 
-/// `media` inline as a `data:` URI, the way fal.ai takes an input image.
-pub(crate) fn data_uri(media: &crate::Media) -> String {
-    use base64::Engine as _;
-    let mime = match media.extension {
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        _ => "image/png",
-    };
-    format!(
-        "data:{mime};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(&media.bytes)
-    )
-}
-
 /// Lower-case letters, digits, `-`, `_`, `.`, and `/` between segments.
 fn valid_model_id(id: &str) -> bool {
     !id.is_empty()

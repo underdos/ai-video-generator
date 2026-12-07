@@ -93,15 +93,11 @@ impl Runware {
 
     /// Runs `task` (a JSON object with its `taskType`) with `key`, alone in
     /// its request. It gets a fresh `taskUUID` unless it names one, and
-    /// `includeCost: true`.
-    pub async fn run(&self, key: &AccountKey, task: Value) -> Result<TaskResult, ProviderError> {
-        self.send(key, task).await.map_err(Failure::into_error)
-    }
-
-    /// [`Runware::run`], telling a refusal apart from a request that got no
-    /// answer: an async task whose answer was lost may be running, so it is
-    /// looked up by its `taskUUID`, never sent again under a new one.
-    pub async fn send(&self, key: &AccountKey, mut task: Value) -> Result<TaskResult, Failure> {
+    /// `includeCost: true`. A refusal is told apart from a request that got
+    /// no answer: a task whose answer was lost may be running, so it is
+    /// looked up by its `taskUUID` ([`Tasks`]), never sent again under a
+    /// new one.
+    pub async fn run(&self, key: &AccountKey, mut task: Value) -> Result<TaskResult, Failure> {
         let task_uuid = match task.get("taskUUID").and_then(Value::as_str) {
             Some(uuid) => uuid.to_owned(),
             None => uuid::Uuid::new_v4().to_string(),
@@ -120,16 +116,7 @@ impl Runware {
     /// The task `task_uuid` as Runware has it now (`getResponse`): its
     /// result, or `status: "processing"` while it runs. The poll itself
     /// costs nothing, so it carries no `includeCost`; the result's `cost`
-    /// is the task's.
-    pub async fn response(
-        &self,
-        key: &AccountKey,
-        task_uuid: &str,
-    ) -> Result<TaskResult, ProviderError> {
-        self.poll(key, task_uuid).await.map_err(Failure::into_error)
-    }
-
-    /// [`Runware::response`], with the refusal's code kept (`taskNotFound`).
+    /// is the task's. A refusal keeps its code (`taskNotFound`).
     pub async fn poll(&self, key: &AccountKey, task_uuid: &str) -> Result<TaskResult, Failure> {
         let task = serde_json::json!({ "taskType": "getResponse", "taskUUID": task_uuid });
         let data = self
@@ -280,6 +267,17 @@ fn error_code(body: &Value) -> &str {
     body.pointer("/errors/0/code")
         .and_then(Value::as_str)
         .unwrap_or_default()
+}
+
+/// A Runware model an adapter serves, named by its AIR.
+pub(crate) trait RunwareModel: 'static {
+    fn air(&self) -> &'static str;
+}
+
+/// The model of `models` whose AIR is `air` (as a Niche's `runware:` id
+/// names it).
+pub(crate) fn model<M: RunwareModel>(models: &'static [M], air: &str) -> Option<&'static M> {
+    models.iter().find(|model| model.air() == air.trim())
 }
 
 /// `dollars` as Runware reports a cost, in micros.

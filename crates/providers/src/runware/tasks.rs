@@ -200,7 +200,7 @@ impl Tasks {
     /// one Runware already has (`conflictTaskUUID`) is running: both are
     /// polled.
     async fn submit(&self, sent: &Sent) -> Result<Option<TaskResult>, Stop> {
-        match self.runware.send(&sent.key, sent.task.clone()).await {
+        match self.runware.run(&sent.key, sent.task.clone()).await {
             Ok(result) if sent.is_sync() && !result.is_processing() => Ok(Some(result)),
             Ok(_) | Err(Failure::NoAnswer(_)) => Ok(None),
             Err(failure) if failure.code() == Some("conflictTaskUUID") => Ok(None),

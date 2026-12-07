@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{ImageGenerator, ImageRequest};
-use crate::fal::{FalQueue, data_uri};
+use crate::fal::FalQueue;
 use crate::keys::ProviderEndpoints;
 use crate::media::aspect_ratio;
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
@@ -179,7 +179,7 @@ impl FalImages {
                 .references
                 .iter()
                 .take(MAX_REFERENCES)
-                .map(data_uri)
+                .map(Media::data_uri)
                 .collect();
         }
         match model.sizing {

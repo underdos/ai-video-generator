@@ -8,7 +8,6 @@
 use serde_json::{Value, json};
 
 use super::{QualityRequest, QualitySubject, Verdict};
-use crate::Media;
 
 /// The verdict schema's name, where the API names it (OpenAI-compatible
 /// servers do).
@@ -57,16 +56,6 @@ pub(crate) fn schema() -> Value {
         "required": ["passed", "summary", "defects"],
         "additionalProperties": false,
     })
-}
-
-/// The MIME type of a frame, from its extension.
-pub(crate) fn media_type(media: &Media) -> &'static str {
-    match media.extension {
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        _ => "image/png",
-    }
 }
 
 /// An answer that is JSON but not a verdict (no `passed`). Each adapter

@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 
 use crate::keys::{ProviderAccountId, reason, redact};
 use crate::language_models::LanguageTask;
-use crate::quality::prompts;
 use crate::{Billed, Cost, KeyStore, Media, Provider, ProviderError, Tokens};
 
 mod quality;
@@ -216,11 +215,9 @@ impl Part {
 
     /// `media` inline, as a base64 data URL.
     pub fn image(media: &Media) -> Self {
-        use base64::Engine as _;
-        let data = base64::engine::general_purpose::STANDARD.encode(&media.bytes);
         Part::ImageUrl {
             image_url: ImageUrl {
-                url: format!("data:{};base64,{data}", prompts::media_type(media)),
+                url: media.data_uri(),
             },
         }
     }

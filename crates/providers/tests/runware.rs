@@ -75,7 +75,11 @@ async fn refusal(status: u16, body: &str) -> ProviderError {
     mount(&server, recorded(status, body)).await;
     let client = runware(&server);
     let key = client.key().await.unwrap();
-    client.run(&key, still_task()).await.unwrap_err()
+    client
+        .run(&key, still_task())
+        .await
+        .unwrap_err()
+        .into_error()
 }
 
 #[tokio::test]
@@ -213,7 +217,11 @@ async fn an_empty_balance_is_out_of_credit_on_the_account_whose_key_was_used() {
         account: Some(ProviderAccountId::from(7)),
     };
 
-    let error = client.run(&key, still_task()).await.unwrap_err();
+    let error = client
+        .run(&key, still_task())
+        .await
+        .unwrap_err()
+        .into_error();
 
     assert!(!error.retryable);
     assert_eq!(error.out_of_credit, Some(Provider::Runware));
@@ -255,7 +263,11 @@ async fn the_retry_after_header_is_read_when_the_body_names_no_wait() {
     let client = runware(&server);
     let key = client.key().await.unwrap();
 
-    let error = client.run(&key, still_task()).await.unwrap_err();
+    let error = client
+        .run(&key, still_task())
+        .await
+        .unwrap_err()
+        .into_error();
 
     assert!(error.retryable);
     assert_eq!(error.retry_after, Some(Duration::from_secs(12)));

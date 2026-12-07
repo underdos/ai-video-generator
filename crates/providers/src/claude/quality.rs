@@ -106,7 +106,7 @@ fn image_block(media: &Media) -> Value {
         "type": "image",
         "source": {
             "type": "base64",
-            "media_type": prompts::media_type(media),
+            "media_type": media.image_mime_type(),
             "data": base64::engine::general_purpose::STANDARD.encode(&media.bytes),
         },
     })

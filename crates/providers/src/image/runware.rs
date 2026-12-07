@@ -24,10 +24,10 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 
-use super::{ImageGenerator, ImageRequest, extension};
-use crate::fal::data_uri;
+use super::{ImageGenerator, ImageRequest};
 use crate::keys::ProviderEndpoints;
-use crate::runware::{Finished, Polling, Runware, Tasks};
+use crate::media::image_extension;
+use crate::runware::{self, Finished, Polling, Runware, RunwareModel, Tasks};
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// The provider's name in errors.
@@ -87,8 +87,14 @@ impl Model {
     }
 }
 
+impl RunwareModel for Model {
+    fn air(&self) -> &'static str {
+        self.air
+    }
+}
+
 fn model(air: &str) -> Option<&'static Model> {
-    MODELS.iter().find(|model| model.air == air.trim())
+    runware::model(&MODELS, air)
 }
 
 /// The list price of a still of the model `air` at `width`×`height` made
@@ -148,7 +154,7 @@ impl RunwareImages {
             .references
             .iter()
             .take(MAX_REFERENCES)
-            .map(data_uri)
+            .map(Media::data_uri)
             .collect();
         let mut task = json!({
             "taskType": "imageInference",
@@ -170,7 +176,7 @@ impl RunwareImages {
             .result
             .cost
             .unwrap_or_else(|| model.price(request.width, request.height, references.len()));
-        let extension = extension(None, &bytes);
+        let extension = image_extension(None, &bytes);
         Ok(Billed::new(
             Media { bytes, extension },
             Provider::Runware,

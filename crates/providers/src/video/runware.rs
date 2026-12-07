@@ -21,9 +21,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{VideoGenerator, VideoRequest};
-use crate::fal::data_uri;
 use crate::keys::ProviderEndpoints;
-use crate::runware::{Polling, Runware, Tasks};
+use crate::runware::{self, Polling, Runware, RunwareModel, Tasks};
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
 /// The provider's name in errors.
@@ -122,8 +121,14 @@ impl Model {
     }
 }
 
+impl RunwareModel for Model {
+    fn air(&self) -> &'static str {
+        self.air
+    }
+}
+
 fn model(air: &str) -> Option<&'static Model> {
-    MODELS.iter().find(|model| model.air == air.trim())
+    runware::model(&MODELS, air)
 }
 
 /// What a clip of the model `air` playing at least `duration` costs at list
@@ -207,7 +212,7 @@ fn task(model: &Model, request: &VideoRequest) -> Value {
         "taskType": "videoInference",
         "model": model.air,
         "positivePrompt": request.styled_prompt(),
-        "inputs": { "frameImages": [data_uri(&request.image)] },
+        "inputs": { "frameImages": [request.image.data_uri()] },
         "duration": model.duration(request.duration),
         "deliveryMethod": "async",
         "outputType": "URL",
