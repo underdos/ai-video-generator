@@ -31,7 +31,7 @@ async fn a_new_niche_has_the_default_style() {
     let niche = studio.niche(id).await.unwrap().unwrap();
     assert_eq!(niche.style, NicheStyle::default());
     assert_eq!(niche.style.visual_style, VisualStyle::CinematicDark);
-    assert_eq!(niche.style.image_model, "fal:fal-ai/flux-2");
+    assert_eq!(niche.style.image_model, "runware:bytedance:seedream@5.5");
     assert_eq!(niche.style.narrator_voice, None);
     assert!(niche.style.captions);
     assert_eq!(niche.style.caption_style, CaptionStyle::BoldPop);

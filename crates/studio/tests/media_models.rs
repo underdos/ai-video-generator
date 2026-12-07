@@ -29,13 +29,17 @@ const FLUX_2_DEV: &str = "fal:fal-ai/flux-2";
 const SEEDANCE: &str = "fal:fal-ai/bytedance/seedance/v1/pro/fast/image-to-video";
 
 /// Real providers: stand-ins behind the routing generators, as the app
-/// wires the fal.ai adapters.
+/// wires the fal.ai adapters (and Runware's, for new Niches' stills).
 fn routed(images: &StandInImages, video: &StandInVideo) -> Providers {
     Providers {
         writer: Arc::new(StandInWriter::new()),
         speech: Arc::new(StandInSpeech::new()),
         azure_speech: Arc::new(StandInSpeech::azure()),
-        images: Arc::new(ImageRouter::new().with(MediaProvider::Fal, Arc::new(images.clone()))),
+        images: Arc::new(
+            ImageRouter::new()
+                .with(MediaProvider::Fal, Arc::new(images.clone()))
+                .with(MediaProvider::Runware, Arc::new(images.clone())),
+        ),
         video: Arc::new(VideoRouter::new().with(MediaProvider::Fal, Arc::new(video.clone()))),
         quality: Arc::new(StandInQuality::new()),
         music: Arc::new(StandInMusic::new()),
@@ -57,15 +61,14 @@ fn start(niche: studio::NicheId) -> StartProduction {
 }
 
 #[tokio::test]
-async fn a_new_niche_makes_stills_with_flux_2_dev_and_motion_clips_with_seedance() {
+async fn a_new_niche_makes_motion_clips_with_seedance() {
+    // Its stills: Seedream 5.5 on Runware (`runware_images.rs`).
     let harness = studio_with(Providers::stand_ins()).await;
 
     let niche = short_niche(&harness.studio).await;
 
     let style = harness.studio.niche(niche).await.unwrap().unwrap().style;
-    assert_eq!(style.image_model, FLUX_2_DEV);
     assert_eq!(style.video_model.as_deref(), Some(SEEDANCE));
-    assert_eq!(NicheStyle::default().image_model, FLUX_2_DEV);
     assert_eq!(NicheStyle::default().video_model.as_deref(), Some(SEEDANCE));
 }
 
@@ -204,8 +207,14 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
 
     let choices = studio.media_model_choices().await.unwrap();
 
-    let fal = &choices.images[0];
-    assert_eq!(fal.provider, MediaProvider::Fal);
+    let fal_group = |groups: &[studio::ModelGroup]| {
+        groups
+            .iter()
+            .find(|group| group.provider == MediaProvider::Fal)
+            .expect("a fal.ai group")
+            .clone()
+    };
+    let fal = &fal_group(&choices.images);
     assert_eq!(fal.account, None, "no fal.ai account saved yet");
     let estimate = |id: &str| {
         fal.models
@@ -219,7 +228,10 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
     assert_eq!(estimate(FLUX_2_DEV), Cost::from_micros(288_000));
     // FLUX 1.1 Pro: 7 × $0.08 + 3 × $0.04.
     assert_eq!(estimate("fal:fal-ai/flux-pro/v1.1"), Cost::from_cents(68));
-    assert_eq!(fal.models[0].id, FLUX_2_DEV, "the default first");
+    assert_eq!(
+        fal.models[0].id, FLUX_2_DEV,
+        "fal.ai's cheapest good model first"
+    );
 
     let fal_video = &choices.video[0];
     assert_eq!(fal_video.provider, MediaProvider::Fal);
@@ -248,8 +260,8 @@ async fn the_model_picker_groups_models_by_provider_with_their_estimates() {
         .unwrap();
     let choices = studio.media_model_choices().await.unwrap();
     // Each group names the provider's active account.
-    assert_eq!(choices.images[0].account.as_deref(), Some("Utama"));
-    assert_eq!(choices.video[0].account.as_deref(), Some("Utama"));
+    assert_eq!(fal_group(&choices.images).account.as_deref(), Some("Utama"));
+    assert_eq!(fal_group(&choices.video).account.as_deref(), Some("Utama"));
 }
 
 struct NoKeys;

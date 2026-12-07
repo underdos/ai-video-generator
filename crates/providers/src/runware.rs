@@ -116,6 +116,51 @@ impl Runware {
         })
     }
 
+    /// The task `task_uuid` as Runware has it now (`getResponse`): its
+    /// result, or `status: "processing"` while it runs. The poll itself
+    /// costs nothing, so it carries no `includeCost`; the result's `cost`
+    /// is the task's.
+    pub async fn response(
+        &self,
+        key: &AccountKey,
+        task_uuid: &str,
+    ) -> Result<TaskResult, ProviderError> {
+        let task = serde_json::json!({ "taskType": "getResponse", "taskUUID": task_uuid });
+        let data = self
+            .post(&key.key, &task)
+            .await
+            .map_err(|error| key.tag(error))?;
+        let cost = data.get("cost").and_then(Value::as_f64).map(dollars);
+        Ok(TaskResult {
+            data,
+            task_uuid: task_uuid.to_owned(),
+            cost,
+        })
+    }
+
+    /// A finished file at `url` (Runware's media storage), downloaded
+    /// without the key. `what` names it in errors.
+    pub async fn download(&self, url: &str, what: &str) -> Result<Vec<u8>, ProviderError> {
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| request_failed(&error))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ProviderError::from_status(
+                status,
+                format!("{NAME}: downloading the {what} failed ({status})"),
+            ));
+        }
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| request_failed(&error))?;
+        Ok(bytes.to_vec())
+    }
+
     async fn post(&self, key: &str, task: &Value) -> Result<Value, ProviderError> {
         let response = self
             .client

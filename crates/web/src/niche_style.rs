@@ -24,7 +24,8 @@ pub const SETTINGS_PATH: &str = "/pengaturan";
 pub struct NicheStyleForm {
     /// A visual style slug, e.g. `cinematic-dark`.
     pub visual_style: String,
-    /// Provider-qualified id of the image model, e.g. `fal:fal-ai/flux-2`.
+    /// Provider-qualified id of the image model, e.g.
+    /// `runware:bytedance:seedream@5.5`.
     pub image_model: String,
     pub narrator_voice: Option<NarratorVoiceForm>,
     pub captions: bool,
@@ -175,9 +176,50 @@ pub fn model_option_groups(
                 })
                 .collect(),
             disabled: group.account.is_none(),
+            ..crate::components::OptionGroup::default()
         })
         .collect()
 }
+
+/// [`model_option_groups`] of the image picker, tagged with the nodes of
+/// its open menu in S8-03 (`SJXr1`): each provider's group and its models.
+pub fn image_option_groups(groups: &[ModelGroupView]) -> Vec<crate::components::OptionGroup> {
+    model_option_groups(groups, "video")
+        .into_iter()
+        .zip(groups)
+        .map(|(option_group, group)| crate::components::OptionGroup {
+            pencil_id: IMAGE_MENU_GROUPS
+                .iter()
+                .find(|(provider, _)| *provider == group.provider)
+                .map(|(_, id)| *id),
+            option_pencil_ids: IMAGE_MENU_OPTIONS
+                .iter()
+                .map(|(model, id)| ((*model).to_owned(), *id))
+                .collect(),
+            ..option_group
+        })
+        .collect()
+}
+
+/// S8-03 `u1dxVa`: the image select (`cw3zX`) and its open menu.
+pub const IMAGE_SELECT_PENCIL_ID: &str = "cw3zX";
+pub const IMAGE_MENU_PENCIL_ID: &str = "SJXr1";
+/// The menu's provider groups, by provider name.
+const IMAGE_MENU_GROUPS: [(&str, &str); 3] = [
+    ("Runware", "iXQmQ"),
+    ("fal.ai", "fTezY"),
+    ("Google Gemini", "FOfgW"),
+];
+/// The menu's options, by model id.
+const IMAGE_MENU_OPTIONS: [(&str, &str); 7] = [
+    ("runware:bytedance:seedream@5.5", "V8Qqn"),
+    ("runware:bytedance:seedream@5.0-flash", "o5HcC"),
+    ("fal:fal-ai/flux-2", "eG1sG"),
+    ("fal:fal-ai/flux-pro/v1.1", "d6I9D7"),
+    ("fal:fal-ai/flux/schnell", "H8iJ9i"),
+    ("google:gemini-3.1-flash-image@1K", "w6gjYX"),
+    ("google:gemini-3.1-flash-image@0.5K", "e5WG9w"),
+];
 
 /// The note of the model `id` among `groups`, if it is one of them.
 pub fn model_note(groups: &[ModelGroupView], id: &str) -> Option<String> {
@@ -649,6 +691,7 @@ pub fn voice_option_groups(
                 label: reason,
                 options: Vec::new(),
                 disabled: true,
+                ..crate::components::OptionGroup::default()
             },
             None => crate::components::OptionGroup {
                 label: format!("{} · {}", group.provider.title(), group.provider.price()),
@@ -658,6 +701,7 @@ pub fn voice_option_groups(
                     .map(|voice| (voice.id.clone(), label(voice)))
                     .collect(),
                 disabled: false,
+                ..crate::components::OptionGroup::default()
             },
         })
         .collect()
