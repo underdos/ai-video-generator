@@ -10,6 +10,7 @@ pub mod final_video;
 pub mod idea_backlog;
 pub mod idea_gate;
 pub mod live;
+pub mod niche_assets;
 pub mod niche_music;
 pub mod niche_style;
 pub mod niches;

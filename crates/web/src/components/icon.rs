@@ -87,6 +87,8 @@ pub enum IconName {
     TextCursorInput,
     LogOut,
     Trash2,
+    Box,
+    CloudUpload,
 }
 
 #[component]
@@ -178,6 +180,18 @@ pub fn Icon(
             <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             <line x1="10" x2="10" y1="11" y2="17" />
             <line x1="14" x2="14" y1="11" y2="17" />
+        }
+        .into_any(),
+        IconName::Box => view! {
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+            <path d="m3.3 7 8.7 5 8.7-5" />
+            <path d="M12 22V12" />
+        }
+        .into_any(),
+        IconName::CloudUpload => view! {
+            <path d="M12 13v8" />
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="m8 17 4-4 4 4" />
         }
         .into_any(),
         IconName::LogOut => view! {

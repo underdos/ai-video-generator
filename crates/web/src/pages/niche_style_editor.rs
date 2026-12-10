@@ -4,6 +4,7 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
+use super::niche_assets_card::NicheAssetsCard;
 use super::niche_editor::{Card, NicheNotFound, NicheTab, NicheTabs};
 use crate::components::{
     Alert, AlertTone, AudioPlayer, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon,
@@ -194,6 +195,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
                         view! {
                             <CodedNote />
                             <CodedLookCard look=coded_look coded=coded.clone() error=look_error />
+                            <NicheAssetsCard niche=id />
                         }
                             .into_any()
                     } else {

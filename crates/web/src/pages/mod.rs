@@ -7,6 +7,7 @@ mod idea_backlog;
 mod idea_gate;
 mod login;
 mod new_production;
+mod niche_assets_card;
 mod niche_characters;
 mod niche_editor;
 mod niche_list;

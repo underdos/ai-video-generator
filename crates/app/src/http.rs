@@ -13,9 +13,12 @@ use leptos::config::LeptosOptions;
 use leptos::prelude::provide_context;
 use leptos_axum::{LeptosRoutes, generate_route_list};
 use serde_json::{Value, json};
-use studio::{CharacterError, MAX_REFERENCE_UPLOAD_BYTES, Studio};
+use studio::{
+    CharacterError, MAX_REFERENCE_UPLOAD_BYTES, NicheAssetError, NicheAssetUpload, Studio,
+};
 use tower_http::services::ServeFile;
 use tower_http::trace::TraceLayer;
+use web::niche_assets::{AssetUploadReply, DESCRIPTION_FIELD, FILE_FIELD};
 use web::recording_gate::TakeOutcome;
 use web::recording_gate::convert::take_outcome;
 use web::recurring_characters::{CHARACTER_REFERENCE_ROUTE, UPLOAD_FIELD, UploadOutcome};
@@ -78,6 +81,14 @@ pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -
             post(upload_take)
                 // Room for the take and the multipart framing around it.
                 .layer(DefaultBodyLimit::max(studio::MAX_TAKE_BYTES + 64 * 1024)),
+        )
+        .route(
+            web::niche_assets::ASSET_UPLOAD_ROUTE,
+            post(upload_niche_asset)
+                // Room for the file and the multipart framing around it.
+                .layer(DefaultBodyLimit::max(
+                    studio::MAX_NICHE_ASSET_BYTES + 64 * 1024,
+                )),
         )
         .route(web::niche_style::VOICE_PREVIEW_ROUTE, get(voice_preview))
         .route(web::live::LIVE_PATH, get(live::events))
@@ -207,6 +218,78 @@ async fn upload_character_reference(
         Err(outcome) => outcome,
     };
     Redirect::to(&outcome.redirect(niche, id)).into_response()
+}
+
+/// `POST /media/niches/{id}/assets` (multipart, fields `file` and
+/// `description`): an asset for the Niche's library. Answers with a JSON
+/// `AssetUploadReply`, whose message is for the Operator.
+async fn upload_niche_asset(
+    State(studio): State<Studio>,
+    Path(id): Path<i64>,
+    mut form: Multipart,
+) -> Json<AssetUploadReply> {
+    let refuse = |error: NicheAssetError| {
+        Json(AssetUploadReply {
+            ok: false,
+            message: error.message(),
+        })
+    };
+    let mut file: Option<(String, Vec<u8>)> = None;
+    let mut description = String::new();
+    loop {
+        let field = match form.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return refuse(NicheAssetError::TooLarge);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read an asset upload");
+                return refuse(NicheAssetError::Studio(studio::Error::Internal(
+                    error.to_string(),
+                )));
+            }
+        };
+        let name = field.name().map(str::to_owned);
+        let file_name = field.file_name().map(str::to_owned);
+        let bytes = match field.bytes().await {
+            Ok(bytes) => bytes,
+            Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return refuse(NicheAssetError::TooLarge);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read an asset upload");
+                return refuse(NicheAssetError::Studio(studio::Error::Internal(
+                    error.to_string(),
+                )));
+            }
+        };
+        match name.as_deref() {
+            Some(FILE_FIELD) => file = Some((file_name.unwrap_or_default(), bytes.to_vec())),
+            Some(DESCRIPTION_FIELD) => description = String::from_utf8_lossy(&bytes).into_owned(),
+            _ => {}
+        }
+    }
+    let Some((file_name, bytes)) = file else {
+        return refuse(NicheAssetError::Unsupported);
+    };
+    let upload = NicheAssetUpload {
+        file_name,
+        description,
+        bytes,
+    };
+    match studio.upload_niche_asset(id.into(), upload).await {
+        Ok(asset) => Json(AssetUploadReply {
+            ok: true,
+            message: format!("{} diunggah.", asset.name),
+        }),
+        Err(error) => {
+            if matches!(error, NicheAssetError::Studio(_)) {
+                tracing::error!(%error, "could not store a Niche asset");
+            }
+            refuse(error)
+        }
+    }
 }
 
 /// `POST /media/rekaman/{production}/{line}` (multipart, field `file`): a
