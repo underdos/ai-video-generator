@@ -1936,6 +1936,14 @@ editor sebelum membuat video.
 **Aset Niche** adalah logo, gambar, atau model 3D (`.glb`) milik Anda, masing-masing dengan deskripsi singkat, yang boleh
 dipakai Claude di Scene. Format yang diterima: PNG, JPG, SVG, dan GLB, maksimal 20 MB per file.
 
+- Kartu **Aset Niche** ada di tab *Gaya & Suara* (hanya untuk Niche Coded). Klik **Unggah aset** atau seret file ke kotak
+  putus-putus, tulis deskripsi singkat (wajib, misalnya "Logo kanal, putih, pojok kanan atas"), lalu **Unggah**. File
+  lain, atau yang lebih dari 20 MB, ditolak dengan pesan yang jelas.
+- Claude hanya melihat nama, jenis, dan deskripsi aset, lalu memakainya di Scene yang cocok. Renderer hanya memberi
+  Scene aset yang disebut namanya di kodenya.
+- **Hapus** langsung menghapus aset yang tidak dipakai. Kalau aset dipakai Produksi yang belum selesai (tandanya
+  "Dipakai Produksi berjalan"), Anda diperingatkan dulu dan harus memilih **Tetap hapus**.
+
 ### 17.3 Scene Brief di Storyboard Gate
 
 Untuk Niche Coded, Storyboard Gate menampilkan satu **Scene Brief** per Scene, bukan gambar. Brief berisi ide visual,
