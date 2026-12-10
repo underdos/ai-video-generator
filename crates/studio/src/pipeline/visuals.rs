@@ -333,6 +333,9 @@ pub(super) async fn downgraded(ctx: &StepContext<'_>) -> Result<i64, StepError> 
 }
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    if ctx.production.niche.style.visual_source.is_coded() {
+        return super::coded::visuals(ctx).await;
+    }
     let model = ctx.production.niche.style.video_model.clone();
     let mut tx = ctx.begin().await?;
     let mut scenes = planned_scenes(&mut tx, ctx.production.id).await?;

@@ -12,6 +12,7 @@ use ledger::Ledger;
 use queue::Queue;
 use sqlx::Row;
 
+use crate::SceneBrief;
 use crate::pipeline::{self, Gate, Step};
 use crate::{
     Capability, Cost, Error, ProductionId, ProductionStatus, StoryboardCharacter, Studio, Usd,
@@ -120,6 +121,10 @@ pub struct StoryboardScene {
     /// The Scene's voiced length.
     pub duration: Duration,
     pub visual_description: String,
+    /// The Scene Brief of a coded Niche's Production (its plan: what the
+    /// Scene shows, its on-screen words, camera and Scene Kit parts); the
+    /// Scene has no still then.
+    pub brief: Option<SceneBrief>,
     /// Asset key of the still, once made.
     pub still: Option<String>,
     /// Asset key of the Scene's voiced Lines mixed together, once mixed.
@@ -166,8 +171,8 @@ impl Studio {
         let mut conn = self.pool.acquire().await?;
         let planned = pipeline::planned_scenes(&mut conn, id).await?;
         let rows = sqlx::query(
-            "SELECT id, audio_asset, still_regenerating, still_feedback, still_error, downgraded \
-             FROM scenes WHERE production_id = $1 ORDER BY position",
+            "SELECT id, audio_asset, still_regenerating, still_feedback, still_error, downgraded, \
+             brief FROM scenes WHERE production_id = $1 ORDER BY position",
         )
         .bind(id.get())
         .fetch_all(&mut *conn)
@@ -188,7 +193,13 @@ impl Studio {
         let music_cost =
             pipeline::music_quote(&mut conn, providers, id, record.niche.music.source).await?;
         drop(conn);
-        let model = record.niche.style.video_model.as_deref();
+        // A coded Niche makes no Motion Clips: its video model is ignored.
+        let model = record
+            .niche
+            .style
+            .video_model
+            .as_deref()
+            .filter(|_| !record.niche.style.visual_source.is_coded());
         let mut scenes = Vec::with_capacity(rows.len());
         for (scene, row) in planned.iter().zip(&rows) {
             scenes.push(StoryboardScene {
@@ -201,6 +212,9 @@ impl Studio {
                 }),
                 duration: scene.duration,
                 visual_description: scene.visual_description.clone(),
+                brief: row
+                    .try_get::<Option<sqlx::types::Json<SceneBrief>>, _>("brief")?
+                    .map(|brief| brief.0),
                 still: scene.still.clone(),
                 audio: row.try_get("audio_asset")?,
                 regenerating: row.try_get("still_regenerating")?,

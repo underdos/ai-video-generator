@@ -21,6 +21,9 @@ use crate::{AssetKind, Format, Niche};
 pub(crate) const VOICE_TRACK: &str = "storyboard/voices.m4a";
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    if ctx.production.niche.style.visual_source.is_coded() {
+        return super::coded::storyboard(ctx).await;
+    }
     let scenes = sqlx::query(
         "SELECT id, position, visual_description, still_asset IS NOT NULL AS drawn, \
          audio_asset IS NOT NULL AS mixed, still_regenerating, duration_ms \
@@ -125,7 +128,7 @@ pub(crate) fn still_request(
 
 /// Mixes each Scene's voiced Lines into one audio file per Scene, and all
 /// of them into the voice track. Costs nothing; skips what is mixed.
-async fn mix_scene_audio(ctx: &StepContext<'_>) -> Result<(), StepError> {
+pub(super) async fn mix_scene_audio(ctx: &StepContext<'_>) -> Result<(), StepError> {
     let rows = sqlx::query(
         "SELECT s.id AS scene_id, s.duration_ms AS scene_ms, s.audio_asset, \
          l.voice_asset, l.start_ms \

@@ -15,6 +15,7 @@
 //! One module per step; each exposes `run(&StepContext) -> StepOutcome`.
 
 mod assembly;
+mod coded;
 mod gates;
 mod idea;
 mod music;
@@ -23,6 +24,7 @@ mod publish_kit;
 mod quality;
 mod recording;
 mod references;
+mod render;
 mod story;
 mod storyboard;
 mod visuals;
@@ -109,8 +111,12 @@ pub enum Step {
     /// Character References and one still per Scene, ending at the
     /// Storyboard Gate.
     Storyboard,
-    /// Cost estimate, Downgrade, and the visual of every Scene.
+    /// Cost estimate, Downgrade, and the visual of every Scene. For a coded
+    /// Niche: each Coded Scene written and previewed at 480p.
     Visuals,
+    /// Rendering every Coded Scene at full resolution; a generated Niche
+    /// passes at once.
+    Render,
     /// Background Music (and later Sound Effects).
     Music,
     /// Assembling the Final Video.
@@ -120,13 +126,14 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; 10] = [
         Step::Idea,
         Step::Story,
         Step::Recording,
         Step::Voices,
         Step::Storyboard,
         Step::Visuals,
+        Step::Render,
         Step::Music,
         Step::Assembly,
         Step::PublishKit,
@@ -148,6 +155,12 @@ impl Step {
         matches!(self, Step::Story | Step::PublishKit)
     }
 
+    /// Whether the step's job may spend money, so the Monthly Spending
+    /// Limit holds it (a Dry Run's never does). Render calls no provider.
+    fn spends(self) -> bool {
+        self != Step::Render
+    }
+
     /// Stable identifier, used in the database and job payloads.
     pub fn slug(self) -> &'static str {
         match self {
@@ -157,6 +170,7 @@ impl Step {
             Step::Voices => "voices",
             Step::Storyboard => "storyboard",
             Step::Visuals => "visuals",
+            Step::Render => "render",
             Step::Music => "music",
             Step::Assembly => "assembly",
             Step::PublishKit => "publish_kit",
@@ -178,6 +192,7 @@ impl Step {
             Step::Voices => "Suara",
             Step::Storyboard => "Storyboard",
             Step::Visuals => "Visual Scene",
+            Step::Render => "Render",
             Step::Music => "Background Music",
             Step::Assembly => "Penggabungan",
             Step::PublishKit => "Publish Kit",
@@ -215,6 +230,8 @@ pub(crate) enum StepError {
     #[error("{0}")]
     Compositor(#[from] compositor::CompositorError),
     #[error("{0}")]
+    Render(#[from] renderer::RenderError),
+    #[error("{0}")]
     Studio(#[from] Error),
     /// The month's spending reached the Monthly Spending Limit before a
     /// paid call: the step stops without failing and waits in the queue.
@@ -230,6 +247,7 @@ impl StepError {
             StepError::Studio(Error::Database(_)) => true,
             StepError::Studio(Error::Internal(_))
             | StepError::Compositor(_)
+            | StepError::Render(_)
             | StepError::SpendingLimit => false,
         }
     }
@@ -643,7 +661,7 @@ pub(crate) fn advance_job(
         serde_json::json!({ "production": production.get(), "step": step.slug() }),
         now,
     )
-    .spending(!dry_run)
+    .spending(!dry_run && step.spends())
 }
 
 /// The job that makes the still of `scene` again.
@@ -675,6 +693,7 @@ async fn run_step(step: Step, ctx: &StepContext<'_>) -> Result<StepOutcome, Step
         Step::Voices => voices::run(ctx).await,
         Step::Storyboard => storyboard::run(ctx).await,
         Step::Visuals => visuals::run(ctx).await,
+        Step::Render => render::run(ctx).await,
         Step::Music => music::run(ctx).await,
         Step::Assembly => assembly::run(ctx).await,
         Step::PublishKit => publish_kit::run(ctx).await,
@@ -1121,7 +1140,9 @@ impl Studio {
         let row = sqlx::query(
             "SELECT p.niche_id, i.text AS idea, i.angle, i.evidence, p.dry_run, p.aspect_ratio, \
              p.duration_seconds, p.video_budget_cents, p.status, p.step, p.reopens, \
-             p.caption_style, p.narrator_voice_id, p.narrator_voice_name FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+             p.caption_style, p.narrator_voice_id, p.narrator_voice_name, p.visual_source, \
+             p.coded_look FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id \
+             WHERE p.id = $1",
         )
         .bind(id.get())
         .fetch_optional(&self.pool)
@@ -1138,6 +1159,14 @@ impl Studio {
         if let Some(voice) = crate::productions::narrator_voice(&row)? {
             niche.style.narrator_voice = Some(voice);
         }
+        // So is what the Production started with as its visual source: a
+        // Niche switched to coded or back changes only later Productions.
+        let visual_source: String = row.try_get("visual_source")?;
+        niche.style.visual_source = crate::VisualSource::from_slug(&visual_source)
+            .ok_or_else(|| Error::Internal(format!("unknown visual source {visual_source:?}")))?;
+        niche.style.coded_look = row
+            .try_get::<Option<sqlx::types::Json<renderer::look::CodedLook>>, _>("coded_look")?
+            .map_or_else(crate::default_coded_look, |look| look.0);
         let aspect_ratio: String = row.try_get("aspect_ratio")?;
         let duration_seconds: i32 = row.try_get("duration_seconds")?;
         let status: String = row.try_get("status")?;

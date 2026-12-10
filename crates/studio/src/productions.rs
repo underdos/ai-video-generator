@@ -252,8 +252,9 @@ pub(crate) async fn insert_production(
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, \
          duration_seconds, video_budget_cents, status, step, created_at, updated_at, \
-         narrator_voice_id, narrator_voice_name) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8, $9, $10) RETURNING id",
+         narrator_voice_id, narrator_voice_name, visual_source, coded_look) \
+         SELECT $1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8, $9, $10, \
+                n.visual_source, n.coded_look FROM niches n WHERE n.id = $1 RETURNING id",
     )
     .bind(new.niche.get())
     .bind(new.idea)

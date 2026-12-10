@@ -64,6 +64,8 @@ async fn the_style_of_a_niche_is_stored_per_niche() {
             enabled: false,
             max_attempts: 2,
         },
+        visual_source: studio::VisualSource::Coded,
+        coded_look: studio::coded_look::presets()[3].look.clone(),
     };
 
     studio

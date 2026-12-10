@@ -94,7 +94,7 @@ pub struct CodedLook {
     pub energy: CameraEnergy,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum LookError {
     #[error("{field} must be a colour like #1a2b3c, got {value:?}")]
     BadColour { field: &'static str, value: String },

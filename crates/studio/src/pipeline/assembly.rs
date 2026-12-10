@@ -1,5 +1,5 @@
 //! Step 7, assembly: the Compositor renders the Final Video from the
-//! Scenes' visuals (Motion Clips, trimmed or joined to the Scene's length
+//! Scenes' visuals (Coded Scene clips and Motion Clips, trimmed or joined to the Scene's length
 //! with their own audio discarded, and Animated Stills, each with its own
 //! camera motion), the
 //! voiced Lines at their places, the music ducked under them, the Sound
@@ -43,7 +43,7 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
     let missing = |what: &str| StepError::Studio(Error::Internal(format!("{what} is missing")));
 
     let scenes = sqlx::query(
-        "SELECT id, still_asset, duration_ms, visual_kind, clip_assets FROM scenes \
+        "SELECT id, still_asset, duration_ms, visual_kind, clip_assets, coded_clip_asset FROM scenes \
          WHERE production_id = $1 ORDER BY position",
     )
     .bind(production)
@@ -70,9 +70,6 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
     let mut scene_start = Duration::ZERO;
     for (index, scene) in scenes.iter().enumerate() {
         let id: i64 = scene.try_get("id")?;
-        let still: String = scene
-            .try_get::<Option<String>, _>("still_asset")?
-            .ok_or_else(|| missing("a Scene's still"))?;
         let duration_ms: i32 = scene
             .try_get::<Option<i32>, _>("duration_ms")?
             .ok_or_else(|| missing("a Scene's duration"))?;
@@ -105,7 +102,14 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
         }
         let kind: String = scene.try_get("visual_kind")?;
         let clips: Vec<String> = scene.try_get("clip_assets")?;
-        let visual = if kind == "motion_clip" {
+        let coded: Option<String> = scene.try_get("coded_clip_asset")?;
+        let visual = if let Some(clip) = coded {
+            // A Coded Scene is a clip of exactly its Scene's length, with no
+            // still; the Compositor treats it as any clip.
+            Visual::MotionClip {
+                clips: vec![ctx.asset_path(&clip)],
+            }
+        } else if kind == "motion_clip" {
             if clips.is_empty() {
                 return Err(missing("a Motion Clip"));
             }
@@ -113,6 +117,9 @@ async fn timeline(ctx: &StepContext<'_>) -> Result<Timeline, StepError> {
                 clips: clips.iter().map(|key| ctx.asset_path(key)).collect(),
             }
         } else {
+            let still: String = scene
+                .try_get::<Option<String>, _>("still_asset")?
+                .ok_or_else(|| missing("a Scene's still"))?;
             Visual::AnimatedStill {
                 image: ctx.asset_path(&still),
                 motion: Motion::for_scene(index),

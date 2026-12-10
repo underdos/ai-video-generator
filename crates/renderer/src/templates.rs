@@ -91,8 +91,10 @@ impl Template {
     }
 }
 
-const MAX_WORDS: usize = 6;
-const MAX_BLOCKS: usize = 6;
+/// The most words in one on-screen block.
+pub const MAX_WORDS: usize = 6;
+/// The most blocks a Scene shows.
+pub const MAX_BLOCKS: usize = 6;
 
 /// `template` filled with `fill`, in `look`, importing `./style.js`.
 pub fn scene_html(template: Template, fill: &SceneFill, look: &CodedLook) -> String {

@@ -34,6 +34,7 @@ mod recurring_characters;
 mod reopen;
 mod retry;
 mod review_gates;
+mod scene_brief;
 mod schedules;
 mod secrets;
 mod sound_effects;
@@ -85,7 +86,7 @@ pub use niche_style::{
     CHARACTER_STILLS_PER_VIDEO, CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, ESTIMATE_CLIP,
     IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS,
     QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError, VIDEO_MODELS, VideoModel,
-    VisualStyle,
+    VisualSource, VisualStyle, default_coded_look,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
@@ -127,6 +128,8 @@ pub use recurring_characters::{
     CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,
     RecurringCharacter, ReferenceSource,
 };
+/// The Coded Look and its presets (`renderer::look`).
+pub use renderer::look as coded_look;
 pub use reopen::{
     LineChange, ReopenChanges, ReopenError, ReopenEstimate, ReopenLine, ReopenMusic, ReopenOptions,
     ReopenScene, SceneChange,
@@ -136,6 +139,7 @@ pub use review_gates::{
     DEFAULT_IDEA_BACKLOG_DAYS, GateMode, MAX_IDEA_BACKLOG_DAYS, MIN_IDEA_BACKLOG_DAYS,
     ReviewGateSettings,
 };
+pub use scene_brief::{CameraMove, KitPart, SceneBrief};
 pub use scheduler::{Days, SCHEDULE_OFFSET, Schedule, WEEK};
 pub use schedules::{
     MAX_VIDEOS_PER_DAY, NicheSchedule, SaveScheduleError, ScheduleProblem, ScheduledRun,
@@ -194,6 +198,8 @@ pub struct Studio {
     /// Where Productions keep their files.
     assets: AssetStore,
     compositor: Compositor,
+    /// Renders Coded Scenes; `CHROME_BIN` names its browser when none is set.
+    renderer: Option<renderer::Renderer>,
     /// Lists the ElevenLabs voices a Narrator or Character can use.
     voice_catalog: Arc<dyn VoiceCatalog>,
     /// Lists the Azure Speech voices.
@@ -227,6 +233,7 @@ impl Studio {
             dry_run_providers: Providers::stand_ins(),
             assets: AssetStore::new("data"),
             compositor: Compositor::default(),
+            renderer: None,
             voice_catalog: Arc::new(HttpVoiceCatalog::new(
                 &ProviderEndpoints::production().elevenlabs,
             )),
@@ -283,6 +290,13 @@ impl Studio {
     /// Replaces the Compositor, e.g. to use other `ffmpeg` binaries.
     pub fn with_compositor(mut self, compositor: Compositor) -> Self {
         self.compositor = compositor;
+        self
+    }
+
+    /// Sets the renderer of Coded Scenes (its Chromium binary). Without
+    /// one, a coded Production uses the browser `CHROME_BIN` names.
+    pub fn with_renderer(mut self, renderer: renderer::Renderer) -> Self {
+        self.renderer = Some(renderer);
         self
     }
 

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use providers::media_model::{MediaProvider, ModelId};
+use renderer::look::{CodedLook, LookError};
 
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -18,6 +19,49 @@ use crate::{Cost, Error, MusicLibraryProblem, NicheId, Studio};
 pub const QUALITY_CHECK_ATTEMPTS: RangeInclusive<u8> = 1..=5;
 /// The Motion Clip attempts of a new Niche.
 pub const DEFAULT_QUALITY_CHECK_ATTEMPTS: u8 = 3;
+
+/// Where a Niche's Scene visuals come from (spec #75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VisualSource {
+    /// Stills (and Motion Clips) from image and video models.
+    #[default]
+    Generated,
+    /// Coded Scenes: HTML animated with Three.js, which the app renders
+    /// itself in headless Chromium (ADR-0009). Costs nothing; the image and
+    /// video models are not used.
+    Coded,
+}
+
+impl VisualSource {
+    /// Stable identifier, used in the database and between UI and server.
+    pub fn slug(self) -> &'static str {
+        match self {
+            VisualSource::Generated => "generated",
+            VisualSource::Coded => "coded",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        match slug {
+            "generated" => Some(VisualSource::Generated),
+            "coded" => Some(VisualSource::Coded),
+            _ => None,
+        }
+    }
+
+    pub fn is_coded(self) -> bool {
+        self == VisualSource::Coded
+    }
+}
+
+/// The Look a Niche starts with: the first preset.
+pub fn default_coded_look() -> CodedLook {
+    renderer::look::presets()
+        .into_iter()
+        .next()
+        .map(|preset| preset.look)
+        .expect("there is at least one Coded Look preset")
+}
 
 /// The Quality Check of a Niche's Scene visuals (US 19, 73–75).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,6 +408,12 @@ pub struct NicheStyle {
     pub video_model: Option<String>,
     /// Whether and how hard each Scene visual is Quality Checked.
     pub quality_check: QualityCheckSettings,
+    /// Generated visuals (the default) or Coded Scenes. A Production reads
+    /// it once, when it starts.
+    pub visual_source: VisualSource,
+    /// The style every Coded Scene of the Niche shares; read only when
+    /// `visual_source` is coded, but kept when the Niche is switched back.
+    pub coded_look: CodedLook,
 }
 
 impl NicheStyle {
@@ -393,6 +443,8 @@ impl Default for NicheStyle {
             music_folder: None,
             video_model: Some(VIDEO_MODELS[0].id.to_owned()),
             quality_check: QualityCheckSettings::default(),
+            visual_source: VisualSource::default(),
+            coded_look: default_coded_look(),
         }
     }
 }
@@ -410,6 +462,9 @@ pub enum NicheStyleProblem {
     /// The Quality Check's Motion Clip attempts are outside
     /// [`QUALITY_CHECK_ATTEMPTS`].
     QualityCheckAttemptsOutOfRange,
+    /// The Coded Look of a coded Niche is not usable (a colour is not
+    /// `#rrggbb`).
+    CodedLook(LookError),
 }
 
 /// Why a Niche's style was not saved.
@@ -432,7 +487,7 @@ impl From<sqlx::Error> for SaveNicheStyleError {
 /// The `niches` columns [`style_from_row`] reads.
 pub(crate) const STYLE_COLUMNS: &str = "visual_style, image_model, narrator_voice_id, \
      narrator_voice_name, captions, caption_style, music_folder, video_model, quality_check, \
-     quality_check_attempts";
+     quality_check_attempts, visual_source, coded_look";
 
 impl Studio {
     /// Replaces the style and voice settings of the Niche `id`.
@@ -446,7 +501,7 @@ impl Studio {
             "UPDATE niches SET visual_style = $2, image_model = $3, narrator_voice_id = $4, \
              narrator_voice_name = $5, captions = $6, caption_style = $7, music_folder = $8, \
              updated_at = $9, video_model = $10, quality_check = $11, \
-             quality_check_attempts = $12 WHERE id = $1",
+             quality_check_attempts = $12, visual_source = $13, coded_look = $14 WHERE id = $1",
         )
         .bind(id.get())
         .bind(style.visual_style.slug())
@@ -465,6 +520,8 @@ impl Studio {
         .bind(&style.video_model)
         .bind(style.quality_check.enabled)
         .bind(i16::from(style.quality_check.max_attempts))
+        .bind(style.visual_source.slug())
+        .bind(sqlx::types::Json(&style.coded_look))
         .execute(&self.pool)
         .await?
         .rows_affected();
@@ -482,16 +539,24 @@ impl Studio {
             ..style
         };
         let mut problems = Vec::new();
-        if !IMAGE_MODELS
-            .iter()
-            .any(|model| model.id == style.image_model)
-        {
-            problems.push(NicheStyleProblem::UnknownImageModel);
-        }
-        if let Some(video_model) = &style.video_model
-            && !VIDEO_MODELS.iter().any(|model| model.id == video_model)
-        {
-            problems.push(NicheStyleProblem::UnknownVideoModel);
+        if style.visual_source.is_coded() {
+            // A coded Niche makes no stills or Motion Clips: it needs no
+            // image model and its video model is ignored.
+            if let Err(problem) = style.coded_look.validate() {
+                problems.push(NicheStyleProblem::CodedLook(problem));
+            }
+        } else {
+            if !IMAGE_MODELS
+                .iter()
+                .any(|model| model.id == style.image_model)
+            {
+                problems.push(NicheStyleProblem::UnknownImageModel);
+            }
+            if let Some(video_model) = &style.video_model
+                && !VIDEO_MODELS.iter().any(|model| model.id == video_model)
+            {
+                problems.push(NicheStyleProblem::UnknownVideoModel);
+            }
         }
         if let Some(folder) = &style.music_folder
             && let Err(problem) = self.music_library(folder).await
@@ -528,6 +593,8 @@ pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {
     let voice_id: Option<String> = row.try_get("narrator_voice_id")?;
     let voice_name: Option<String> = row.try_get("narrator_voice_name")?;
     let music_folder: Option<String> = row.try_get("music_folder")?;
+    let visual_source: String = row.try_get("visual_source")?;
+    let coded_look: Option<sqlx::types::Json<CodedLook>> = row.try_get("coded_look")?;
     Ok(NicheStyle {
         visual_style: VisualStyle::from_slug(&visual_style)
             .ok_or_else(|| Error::Internal(format!("unknown visual style {visual_style:?}")))?,
@@ -545,6 +612,9 @@ pub(crate) fn style_from_row(row: &PgRow) -> Result<NicheStyle, Error> {
             max_attempts: u8::try_from(row.try_get::<i16, _>("quality_check_attempts")?)
                 .unwrap_or(DEFAULT_QUALITY_CHECK_ATTEMPTS),
         },
+        visual_source: VisualSource::from_slug(&visual_source)
+            .ok_or_else(|| Error::Internal(format!("unknown visual source {visual_source:?}")))?,
+        coded_look: coded_look.map_or_else(default_coded_look, |look| look.0),
     })
 }
 

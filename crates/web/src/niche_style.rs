@@ -536,6 +536,16 @@ pub async fn save_niche_style(
         Ok(style) => style,
         Err(errors) => return Ok(SaveNicheStyleOutcome::Invalid(errors)),
     };
+    // The form does not carry the visual source or the Coded Look yet: the
+    // Niche keeps its own.
+    let Some(niche) = studio()?.niche(id.into()).await.map_err(internal)? else {
+        return Ok(SaveNicheStyleOutcome::NotFound);
+    };
+    let style = studio::NicheStyle {
+        visual_source: niche.style.visual_source,
+        coded_look: niche.style.coded_look,
+        ..style
+    };
     match studio()?.edit_niche_style(id.into(), style).await {
         Ok(()) => Ok(SaveNicheStyleOutcome::Saved),
         Err(SaveNicheStyleError::NotFound) => Ok(SaveNicheStyleOutcome::NotFound),
@@ -638,6 +648,9 @@ pub(crate) mod convert {
                 enabled: form.quality_check,
                 max_attempts: form.quality_check_attempts,
             },
+            // Not in the form yet (the Niche editor's coded card comes with
+            // its own ticket): `save_niche_style` keeps the Niche's own.
+            ..NicheStyle::default()
         })
     }
 

@@ -463,6 +463,7 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("visuals", "running") => "Membuat visual",
         ("visuals", "done") => "Visual dibuat",
         ("visuals", _) => "Visual Scene",
+        ("render", _) => "Render",
         ("music", _) => "Background Music",
         ("assembly", "running") => "Menggabungkan video",
         ("assembly", _) => "Penggabungan",
