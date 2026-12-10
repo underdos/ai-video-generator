@@ -504,6 +504,7 @@ async fn autopilot_passes_the_storyboard_gate_of_a_coded_niche_with_its_briefs()
                 idea: GateMode::Autopilot,
                 story: GateMode::Autopilot,
                 storyboard: GateMode::Autopilot,
+                coded_scenes: GateMode::Autopilot,
                 ..ReviewGateSettings::default()
             },
         )
