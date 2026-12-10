@@ -58,12 +58,14 @@ fn ReviewGatesEditor(id: i64, data: ReviewGatesEditorData) -> impl IntoView {
     let idea = RwSignal::new(form.idea_autopilot);
     let story = RwSignal::new(form.story_autopilot);
     let storyboard = RwSignal::new(form.storyboard_autopilot);
+    let coded_scenes = RwSignal::new(form.coded_scenes_autopilot);
     let backlog_days = RwSignal::new(form.idea_backlog_days);
     let novelty = RwSignal::new(form.novelty_threshold);
     let form = move || ReviewGatesForm {
         idea_autopilot: idea.get(),
         story_autopilot: story.get(),
         storyboard_autopilot: storyboard.get(),
+        coded_scenes_autopilot: coded_scenes.get(),
         idea_backlog_days: backlog_days.get(),
         novelty_threshold: novelty.get(),
     };
@@ -166,6 +168,14 @@ fn ReviewGatesEditor(id: i64, data: ReviewGatesEditorData) -> impl IntoView {
                             description="Review still per Scene sebelum visual mahal dibuat."
                             note="Disarankan tetap manual untuk Niche dengan Motion Clip."
                             autopilot=storyboard
+                        />
+                        <GateCard
+                            pencil_id="cmLO1"
+                            icon=IconName::Clapperboard
+                            title="Coded Scenes Gate"
+                            description="Putar dan revisi tiap Coded Scene sebelum MP4 final dirender."
+                            note="Hanya Niche Coded. Autopilot menyetujui Scene yang lolos Quality Check."
+                            autopilot=coded_scenes
                         />
                         <Alert
                             tone=AlertTone::Warning

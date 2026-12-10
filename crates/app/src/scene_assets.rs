@@ -13,10 +13,10 @@
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, Query};
+use axum::extract::{FromRef, Path, Query, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
-    IF_NONE_MATCH,
+    IF_NONE_MATCH, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -26,6 +26,7 @@ use renderer::look::{BackgroundStyle, CameraEnergy, CodedLook, Font, presets, st
 use renderer::templates::{CameraMove, KitPart, SceneFill, Template, scene_html_with_style};
 use renderer::vendor::{self, BUNDLE_VERSION};
 use serde::Deserialize;
+use studio::{ProductionId, SceneId, ScenePreviewRefusal, Studio};
 
 /// The response policy of every page that runs a Scene (ADR-0009, Isolation):
 /// a sandbox without `allow-same-origin`, and nothing but the app's own files.
@@ -37,6 +38,8 @@ const VENDOR_PREFIX: &str = "/vendor/";
 const KIT_PREFIX: &str = "/kit/";
 const SAMPLE_PATH: &str = "/look-sample";
 const SAMPLE_STYLE_PATH: &str = "/look-sample/style.js";
+/// The Coded Scenes gate's signed Scene routes: `/coded/<production>/<scene>/<token>/<file>`.
+const CODED_PREFIX: &str = "/coded/";
 
 /// Whether `path` is one of these routes (reachable without a session).
 pub fn is_public(path: &str) -> bool {
@@ -44,10 +47,20 @@ pub fn is_public(path: &str) -> bool {
         || path.starts_with(KIT_PREFIX)
         || path == SAMPLE_PATH
         || path == SAMPLE_STYLE_PATH
+        // The token in the path is the credential.
+        || path.starts_with(CODED_PREFIX)
 }
 
-pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+pub fn routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Studio: FromRef<S>,
+{
     Router::new()
+        .route(
+            "/coded/{production}/{scene}/{token}/{*file}",
+            get(coded_scene_file),
+        )
         .route("/vendor/{*path}", get(vendor_file))
         .route("/kit/{*path}", get(kit_file))
         .route(SAMPLE_PATH, get(look_sample))
@@ -191,7 +204,19 @@ async fn look_sample(Query(query): Query<LookQuery>) -> Response {
     };
     let style_url = format!("{SAMPLE_STYLE_PATH}?{}", canonical_query(&look));
     let html = scene_html_with_style(Template::Keywords, &fill, &look, &style_url);
-    // The same files the renderer serves, at versioned (immutable) URLs.
+    let html = versioned_public_urls(html);
+    // A Scene is moved by seek(t) alone; this page plays it on a loop.
+    let html = html.replace(
+        "</body>",
+        "<script>(function loop(){ if (window.seek) window.seek((performance.now() / 1000) % window.DURATION); requestAnimationFrame(loop); })();</script></body>",
+    );
+    sandboxed(([(CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response())
+}
+
+/// Points a Scene's relative `./vendor/..` and `./kit/..` imports at the
+/// app's public files, at versioned (immutable) URLs: the Scene sits under a
+/// path of its own, and the renderer's offline mapping does not exist here.
+fn versioned_public_urls(mut html: String) -> String {
     let versioned = |url: &str| {
         let (dir, file) = url.rsplit_once('/').expect("a path");
         format!(
@@ -199,7 +224,6 @@ async fn look_sample(Query(query): Query<LookQuery>) -> Response {
             dir.trim_start_matches("./")
         )
     };
-    let mut html = html;
     for url in [
         "./vendor/fonts.css",
         "./vendor/three.module.min.js",
@@ -208,12 +232,74 @@ async fn look_sample(Query(query): Query<LookQuery>) -> Response {
     ] {
         html = html.replace(url, &versioned(url));
     }
-    // A Scene is moved by seek(t) alone; this page plays it on a loop.
-    let html = html.replace(
-        "</body>",
-        "<script>(function loop(){ if (window.seek) window.seek((performance.now() / 1000) % window.DURATION); requestAnimationFrame(loop); })();</script></body>",
-    );
-    sandboxed(([(CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response())
+    html
+}
+
+/// The frame's half of the live preview: the parent page sends
+/// `{type: 'seek', t}` and the Scene shows that moment through its own
+/// `seek`. A Scene is moved by `seek(t)` alone (ADR-0009), so scrubbing and
+/// playing are the same call. It shows the first frame once loaded.
+const PREVIEW_BRIDGE: &str = "<script>(function () { var pending = 0; \
+function show(t) { pending = t; if (typeof window.seek === 'function') window.seek(t); } \
+window.addEventListener('message', function (e) { var d = e.data; \
+if (d && d.type === 'seek' && typeof d.t === 'number') show(d.t); }); \
+window.addEventListener('load', function () { show(pending); }); })();</script>";
+
+/// `GET /coded/<production>/<scene>/<token>/<file>`: the Coded Scene
+/// (`scene.html`) or its style module (`style.js`) for the Coded Scenes
+/// gate. The token signs the Production, the Scene and an expiry, so no
+/// cookie is needed; a bad or expired one is 403. Every response carries the
+/// Scene policy ([`SCENE_CSP`]).
+async fn coded_scene_file(
+    State(studio): State<Studio>,
+    Path((production, scene, token, file)): Path<(i64, i64, String, String)>,
+) -> Response {
+    let found = studio
+        .scene_preview_file(
+            ProductionId::from(production),
+            SceneId::from(scene),
+            &token,
+            &file,
+        )
+        .await;
+    let found = match found {
+        Ok(found) => found,
+        Err(ScenePreviewRefusal::Forbidden) => {
+            return sandboxed(StatusCode::FORBIDDEN.into_response());
+        }
+        Err(ScenePreviewRefusal::NotFound) => {
+            return sandboxed(StatusCode::NOT_FOUND.into_response());
+        }
+    };
+    let bytes = match tokio::fs::read(&found.path).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::error!(%error, "could not read a Coded Scene file");
+            return sandboxed(StatusCode::NOT_FOUND.into_response());
+        }
+    };
+    let body = if file == "scene.html" {
+        let html = versioned_public_urls(String::from_utf8_lossy(&bytes).into_owned());
+        let html = match html.rfind("</body>") {
+            Some(at) => format!("{}{PREVIEW_BRIDGE}{}", &html[..at], &html[at..]),
+            None => format!("{html}{PREVIEW_BRIDGE}"),
+        };
+        Bytes::from(html)
+    } else {
+        Bytes::from(bytes)
+    };
+    let mut response = sandboxed(([(CONTENT_TYPE, found.content_type)], body).into_response());
+    let headers = response.headers_mut();
+    // The token is a credential: keep it out of caches and Referer headers.
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if file != "scene.html" {
+        // The sandboxed frame has an opaque origin: its module import is
+        // cross-origin.
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    }
+    response
 }
 
 /// `GET /look-sample/style.js?...`: the style module of the sample's Look.

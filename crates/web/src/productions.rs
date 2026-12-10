@@ -25,6 +25,11 @@ pub fn storyboard_path(id: i64) -> String {
     format!("/produksi/{id}/storyboard")
 }
 
+/// The Coded Scenes gate of the Production `id`.
+pub fn coded_scenes_path(id: i64) -> String {
+    format!("/produksi/{id}/coded")
+}
+
 /// The Axum route that serves a Production's recorded files.
 pub const MEDIA_ROUTE: &str = "/media/produksi/{id}/{*key}";
 
@@ -128,6 +133,9 @@ pub struct ProductionView {
     pub budget_pause: Option<BudgetPauseView>,
     /// The Quality Check per Scene (S4-03 `yghNi`), from the Visuals step.
     pub quality_check: Option<crate::quality_check::QualityCheckView>,
+    /// The Production waits at the Coded Scenes gate, which has its own
+    /// screen.
+    pub coded_gate: bool,
 }
 
 /// The budget decision card (S4-02 `jZt6w`): the numbers and the three
@@ -644,7 +652,7 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .map_err(internal)?;
     let storyboard = studio.storyboard(id.into()).await.map_err(internal)?;
     let autopilot = match studio.niche(production.niche).await.map_err(internal)? {
-        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard]
+        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard, Gate::CodedScenes]
             .into_iter()
             .any(|gate| niche.review_gates.mode(gate) == GateMode::Autopilot),
         None => false,
@@ -662,6 +670,11 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
     view.scenes = storyboard
         .map(|storyboard| convert::scene_thumbs(id, &view, &storyboard))
         .unwrap_or_default();
+    view.coded_gate = studio
+        .coded_scenes_gate(id.into())
+        .await
+        .map_err(internal)?
+        .is_some_and(|gate| gate.at_gate);
     view.quality_check = studio
         .quality_check(id.into())
         .await
@@ -691,6 +704,18 @@ pub async fn retry_production(id: i64) -> Result<bool, ServerFnError> {
 /// Kit is not shown.
 #[cfg(feature = "ssr")]
 pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
+    pipeline_strip_for(production, false)
+}
+
+/// [`pipeline_strip`] of a coded Production, which also shows its Render
+/// step, and calls Visuals *Coded Scenes* (S9-03 `heooS`).
+#[cfg(feature = "ssr")]
+pub(crate) fn coded_pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
+    pipeline_strip_for(production, true)
+}
+
+#[cfg(feature = "ssr")]
+fn pipeline_strip_for(production: &studio::Production, coded: bool) -> Vec<(String, String)> {
     use studio::StepState;
 
     production
@@ -703,7 +728,9 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
                 "recording" => "Rekaman",
                 "voices" => "Suara",
                 "storyboard" => "Storyboard",
+                "visuals" if coded => "Coded Scenes",
                 "visuals" => "Visual",
+                "render" if coded => "Render",
                 "music" => "Musik",
                 "assembly" => "Final Video",
                 _ => return None,
@@ -942,6 +969,7 @@ mod convert {
             scenes: Vec::new(),
             budget_pause: None,
             quality_check: None,
+            coded_gate: false,
         }
     }
 

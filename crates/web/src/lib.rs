@@ -4,6 +4,7 @@
 
 pub mod api_keys;
 pub mod claude_settings;
+pub mod coded_scenes;
 pub mod components;
 pub mod final_video;
 pub mod idea_backlog;
@@ -38,11 +39,11 @@ use leptos_router::path;
 use components::{Sidebar, SpendingMeter};
 use live::on_production_change;
 use pages::{
-    EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates, EditNicheSchedule,
-    EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche, NewProduction, NicheList,
-    NotFound, ProductionDetail, Productions, RecordingGate, Reopen, SettingsApiKeys,
-    SettingsClaude, SettingsPassword, SettingsTelegram, SetupApiKeys, SetupPassword, Spending,
-    StoryGate, StoryboardGate, Teleprompter,
+    CodedScenesGate, EditNiche, EditNicheCharacters, EditNicheMusic, EditNicheReviewGates,
+    EditNicheSchedule, EditNicheStyle, FinalVideo, IdeaBacklog, IdeaGate, Login, NewNiche,
+    NewProduction, NicheList, NotFound, ProductionDetail, Productions, RecordingGate, Reopen,
+    SettingsApiKeys, SettingsClaude, SettingsPassword, SettingsTelegram, SetupApiKeys,
+    SetupPassword, Spending, StoryGate, StoryboardGate, Teleprompter,
 };
 use spending::load_spending_meter;
 
@@ -95,6 +96,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("produksi/:id/ide") view=IdeaGate />
                     <Route path=path!("produksi/:id/story") view=StoryGate />
                     <Route path=path!("produksi/:id/storyboard") view=StoryboardGate />
+                    <Route path=path!("produksi/:id/coded") view=CodedScenesGate />
                     <Route path=path!("produksi/:id/rekaman") view=RecordingGate />
                     <Route path=path!("produksi/:id/rekaman/:line") view=Teleprompter />
                     <Route path=path!("niche") view=NicheList />
