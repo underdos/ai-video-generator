@@ -25,11 +25,12 @@ use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
 /// Spending jobs that may be claimed while spending is held: jobs of
-/// `kind` whose payload contains one of `payloads` (JSON containment,
+/// `kinds` whose payload contains one of `payloads` (JSON containment,
 /// `@>`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unheld {
-    pub kind: String,
+    /// The job kinds the payloads are for.
+    pub kinds: Vec<String>,
     pub payloads: Vec<serde_json::Value>,
 }
 
@@ -172,9 +173,9 @@ impl Queue {
         may_spend: bool,
         unheld: Option<&Unheld>,
     ) -> Result<Option<Job>, sqlx::Error> {
-        let (unheld_kind, unheld_payloads) = match unheld {
-            Some(unheld) => (unheld.kind.as_str(), unheld.payloads.clone()),
-            None => ("", Vec::new()),
+        let (unheld_kinds, unheld_payloads) = match unheld {
+            Some(unheld) => (unheld.kinds.clone(), unheld.payloads.clone()),
+            None => (Vec::new(), Vec::new()),
         };
         let row = sqlx::query(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, \
@@ -184,7 +185,7 @@ impl Queue {
                  WHERE ((state = 'queued' AND run_at <= $1) \
                         OR (state = 'running' AND locked_until < $1)) \
                    AND (NOT spends OR $3 \
-                        OR (kind = $4 AND payload @> ANY($5::jsonb[]))) \
+                        OR (kind = ANY($4::text[]) AND payload @> ANY($5::jsonb[]))) \
                  ORDER BY run_at, id \
                  FOR UPDATE SKIP LOCKED \
                  LIMIT 1) \
@@ -193,7 +194,7 @@ impl Queue {
         .bind(now)
         .bind(now + to_time(lease))
         .bind(may_spend)
-        .bind(unheld_kind)
+        .bind(unheld_kinds)
         .bind(unheld_payloads)
         .fetch_optional(conn)
         .await?;

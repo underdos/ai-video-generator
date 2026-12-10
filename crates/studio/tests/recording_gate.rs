@@ -515,27 +515,22 @@ async fn the_migration_gives_productions_made_before_it_a_recording_step() {
     let (_db, pool) = db::testing::TestDb::migrated_before("recording gate").await;
     let studio = Studio::new(pool.clone());
     let niche = short_niche(&studio).await;
+    // Rows as the earlier pipeline stored them: no `recording` step.
+    let steps = [
+        "idea",
+        "story",
+        "voices",
+        "storyboard",
+        "visuals",
+        "music",
+        "assembly",
+        "publish_kit",
+    ];
     let mut ids = Vec::new();
     for _ in 0..2 {
-        let id = studio
-            .start_production(StartProduction {
-                niche,
-                idea: IDEA.into(),
-                format: None,
-                video_budget: None,
-                narrator_voice: None,
-                dry_run: true,
-            })
-            .await
-            .unwrap();
-        ids.push(id.get());
+        ids.push(common::insert_old_production(&pool, niche, &steps, true).await);
     }
     let (past_story, at_story) = (ids[0], ids[1]);
-    // Rows as the earlier pipeline stored them: no `recording` step.
-    sqlx::query("DELETE FROM production_steps WHERE step = 'recording'")
-        .execute(&pool)
-        .await
-        .unwrap();
     sqlx::query(
         "UPDATE production_steps SET state = 'done', finished_at = now() \
          WHERE production_id = $1 AND step IN ('idea', 'story')",

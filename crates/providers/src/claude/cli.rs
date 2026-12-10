@@ -38,10 +38,12 @@ use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{
     IdeaBrief, IdeaDraft, SignalKind, TrendBrief, TrendSignal, TrendSource, TrendSourceKind, Trends,
 };
-use crate::writer::prompts::{self, parse_check, parse_publish_kit, parse_story};
+use crate::writer::prompts::{
+    self, parse_check, parse_publish_kit, parse_scene_briefs, parse_scene_code, parse_story,
+};
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
-    StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, SceneCode,
+    SceneCodeBrief, SceneCodeFix, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Media, Provider, ProviderError};
 
@@ -630,6 +632,52 @@ impl Writer for ClaudeCli {
         })
     }
 
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        Box::pin(async move {
+            let ask = prompts::scene_briefs(brief);
+            let billed = self
+                .ask(Call::writing(
+                    &self.models.scene_briefs.model,
+                    "medium",
+                    &ask,
+                ))
+                .await?;
+            let drafts = parse_scene_briefs(&billed.value, brief)?;
+            Ok(billed.map(|_| drafts))
+        })
+    }
+
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        Box::pin(async move {
+            let ask = prompts::scene_code(brief);
+            let billed = self
+                .ask(Call::writing(&self.models.scene_code.model, "medium", &ask))
+                .await?;
+            let code = parse_scene_code(&billed.value)?;
+            Ok(billed.map(|_| code))
+        })
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        Box::pin(async move {
+            let ask = prompts::scene_fix(fix);
+            let billed = self
+                .ask(Call::writing(&self.models.scene_code.model, "medium", &ask))
+                .await?;
+            let code = parse_scene_code(&billed.value)?;
+            Ok(billed.map(|_| code))
+        })
+    }
+
     fn propose_ideas<'a>(
         &'a self,
         brief: &'a IdeaBrief,
@@ -678,7 +726,7 @@ impl QualityChecker for ClaudeCli {
                 .ask(Call {
                     model: &self.light_model.model,
                     effort: "low",
-                    system: crate::quality::prompts::SYSTEM,
+                    system: crate::quality::prompts::system(&request.subject),
                     prompt,
                     schema: crate::quality::prompts::schema(),
                     tools: Tools::ReadOwnFiles,

@@ -169,3 +169,59 @@ async fn an_overloaded_api_is_retryable_and_a_rejected_key_or_missing_key_is_fat
         .unwrap_err();
     assert!(!missing.retryable, "{missing:?}");
 }
+
+#[tokio::test]
+async fn a_coded_scene_goes_as_three_frames_with_its_page_errors_and_lint_findings() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/anthropic/quality_failed.json"),
+        ))
+        .mount(&server)
+        .await;
+    let scene = QualityRequest {
+        subject: QualitySubject::CodedScene {
+            page_errors: vec!["ReferenceError: foo is not defined".into()],
+            lint: vec!["baris 12: Math.random dilarang".into()],
+        },
+        visual_description: "Tiga kristal naik dari lantai gelap".into(),
+        style: String::new(),
+        frames: vec![frame(1), frame(2), frame(3)],
+    };
+
+    let billed = checker(&server, Some(KEY)).check(&scene).await.unwrap();
+
+    assert!(!billed.value.passed);
+    let requests = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+    let content = body["messages"][0]["content"].as_array().unwrap();
+    assert_eq!(
+        content
+            .iter()
+            .filter(|block| block["type"] == "image")
+            .count(),
+        3,
+        "the 3 sampled frames"
+    );
+    let text = content.last().unwrap()["text"].as_str().unwrap();
+    for wanted in [
+        "Scene Brief: Tiga kristal naik dari lantai gelap",
+        "ReferenceError: foo is not defined",
+        "Math.random dilarang",
+        "25%, 50% and 75%",
+    ] {
+        assert!(text.contains(wanted), "{wanted} missing from:\n{text}");
+    }
+    let system = body["system"].as_str().unwrap();
+    for wanted in [
+        "empty frame",
+        "cut off",
+        "overlaps",
+        "bottom 28%",
+        "Scene Brief",
+    ] {
+        assert!(system.contains(wanted), "{wanted} missing from:\n{system}");
+    }
+}

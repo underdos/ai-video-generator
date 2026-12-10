@@ -75,6 +75,11 @@ impl Studio {
                 self.regenerate_now(job, pipeline::Regeneration::Reference)
                     .await
             }
+            pipeline::REWRITE_BRIEFS => {
+                self.regenerate_now(job, pipeline::Regeneration::Briefs)
+                    .await
+            }
+            pipeline::REVISE_SCENE => self.revise_scene_now(job).await,
             recurring_characters::CHARACTER_REFERENCE => {
                 self.make_character_reference_now(job).await
             }

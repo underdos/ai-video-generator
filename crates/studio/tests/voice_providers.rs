@@ -332,18 +332,7 @@ async fn the_voice_id_migration_qualifies_every_voice_stored_before_as_elevenlab
     .execute(&pool)
     .await
     .unwrap();
-    let production = studio
-        .start_production(StartProduction {
-            niche,
-            idea: IDEA.into(),
-            format: None,
-            video_budget: None,
-            narrator_voice: None,
-            dry_run: true,
-        })
-        .await
-        .unwrap()
-        .get();
+    let production = common::insert_old_production(&pool, niche, &["idea", "story"], true).await;
     sqlx::query(
         "UPDATE productions SET narrator_voice_id = 'pNInz6obpgDQGcFmaJgB', \
          narrator_voice_name = 'Sari' WHERE id = $1",

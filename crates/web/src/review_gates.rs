@@ -25,6 +25,7 @@ pub struct ReviewGatesForm {
     pub idea_autopilot: bool,
     pub story_autopilot: bool,
     pub storyboard_autopilot: bool,
+    pub coded_scenes_autopilot: bool,
     /// Days, e.g. `7`.
     pub idea_backlog_days: String,
     /// 0–100, e.g. `40`.
@@ -104,6 +105,7 @@ mod convert {
             idea_autopilot: autopilot(settings.idea),
             story_autopilot: autopilot(settings.story),
             storyboard_autopilot: autopilot(settings.storyboard),
+            coded_scenes_autopilot: autopilot(settings.coded_scenes),
             idea_backlog_days: settings.idea_backlog_days.to_string(),
             novelty_threshold: settings.novelty_threshold.to_string(),
         }
@@ -129,6 +131,7 @@ mod convert {
             idea: mode(form.idea_autopilot),
             story: mode(form.story_autopilot),
             storyboard: mode(form.storyboard_autopilot),
+            coded_scenes: mode(form.coded_scenes_autopilot),
             idea_backlog_days,
             novelty_threshold,
         })

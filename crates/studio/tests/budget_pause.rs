@@ -236,7 +236,7 @@ async fn going_back_to_the_story_gate_lets_the_operator_shorten_the_story() {
     assert_eq!(
         states,
         [
-            Done, Waiting, Pending, Pending, Pending, Pending, Pending, Pending, Pending
+            Done, Waiting, Pending, Pending, Pending, Pending, Pending, Pending, Pending, Pending
         ]
     );
     let review = studio.story_review(id).await.unwrap().unwrap();

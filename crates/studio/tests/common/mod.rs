@@ -97,10 +97,28 @@ pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
 /// it waits at (choosing the top Idea at the Idea Gate, recording every
 /// Recorded Line at the Recording Gate).
 pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
+    work_through_gates_until(studio, id, None).await;
+}
+
+/// Like [`work_through_gates`], but stops (without answering it) at the
+/// gate that ends step `stop`.
+pub async fn work_through_gates_until(studio: &Studio, id: ProductionId, stop: Option<Step>) {
     loop {
         studio.work_until_idle().await.expect("work runs");
         let production = studio.production(id).await.unwrap().expect("exists");
+        if production.status == ProductionStatus::Waiting && Some(production.step) == stop {
+            return;
+        }
         match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Visuals)
+                if studio
+                    .coded_scenes_gate(id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|gate| gate.at_gate) =>
+            {
+                studio.approve_coded_scenes(id).await.expect("approved");
+            }
             (ProductionStatus::Waiting, Step::Idea) => {
                 let gate = studio.idea_gate(id).await.unwrap().expect("researched");
                 studio
@@ -154,4 +172,68 @@ pub fn take(ms: u32) -> Vec<u8> {
         bytes.extend_from_slice(&sample.to_le_bytes());
     }
     bytes
+}
+
+/// A Production row as an older schema stored it, for the tests of what a
+/// migration does to existing rows: written with plain SQL, since the
+/// current code writes columns an older schema lacks. It is at the first of
+/// `steps`, every one of which gets a pending step row. It is queued, not
+/// started: [`start_old_production`] starts it.
+pub async fn insert_old_production(
+    pool: &db::PgPool,
+    niche: NicheId,
+    steps: &[&str],
+    dry_run: bool,
+) -> i64 {
+    let idea: i64 = sqlx::query_scalar(
+        "INSERT INTO ideas (niche_id, text, origin, created_at) \
+         VALUES ($1, 'Idea lama', 'manual', now()) RETURNING id",
+    )
+    .bind(niche.get())
+    .fetch_one(pool)
+    .await
+    .expect("idea inserted");
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO productions (niche_id, idea_id, dry_run, aspect_ratio, duration_seconds, \
+         video_budget_cents, status, step, created_at, updated_at) \
+         VALUES ($1, $2, $4, '9:16', 15, 100, 'queued', $3, now(), now()) RETURNING id",
+    )
+    .bind(niche.get())
+    .bind(idea)
+    .bind(steps[0])
+    .bind(dry_run)
+    .fetch_one(pool)
+    .await
+    .expect("production inserted");
+    for step in steps {
+        sqlx::query(
+            "INSERT INTO production_steps (production_id, step, state) VALUES ($1, $2, 'pending')",
+        )
+        .bind(id)
+        .bind(step)
+        .execute(pool)
+        .await
+        .expect("step inserted");
+    }
+    id
+}
+
+/// Starts a Production from [`insert_old_production`]: it runs, and its
+/// first step is queued, as the current code does when a place is free.
+pub async fn start_old_production(pool: &db::PgPool, id: i64) {
+    let step: String = sqlx::query_scalar(
+        "UPDATE productions SET status = 'running' WHERE id = $1 RETURNING step",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .expect("production started");
+    sqlx::query(
+        "INSERT INTO jobs (kind, payload, state, run_at, spends, created_at, updated_at) \
+         VALUES ('production.advance', $1, 'queued', now() - interval '1 hour', true, now(), now())",
+    )
+    .bind(serde_json::json!({ "production": id, "step": step }))
+    .execute(pool)
+    .await
+    .expect("job queued");
 }

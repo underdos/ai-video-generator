@@ -13,6 +13,7 @@
 //! messages never quote a request URL.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -46,6 +47,23 @@ impl Message {
     pub fn all_buttons(&self) -> impl Iterator<Item = &Button> {
         self.buttons.iter().flatten()
     }
+}
+
+/// The biggest video a bot may upload to Telegram's cloud Bot API:
+/// "up to 50 MB" (<https://core.telegram.org/bots/api#sendvideo>; a local
+/// Bot API server lifts it to 2000 MB, which this app does not run). Decimal
+/// megabytes, the smaller reading, so a file at the limit is never refused.
+pub const MAX_VIDEO_BYTES: u64 = 50 * 1000 * 1000;
+
+/// A video file for the Operator's chat, uploaded from disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Video {
+    pub path: PathBuf,
+    /// At most 1024 characters (Telegram's limit for a caption).
+    pub caption: String,
+    pub width: u32,
+    pub height: u32,
+    pub duration_secs: u32,
 }
 
 /// An inline button under a message.
@@ -128,6 +146,20 @@ pub trait TelegramApi: Send + Sync + 'static {
         message: &'a Message,
     ) -> BoxFuture<'a, Result<i64, ProviderError>>;
 
+    /// Uploads `video` to `chat`; returns the new message's id. A file
+    /// over [`video_limit`](Self::video_limit) is refused by Telegram, so
+    /// callers check the size first.
+    fn send_video<'a>(
+        &'a self,
+        chat: i64,
+        video: &'a Video,
+    ) -> BoxFuture<'a, Result<i64, ProviderError>>;
+
+    /// The biggest video, in bytes, this bot can upload.
+    fn video_limit(&self) -> u64 {
+        MAX_VIDEO_BYTES
+    }
+
     /// Answers a button press, showing `text` briefly in the chat.
     fn answer_button<'a>(
         &'a self,
@@ -166,6 +198,10 @@ impl TelegramApi for UnavailableTelegram {
         unavailable()
     }
 
+    fn send_video<'a>(&'a self, _: i64, _: &'a Video) -> BoxFuture<'a, Result<i64, ProviderError>> {
+        unavailable()
+    }
+
     fn answer_button<'a>(
         &'a self,
         _: &'a str,
@@ -181,6 +217,15 @@ impl TelegramApi for UnavailableTelegram {
 
 /// How long a request may take on top of a long poll's wait.
 const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long an upload may take (a preview is a few MB, but phones' uplinks
+/// are not what the server has; the server's is).
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+enum Payload {
+    Json(Value),
+    Upload(reqwest::multipart::Form),
+}
 
 /// The real adapter: the Telegram Bot API at `endpoints.telegram`.
 #[derive(Clone)]
@@ -214,16 +259,29 @@ impl HttpTelegram {
         body: Value,
         wait: Duration,
     ) -> Result<Value, ProviderError> {
+        self.post(method, Payload::Json(body), wait).await
+    }
+
+    async fn post(
+        &self,
+        method: &str,
+        payload: Payload,
+        wait: Duration,
+    ) -> Result<Value, ProviderError> {
         let token = self
             .keys
             .api_key(Provider::Telegram)
             .await?
             .ok_or_else(|| ProviderError::fatal("no Telegram bot token is saved"))?;
-        let response = self
+        let request = self
             .client
             .post(format!("{}/bot{token}/{method}", self.base_url))
-            .timeout(wait + TIMEOUT)
-            .json(&body)
+            .timeout(wait + TIMEOUT);
+        let request = match payload {
+            Payload::Json(body) => request.json(&body),
+            Payload::Upload(form) => request.timeout(UPLOAD_TIMEOUT).multipart(form),
+        };
+        let response = request
             .send()
             .await
             .map_err(|error| request_failed(method, &error))?;
@@ -234,6 +292,39 @@ impl HttpTelegram {
             return Ok(body.get("result").cloned().unwrap_or(Value::Null));
         }
         Err(classify(method, status, &body, &token))
+    }
+
+    async fn send_video_now(&self, chat: i64, video: &Video) -> Result<i64, ProviderError> {
+        let bytes = tokio::fs::read(&video.path).await.map_err(|error| {
+            ProviderError::fatal(format!(
+                "Telegram sendVideo: the video file cannot be read ({})",
+                error.kind()
+            ))
+        })?;
+        let name = video
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("video.mp4")
+            .to_owned();
+        let file = reqwest::multipart::Part::bytes(bytes)
+            .file_name(name)
+            .mime_str("video/mp4")
+            .map_err(|_| ProviderError::fatal("Telegram sendVideo: bad media type"))?;
+        let form = reqwest::multipart::Form::new()
+            .text("chat_id", chat.to_string())
+            .text("caption", video.caption.clone())
+            .text("width", video.width.to_string())
+            .text("height", video.height.to_string())
+            .text("duration", video.duration_secs.to_string())
+            .text("supports_streaming", "true")
+            .part("video", file);
+        let sent = self
+            .post("sendVideo", Payload::Upload(form), Duration::ZERO)
+            .await?;
+        sent.get("message_id")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| ProviderError::fatal("Telegram sendVideo: no message_id in the answer"))
     }
 
     async fn send_now(&self, chat: i64, message: &Message) -> Result<i64, ProviderError> {
@@ -310,6 +401,14 @@ impl TelegramApi for HttpTelegram {
         message: &'a Message,
     ) -> BoxFuture<'a, Result<i64, ProviderError>> {
         Box::pin(self.send_now(chat, message))
+    }
+
+    fn send_video<'a>(
+        &'a self,
+        chat: i64,
+        video: &'a Video,
+    ) -> BoxFuture<'a, Result<i64, ProviderError>> {
+        Box::pin(self.send_video_now(chat, video))
     }
 
     fn answer_button<'a>(
@@ -485,6 +584,8 @@ struct StandInState {
     next_message: i64,
     failures: VecDeque<ProviderError>,
     sent: Vec<SentMessage>,
+    videos: Vec<SentVideo>,
+    video_limit: Option<u64>,
     answers: Vec<String>,
     removed: Vec<(i64, i64)>,
 }
@@ -495,6 +596,15 @@ pub struct SentMessage {
     pub chat: i64,
     pub id: i64,
     pub message: Message,
+}
+
+/// A video the stand-in was asked to send. Message and video ids come from
+/// one counter, so comparing them tells which went out first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentVideo {
+    pub chat: i64,
+    pub id: i64,
+    pub video: Video,
 }
 
 impl StandInTelegram {
@@ -522,6 +632,17 @@ impl StandInTelegram {
     /// Every message sent so far, in order.
     pub fn sent(&self) -> Vec<SentMessage> {
         self.lock().sent.clone()
+    }
+
+    /// Every video sent so far, in order.
+    pub fn sent_videos(&self) -> Vec<SentVideo> {
+        self.lock().videos.clone()
+    }
+
+    /// Changes the biggest video the stand-in accepts (default
+    /// [`MAX_VIDEO_BYTES`]).
+    pub fn set_video_limit(&self, bytes: u64) {
+        self.lock().video_limit = Some(bytes);
     }
 
     /// The texts button presses were answered with, in order.
@@ -588,6 +709,32 @@ impl TelegramApi for StandInTelegram {
             }
         };
         Box::pin(std::future::ready(result))
+    }
+
+    fn send_video<'a>(
+        &'a self,
+        chat: i64,
+        video: &'a Video,
+    ) -> BoxFuture<'a, Result<i64, ProviderError>> {
+        let mut state = self.lock();
+        let result = match state.failures.pop_front() {
+            Some(error) => Err(error),
+            None => {
+                state.next_message += 1;
+                let id = state.next_message;
+                state.videos.push(SentVideo {
+                    chat,
+                    id,
+                    video: video.clone(),
+                });
+                Ok(id)
+            }
+        };
+        Box::pin(std::future::ready(result))
+    }
+
+    fn video_limit(&self) -> u64 {
+        self.lock().video_limit.unwrap_or(MAX_VIDEO_BYTES)
     }
 
     fn answer_button<'a>(

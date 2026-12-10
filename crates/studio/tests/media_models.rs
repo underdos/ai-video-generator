@@ -113,7 +113,21 @@ async fn the_model_id_migration_qualifies_existing_niches_and_their_productions_
         .execute(&pool)
         .await
         .unwrap();
-    let production = studio.start_production(start(niche)).await.unwrap();
+    // A Production the earlier schema was making (written with plain SQL).
+    let steps = [
+        "idea",
+        "story",
+        "recording",
+        "voices",
+        "storyboard",
+        "visuals",
+        "music",
+        "assembly",
+        "publish_kit",
+    ];
+    let production = common::insert_old_production(&pool, niche, &steps, false).await;
+    common::start_old_production(&pool, production).await;
+    let production = studio::ProductionId::from(production);
 
     db::migrate(&pool).await.unwrap();
 

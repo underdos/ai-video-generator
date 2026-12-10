@@ -224,7 +224,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
     let html = reply.body;
     assert!(html.contains(r#"data-pencil-id="O1sOtF""#), "{html}");
     assert!(html.contains("Rumah kosong di Menteng"));
-    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 9);
+    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 10);
     for title in [
         "Idea",
         "Story",
@@ -232,6 +232,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
         "Suara",
         "Storyboard",
         "Visual Scene",
+        "Render",
         "Background Music",
         "Penggabungan",
         "Publish Kit",
@@ -631,4 +632,89 @@ async fn a_failed_quality_check_shows_each_scene_and_takes_the_operators_answer(
     assert_eq!(accepted.body, r#""Decided""#);
     assert_eq!(again.body, r#""NotPaused""#);
     assert_eq!(production.status, ProductionStatus::Running, "back to work");
+}
+
+#[tokio::test]
+async fn the_detail_page_of_a_coded_production_shows_its_render_ratio_and_resolution() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let niche = short_niche(&studio).await;
+    studio
+        .edit_niche_style(
+            niche,
+            studio::NicheStyle {
+                visual_source: studio::VisualSource::Coded,
+                ..studio::NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+    let id = studio
+        .start_production(StartProduction {
+            niche,
+            idea: "Rumah kosong di Menteng".into(),
+            format: None,
+            video_budget: None,
+            dry_run: true,
+            narrator_voice: None,
+        })
+        .await
+        .unwrap();
+    let pool = db::connect(&test_db.url).await.expect("connect");
+    let path = format!("/produksi/{}", id.get());
+
+    // Before the Render step has chosen a resolution there is no card.
+    let reply = request(&app, "GET", &path, Some(&session), &[]).await;
+    assert!(!reply.body.contains("Kecepatan render"), "{}", reply.body);
+
+    // Three Scenes: one rendered at 5.8x, one is a Title Card, one waits.
+    sqlx::query(
+        "INSERT INTO stories (production_id, title, mood, created_at, updated_at) \
+         VALUES ($1, 'Judul', 'tegang', now(), now())",
+    )
+    .bind(id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (position, clip, title_card, ratio) in [
+        (0, true, false, Some(5.8)),
+        (1, true, true, Some(4.0)),
+        (2, false, false, None),
+    ] {
+        sqlx::query(
+            "INSERT INTO scenes (production_id, position, visual_description, duration_ms, \
+             coded_clip_asset, title_card, render_ratio) VALUES ($1, $2, 'v', 5000, $3, $4, $5)",
+        )
+        .bind(id.get())
+        .bind(position)
+        .bind(clip.then(|| format!("coded/scene-{position}.mp4")))
+        .bind(title_card)
+        .bind(ratio)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "UPDATE productions SET render_short_side = 720, render_basis_ratio = 12.0, \
+         render_ratio = 5.0 WHERE id = $1",
+    )
+    .bind(id.get())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let html = request(&app, "GET", &path, Some(&session), &[]).await.body;
+    assert!(html.contains(r#"data-pencil-id="jGafs""#), "{html}");
+    assert!(html.contains("Kecepatan render"));
+    assert!(html.contains("5,0× durasi"), "{html}");
+    assert!(
+        html.contains("720p (render terakhir 12,0×, di atas 10×)"),
+        "{html}"
+    );
+    assert!(html.contains("Satu render berjalan sekaligus"));
+    // Not rendering at this moment (Scene 3 is only queued): the estimate
+    // is the Scene's 5 s at 5x.
+    assert!(html.contains("kurang dari 1 menit"), "{html}");
 }

@@ -36,8 +36,9 @@ use crate::sound_effects::{SoundEffectRequest, SoundEffects};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::video::{VideoGenerator, VideoRequest};
 use crate::writer::{
-    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
-    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneBriefDraft,
+    SceneBriefsBrief, SceneCode, SceneCodeBrief, SceneCodeFix, SceneDraft, SoundEffectDraft,
+    StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError, Tokens};
 
@@ -156,8 +157,20 @@ pub struct StandInWriter {
     claims: Arc<Mutex<Vec<FactualClaim>>>,
     publish_kit_briefs: Arc<Mutex<Vec<PublishKitBrief>>>,
     story_briefs: Arc<Mutex<Vec<StoryBrief>>>,
+    scene_briefs: Arc<Mutex<Vec<SceneBriefsBrief>>>,
+    scene_codes: Arc<Mutex<SceneCodes>>,
     speakers: Arc<Mutex<Vec<Option<String>>>>,
     tasks: Arc<Mutex<Vec<&'static str>>>,
+}
+
+/// What the stand-in writer was asked for Coded Scenes, and the answers a
+/// test scripted.
+#[derive(Debug, Default)]
+struct SceneCodes {
+    written: Vec<SceneCodeBrief>,
+    fixed: Vec<SceneCodeFix>,
+    next_html: VecDeque<String>,
+    next_fixes: VecDeque<String>,
 }
 
 impl StandInWriter {
@@ -184,6 +197,43 @@ impl StandInWriter {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Every Scene Briefs request it was given (the first writing and each
+    /// rewrite), in order.
+    pub fn scene_briefs_briefs(&self) -> Vec<SceneBriefsBrief> {
+        self.scene_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn scene_codes(&self) -> std::sync::MutexGuard<'_, SceneCodes> {
+        self.scene_codes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The next Coded Scenes it writes are these HTML files, in order;
+    /// after them it writes [`placeholder_scene_html`] again.
+    pub fn write_scene_code_next(&self, html: impl IntoIterator<Item = String>) {
+        self.scene_codes().next_html.extend(html);
+    }
+
+    /// The next fixes (and revisions) answer with these HTML files, in
+    /// order; after them a fix returns the HTML it was given.
+    pub fn fix_scene_code_next(&self, html: impl IntoIterator<Item = String>) {
+        self.scene_codes().next_fixes.extend(html);
+    }
+
+    /// Every Scene code request it was given, oldest first.
+    pub fn scene_code_briefs(&self) -> Vec<SceneCodeBrief> {
+        self.scene_codes().written.clone()
+    }
+
+    /// Every fix or revision request it was given, oldest first.
+    pub fn scene_code_fixes(&self) -> Vec<SceneCodeFix> {
+        self.scene_codes().fixed.clone()
     }
 
     /// From now on, Stories attribute their Lines to `speakers` in turn
@@ -300,6 +350,65 @@ impl Writer for StandInWriter {
         Box::pin(std::future::ready(result))
     }
 
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        self.asked("write_scene_briefs");
+        let version = {
+            let mut asked = self
+                .scene_briefs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            asked.push(brief.clone());
+            asked.len()
+        };
+        let result = self.script.bill(Provider::Anthropic, || {
+            placeholder_scene_briefs(brief, version)
+        });
+        Box::pin(std::future::ready(result))
+    }
+
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        self.asked("write_scene_code");
+        let result = self.script.bill(Provider::Anthropic, || {
+            let mut codes = self.scene_codes();
+            codes.written.push(brief.clone());
+            let html = codes
+                .next_html
+                .pop_front()
+                .unwrap_or_else(|| placeholder_scene_html(brief));
+            SceneCode {
+                html,
+                notes: "stand-in".to_owned(),
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        self.asked("fix_scene_code");
+        let result = self.script.bill(Provider::Anthropic, || {
+            let mut codes = self.scene_codes();
+            codes.fixed.push(fix.clone());
+            let html = codes
+                .next_fixes
+                .pop_front()
+                .unwrap_or_else(|| fix.html.clone());
+            SceneCode {
+                html,
+                notes: "stand-in".to_owned(),
+            }
+        });
+        Box::pin(std::future::ready(result))
+    }
+
     fn propose_ideas<'a>(
         &'a self,
         brief: &'a IdeaBrief,
@@ -310,6 +419,79 @@ impl Writer for StandInWriter {
             .bill(Provider::Anthropic, || placeholder_ideas(brief));
         Box::pin(std::future::ready(result))
     }
+}
+
+/// A Coded Scene that follows the contract without WebGL, so a test renders
+/// it fast: the Brief's words fade in over the Scene's length.
+pub fn placeholder_scene_html(brief: &SceneCodeBrief) -> String {
+    let words: String = brief
+        .blocks
+        .iter()
+        .map(|block| {
+            let escaped = block
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            format!("<p>{escaped}</p>")
+        })
+        .collect();
+    format!(
+        "<!doctype html>\n<html><head><meta charset=\"utf-8\"><style>\
+         body{{margin:0;background:#101830;color:#fff;font:64px sans-serif}}\
+         p{{margin:40px}}</style></head><body>{words}<script>\
+         window.DURATION = {seconds};\
+         window.seek = (t) => {{ document.body.style.opacity = String(Math.min(1, t / 0.7)); }};\
+         </script></body></html>\n",
+        seconds = brief.duration_seconds,
+    )
+}
+
+/// A Brief per Scene: the Story's visual description as the idea (marked
+/// with the `version` of the request from the second one on, so a rewrite
+/// can be told from the first writing), the opening words of the Lines as
+/// the on-screen blocks, and the camera moves and Scene Kit parts in turn.
+fn placeholder_scene_briefs(brief: &SceneBriefsBrief, version: usize) -> Vec<SceneBriefDraft> {
+    brief
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(index, scene)| {
+            let words: Vec<&str> = scene
+                .lines
+                .iter()
+                .flat_map(|(_, text)| text.split_whitespace())
+                .collect();
+            let mut blocks: Vec<String> = words
+                .chunks(brief.max_words.clamp(1, 4))
+                .take(brief.max_blocks.clamp(1, 3))
+                .map(|chunk| chunk.join(" "))
+                .collect();
+            if blocks.is_empty() {
+                blocks.push(format!("Scene {}", index + 1));
+            }
+            let idea = if version > 1 {
+                format!("{} · versi {version}", scene.visual_description)
+            } else {
+                scene.visual_description.clone()
+            };
+            SceneBriefDraft {
+                idea,
+                blocks,
+                camera: brief
+                    .cameras
+                    .get(index % brief.cameras.len().max(1))
+                    .cloned()
+                    .unwrap_or_default(),
+                parts: brief
+                    .parts
+                    .get(index % brief.parts.len().max(1))
+                    .map(|part| part.name.clone())
+                    .into_iter()
+                    .collect(),
+                character: scene.lines.iter().find_map(|(speaker, _)| speaker.clone()),
+            }
+        })
+        .collect()
 }
 
 /// `brief.count` Ideas, one per trend signal in turn (a second angle once
@@ -1244,6 +1426,27 @@ impl Writer for Unavailable {
         &'a self,
         _brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn write_scene_briefs<'a>(
+        &'a self,
+        _brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn write_scene_code<'a>(
+        &'a self,
+        _brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        _fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
         unavailable("writer")
     }
 

@@ -596,3 +596,83 @@ async fn a_browser_recording_without_a_stated_duration_is_timed_by_decoding_it()
         "{duration:?}"
     );
 }
+
+/// A Coded Scene clip as the renderer writes it: H.264, 30 fps, a plain
+/// `colour` picture, and no audio track at all.
+fn coded_clip(dir: &TempDir, name: &str, colour: &str, size: &str, seconds: f64) -> PathBuf {
+    let file = dir.join(name);
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        &format!("color=c={colour}:s={size}:r=30:d={seconds}"),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        path(&file),
+    ]);
+    file
+}
+
+#[tokio::test]
+async fn coded_scene_clips_play_under_captions_and_join_with_hard_cuts() {
+    let dir = TempDir::new();
+    let green = coded_clip(&dir, "scene-1.mp4", "green", "360x640", 1.0);
+    let blue = coded_clip(&dir, "scene-2.mp4", "blue", "360x640", 1.0);
+    let voice = tone(&dir, "voice.wav", 1000, 0.8);
+    let (width, height) = (360, 640);
+
+    // A Coded Scene is a clip of exactly its Scene's length: no trimming,
+    // no holding, and nothing between the two Scenes.
+    let mut coded = timeline(
+        width,
+        height,
+        vec![clip_scene(vec![green], 1.0), clip_scene(vec![blue], 1.0)],
+    );
+    coded.voices = vec![PlacedAudio {
+        path: voice,
+        start: Duration::from_millis(100),
+    }];
+    coded.captions = Some(Captions {
+        style: CaptionStyle::BoldPop,
+        lines: vec![CaptionLine {
+            words: vec![word("malam", 0.3, 0.7)],
+        }],
+    });
+    let output = dir.join("coded.mp4");
+    let compositor = Compositor::default();
+    compositor.render(&coded, &output).await.expect("renders");
+
+    let probe = compositor.probe(&output).await.unwrap();
+    assert_eq!((probe.width, probe.height), (width, height));
+    assert!((probe.fps - 30.0).abs() < 0.01, "fps {}", probe.fps);
+    assert!(
+        (probe.duration.as_secs_f64() - 2.0).abs() < 0.1,
+        "duration {:?}",
+        probe.duration
+    );
+    assert!(
+        probe.has_audio,
+        "the voice plays although the clips are silent"
+    );
+
+    let with_caption = frame(&output, 0.5, width, height);
+    assert!(
+        white_pixels(&with_caption) > 50,
+        "the Caption is burned in over the clip"
+    );
+    assert_eq!(white_pixels(&frame(&output, 0.1, width, height)), 0);
+    assert!(
+        mean_colour(&with_caption)[1] > 80.0,
+        "the first Scene's clip plays under it"
+    );
+
+    // Hard cut: the last frame of one Scene and the first of the next are
+    // each a clean picture, never a blend.
+    let [r, g, b] = mean_colour(&frame(&output, 0.96, 36, 64));
+    assert!(g > 80.0 && r < 30.0 && b < 30.0, "green before the cut");
+    let [r, g, b] = mean_colour(&frame(&output, 1.04, 36, 64));
+    assert!(b > 150.0 && r < 30.0 && g < 30.0, "blue right after it");
+}

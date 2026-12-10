@@ -12,9 +12,10 @@ use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::niche_style::SETTINGS_PATH;
 use crate::productions::{
-    BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
-    ProductionView, RetryProduction, SceneThumbView, StepView, claude_pause_label, load_production,
-    status_label, step_title, storyboard_path,
+    BudgetAnswer, BudgetChoice, BudgetPauseView, CodedSceneView, DecideBudget, FailureView,
+    PRODUCTIONS_PATH, ProductionView, RenderSceneView, RenderView, RetryProduction, SceneThumbView,
+    StepView, claude_pause_label, coded_scenes_path, load_production, status_label, step_title,
+    storyboard_path,
 };
 use crate::quality_check::{
     DecideQualityCheck, QualityAnswer, QualityCheckView, QualityChoice, QualityTone,
@@ -160,6 +161,80 @@ fn scene_thumb(scene: &SceneThumbView) -> impl IntoView + use<> {
                 </span>
             </span>
         </li>
+    }
+}
+
+/// One Scene's tile of the Render card (S9-04 `XXDm6`): its render ratio
+/// when done, its percentage while rendering, `antre` or `Title Card`.
+fn render_thumb(scene: &RenderSceneView) -> impl IntoView + use<> {
+    let (frame, icon, icon_class) = match scene.state.as_str() {
+        "done" => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border border-[color:var(--border)]",
+            IconName::Check,
+            "text-[color:var(--success)]",
+        ),
+        "active" => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border-2 border-[color:var(--accent)]",
+            IconName::LoaderCircle,
+            "text-[color:var(--accent-hover)]",
+        ),
+        "title-card" => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border border-[color:var(--border)]",
+            IconName::Type,
+            "text-[color:var(--warning)]",
+        ),
+        _ => (
+            "relative flex h-[170px] min-w-0 flex-1 flex-col justify-end overflow-hidden p-[var(--space-2)] rounded-[var(--radius-sm)] bg-gradient-image-placeholder border border-[color:var(--border)]",
+            IconName::Hourglass,
+            "text-[color:var(--text-muted)]",
+        ),
+    };
+    view! {
+        <li class=frame aria-label=format!("Scene {}", scene.number)>
+            <span class="relative flex w-fit items-center gap-[var(--space-1)] px-[6px] py-[2px] rounded-[var(--radius-xs)] bg-[color-mix(in_srgb,var(--bg)_67%,transparent)]">
+                <Icon name=icon size=10 class=icon_class />
+                <span class="font-[family-name:var(--font-mono)] text-[10px] text-[color:var(--text-primary)]">
+                    {format!("S{} · {}", scene.number, scene.label)}
+                </span>
+            </span>
+        </li>
+    }
+}
+
+/// S9-04 `jGafs` and `R4J07k`: the render ratio, the resolution and what
+/// is left, and the note that renders go one at a time.
+#[component]
+fn RenderStats(render: RenderView) -> impl IntoView {
+    let stat = |label: &'static str, value: String| {
+        view! {
+            <div class="flex flex-col gap-[2px]">
+                <span class="text-[length:var(--text-2xs)] text-[color:var(--text-muted)]">{label}</span>
+                <span class="font-[family-name:var(--font-mono)] text-[length:var(--text-body)] text-[color:var(--text-primary)]">
+                    {value}
+                </span>
+            </div>
+        }
+    };
+    let waiting = render.waiting.then(|| {
+        view! {
+            <p role="status" class="text-[length:var(--text-xs)] text-[color:var(--warning)]">
+                "Render ini menunggu: Produksi Coded lain sedang dirender."
+            </p>
+        }
+    });
+    view! {
+        <div
+            data-pencil-id="jGafs"
+            class="flex w-full gap-[var(--space-5)] pt-[12px] border-t border-[color:var(--border)]"
+        >
+            {stat("Kecepatan render", render.ratio.clone().unwrap_or_else(|| "–".to_owned()))}
+            {stat("Resolusi", render.resolution.clone())}
+            {render.estimate.clone().map(|estimate| stat("Perkiraan selesai", estimate))}
+        </div>
+        {waiting}
+        <p data-pencil-id="R4J07k" class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+            "Satu render berjalan sekaligus. Produksi Coded lain menunggu di antrean."
+        </p>
     }
 }
 
@@ -525,6 +600,61 @@ fn quality_row(scene: &SceneQualityView) -> impl IntoView + use<> {
     }
 }
 
+/// One Coded Scene's row: its number, its state, the reason it was fixed or
+/// became a Title Card, and the Claude calls it took (S9-04 `XXDm6` labels).
+fn coded_scene_row(scene: &CodedSceneView) -> impl IntoView + use<> {
+    let why_class = if scene.title_card {
+        "text-[length:var(--text-xs)] text-[color:var(--warning)]"
+    } else {
+        "text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+    };
+    let why = scene
+        .why
+        .clone()
+        .map(|why| view! { <span class=why_class>{why}</span> });
+    view! {
+        <li
+            data-coded-scene=scene.number
+            class="flex w-full items-center gap-[14px] py-[12px] border-t border-[color:var(--border)]"
+        >
+            <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
+                <span class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                    {scene.title.clone()}
+                </span>
+                {why}
+            </span>
+            <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                {scene.calls.clone()}
+            </span>
+            <Badge tone=quality_tone(scene.tone) label=scene.badge.clone() />
+        </li>
+    }
+}
+
+/// The state of each Coded Scene while Claude writes, checks and fixes it
+/// (US 26). A Scene that failed its checks twice after a fix is a Title
+/// Card, flagged with the reason.
+#[component]
+fn CodedScenesCard(scenes: Vec<CodedSceneView>) -> impl IntoView {
+    let rows = scenes.iter().map(coded_scene_row).collect_view();
+    view! {
+        <section
+            aria-labelledby="coded-scenes-title"
+            class="flex w-full flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--accent-border)]"
+        >
+            <div class="flex w-full items-center justify-between gap-[var(--space-3)] pb-[12px]">
+                <h2 id="coded-scenes-title" class="text-[15px] font-medium text-[color:var(--text-primary)]">
+                    "Coded Scene"
+                </h2>
+                <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                    "Claude menulis · diperiksa 3 frame · maks 2 perbaikan"
+                </span>
+            </div>
+            <ul class="flex w-full flex-col">{rows}</ul>
+        </section>
+    }
+}
+
 /// S4-03 `yghNi`: the Quality Check of each Scene, then the pause rule
 /// (`S35XT3`). When an Animated Still failed too, the decision block
 /// (`vWDP5`) lets the Operator have the still made again, use it anyway, or
@@ -684,10 +814,22 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
     let voicing_now = current
         .as_ref()
         .is_some_and(|step| step.slug == "voices" && step.state == "running");
-    let percent = match &production.voicing {
-        Some(voicing) if voicing_now => voicing.percent() as usize,
+    // While Scenes render, it follows the Scenes (S9-04).
+    let rendering = production.render.as_ref().filter(|render| render.active);
+    let percent = match (&production.voicing, rendering) {
+        (Some(voicing), _) if voicing_now => voicing.percent() as usize,
+        (_, Some(render)) => render.percent as usize,
         _ => done * 100 / production.steps.len().max(1),
     };
+    // The frame count is not an event: look again while a render runs.
+    if rendering.is_some() {
+        Effect::new(move |_| {
+            set_timeout(
+                move || version.update(|v| *v += 1),
+                std::time::Duration::from_secs(2),
+            );
+        });
+    }
     // The Story Gate is open while the Story waits there or is being revised.
     let story_gate = (production.current_step == "story")
         .then_some(current.as_ref())
@@ -739,12 +881,17 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         }
         "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
         "cancelled" => "Produksi dibatalkan".to_owned(),
+        _ if production.coded_gate => "Coded Scenes Gate".to_owned(),
+        _ if rendering.is_some() => "Render · Coded Scene".to_owned(),
         _ => current.as_ref().map_or_else(
             || "Menunggu".to_owned(),
             |step| step_title(&step.slug, &step.state).to_owned(),
         ),
     };
-    let now_label = current.as_ref().map(step_meta).unwrap_or_default();
+    let now_label = match rendering {
+        Some(render) => render.now.clone(),
+        None => current.as_ref().map(step_meta).unwrap_or_default(),
+    };
     // The Storyboard Gate is answered on its own screen (US 64).
     let storyboard_link = (production.status == "waiting"
         && production.current_step == "storyboard"
@@ -759,6 +906,17 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 </A>
             }
         });
+    // The Coded Scenes gate too (S9-03).
+    let coded_link = production.coded_gate.then(|| {
+        view! {
+            <A
+                href=coded_scenes_path(production.id)
+                attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+            >
+                "Buka Coded Scenes Gate"
+            </A>
+        }
+    });
     // The Recording Gate is answered on its own screens (S6-05, S6-06).
     let recording_link = (production.status == "waiting" && production.current_step == "recording")
         .then(|| {
@@ -807,6 +965,13 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 {
                     ("Quality Check gagal", "Menunggu keputusan Anda".to_owned())
                 }
+                None if step.slug == "render" && step.state == "running" => (
+                    step_title(&step.slug, &step.state),
+                    production
+                        .render
+                        .as_ref()
+                        .map_or_else(|| step_meta(step), |render| render.meta.clone()),
+                ),
                 None => (step_title(&step.slug, &step.state), step_meta(step)),
             };
             view! { <PipelineStep state=step_state(&step.state) title=title meta=meta /> }
@@ -842,14 +1007,35 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
             }
         })
         .collect_view();
-    let scenes = (!production.scenes.is_empty()).then(|| {
-        let thumbs = production.scenes.iter().map(scene_thumb).collect_view();
-        view! {
-            <ul data-pencil-id="zxzFz" aria-label="Scene" class="flex w-full gap-[10px]">
-                {thumbs}
-            </ul>
+    let scenes = match &production.render {
+        Some(render) if render.active => {
+            let thumbs = render.scenes.iter().map(render_thumb).collect_view();
+            Some(
+                view! {
+                    <ul data-pencil-id="XXDm6" aria-label="Scene" class="flex w-full gap-[10px]">
+                        {thumbs}
+                    </ul>
+                }
+                .into_any(),
+            )
         }
-    });
+        _ if production.scenes.is_empty() => None,
+        _ => {
+            let thumbs = production.scenes.iter().map(scene_thumb).collect_view();
+            Some(
+                view! {
+                    <ul data-pencil-id="zxzFz" aria-label="Scene" class="flex w-full gap-[10px]">
+                        {thumbs}
+                    </ul>
+                }
+                .into_any(),
+            )
+        }
+    };
+    let render_stats = production
+        .render
+        .clone()
+        .map(|render| view! { <RenderStats render /> });
     let live = (production.status == "running").then(|| {
         view! {
             <span data-pencil-id="Q0ze3V" class="flex shrink-0 items-center gap-[6px]">
@@ -896,6 +1082,8 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         .quality_check
         .clone()
         .map(|quality| view! { <QualityCheckCard id=production.id quality version /> }.into_any());
+    let coded_card = (!production.coded_scenes.is_empty())
+        .then(|| view! { <CodedScenesCard scenes=production.coded_scenes.clone() /> }.into_any());
     let now_card = (production.status != "failed"
         && production.budget_pause.is_none()
         && !quality_paused)
@@ -917,9 +1105,11 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                     percent=percent as u32
                 />
                 {scenes}
+                {render_stats}
                 {idea_gate}
                 {story_gate}
                 {storyboard_link}
+                {coded_link}
                 {recording_link}
                 {final_video_link}
             </section>
@@ -958,6 +1148,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                     <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
                         {budget_card}
                         {quality_card}
+                        {coded_card}
                         {now_card}
                         <section
                             id="aktivitas"

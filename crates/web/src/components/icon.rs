@@ -52,6 +52,7 @@ pub enum IconName {
     Sparkles,
     Text,
     Timer,
+    Type,
     TrendingUp,
     Wallet,
     WandSparkles,
@@ -86,6 +87,8 @@ pub enum IconName {
     TextCursorInput,
     LogOut,
     Trash2,
+    Box,
+    CloudUpload,
 }
 
 #[component]
@@ -177,6 +180,18 @@ pub fn Icon(
             <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             <line x1="10" x2="10" y1="11" y2="17" />
             <line x1="14" x2="14" y1="11" y2="17" />
+        }
+        .into_any(),
+        IconName::Box => view! {
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+            <path d="m3.3 7 8.7 5 8.7-5" />
+            <path d="M12 22V12" />
+        }
+        .into_any(),
+        IconName::CloudUpload => view! {
+            <path d="M12 13v8" />
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+            <path d="m8 17 4-4 4 4" />
         }
         .into_any(),
         IconName::LogOut => view! {
@@ -272,6 +287,12 @@ pub fn Icon(
             <path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
             <path d="M6.453 15h11.094" />
             <path d="M8.5 2h7" />
+        }
+        .into_any(),
+        IconName::Type => view! {
+            <polyline points="4 7 4 4 20 4 20 7" />
+            <line x1="9" x2="15" y1="20" y2="20" />
+            <line x1="12" x2="12" y1="4" y2="20" />
         }
         .into_any(),
         IconName::Hourglass => view! {

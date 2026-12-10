@@ -27,6 +27,7 @@ use providers::telegram::{Button, Chat, Message, TelegramApi, Update};
 use sqlx::{PgConnection, Row};
 use time::{OffsetDateTime, Time};
 
+use crate::CodedGateScene;
 use crate::api_keys::ApiKeyState;
 use crate::pipeline::clock_time;
 use crate::{
@@ -173,6 +174,8 @@ pub enum TelegramAction {
     ResearchAgain(ProductionId),
     RejectIdeas(ProductionId),
     RetryProduction(ProductionId),
+    /// "Setujui semua" under the Coded Scenes previews.
+    ApproveCodedScenes(ProductionId),
 }
 
 impl TelegramAction {
@@ -186,6 +189,7 @@ impl TelegramAction {
             TelegramAction::ResearchAgain(id) => format!("iv:{}", id.get()),
             TelegramAction::RejectIdeas(id) => format!("ir:{}", id.get()),
             TelegramAction::RetryProduction(id) => format!("pr:{}", id.get()),
+            TelegramAction::ApproveCodedScenes(id) => format!("ca:{}", id.get()),
         }
     }
 
@@ -203,6 +207,7 @@ impl TelegramAction {
             "iv" => TelegramAction::ResearchAgain(id),
             "ir" => TelegramAction::RejectIdeas(id),
             "pr" => TelegramAction::RetryProduction(id),
+            "ca" => TelegramAction::ApproveCodedScenes(id),
             _ => return None,
         };
         parts.next().is_none().then_some(action)
@@ -230,6 +235,9 @@ pub(crate) enum NotificationEvent {
     /// The Production paused: an Animated Still failed its Quality Check
     /// (US 75).
     QualityPause,
+    /// Autopilot passed the Coded Scenes Gate: said at once when a Scene
+    /// became a Title Card, because that deserves a look (spec #75, US 37).
+    CodedAutopilot,
     /// The Production paused at the Claude subscription's usage limit
     /// until the given reset time (ADR-0007). Sent once per reset time,
     /// however many Productions pause for it.
@@ -258,6 +266,7 @@ pub(crate) async fn notify(
         NotificationEvent::Failed => ("failed", "notify_failed", None, None),
         NotificationEvent::BudgetPause => ("budget", "notify_gate", None, None),
         NotificationEvent::QualityPause => ("quality", "notify_gate", None, None),
+        NotificationEvent::CodedAutopilot => ("coded_autopilot", "notify_gate", None, None),
         NotificationEvent::ClaudeLimit(until) => (
             "claude_limit",
             "notify_gate",
@@ -299,6 +308,17 @@ struct Pending {
     attempts: i32,
 }
 
+/// "S2" or "S2, S4": the Scenes of `gate` made as Title Cards, if any.
+fn title_card_scenes(gate: &crate::CodedScenesGate) -> Option<String> {
+    let numbers: Vec<String> = gate
+        .scenes
+        .iter()
+        .filter(|scene| scene.title_card)
+        .map(|scene| format!("S{}", scene.number))
+        .collect();
+    (!numbers.is_empty()).then(|| numbers.join(", "))
+}
+
 /// The web UI's paths (mirroring the `web` crate's routes).
 mod paths {
     pub fn production(id: i64) -> String {
@@ -312,6 +332,9 @@ mod paths {
     }
     pub fn storyboard_gate(id: i64) -> String {
         format!("/produksi/{id}/storyboard")
+    }
+    pub fn coded_scenes_gate(id: i64) -> String {
+        format!("/produksi/{id}/coded")
     }
     pub fn recording_gate(id: i64) -> String {
         format!("/produksi/{id}/rekaman")
@@ -632,6 +655,13 @@ impl Studio {
                 tx.commit().await?;
                 continue;
             };
+            // A retry comes after the previews went out already.
+            if pending.attempts == 0
+                && pending.detail.as_deref() == Some(Gate::CodedScenes.slug())
+                && let Some(production) = pending.production.filter(|_| pending.kind == "gate")
+            {
+                self.send_coded_previews(chat, production).await?;
+            }
             match self.telegram.send(chat, &message).await {
                 Ok(_) => {
                     mark(&mut tx, pending.id, "sent", None, now).await?;
@@ -653,6 +683,100 @@ impl Studio {
             sent += 1;
         }
         Ok(sent)
+    }
+
+    /// Sends the 480p preview of each Coded Scene of `production` to
+    /// `chat`, in Scene order, ahead of the Coded Scenes Gate message
+    /// (spec #75, US 37). A preview Telegram would refuse for its size, or
+    /// that could not be sent, goes as a message with a link to the gate
+    /// page instead. Best effort: the gate message follows either way.
+    async fn send_coded_previews(&self, chat: i64, production: ProductionId) -> Result<(), Error> {
+        let Some(gate) = self.coded_scenes_gate(production).await? else {
+            return Ok(());
+        };
+        let web: Option<String> = sqlx::query_scalar("SELECT web_url FROM telegram_settings")
+            .fetch_one(&self.pool)
+            .await?;
+        let previews: Vec<(i64, Option<String>)> = sqlx::query_as(
+            "SELECT id, coded_preview_asset FROM scenes WHERE production_id = $1 ORDER BY position",
+        )
+        .bind(production.get())
+        .fetch_all(&self.pool)
+        .await?;
+        let (full_width, full_height) = gate.aspect_ratio.frame_size();
+        let (width, height) =
+            renderer::RenderRequest::new("", full_width, full_height).preview_size();
+        let limit = self.telegram.video_limit();
+        for scene in &gate.scenes {
+            let millis = i64::try_from(scene.duration.as_millis()).unwrap_or(i64::MAX);
+            let heading = format!(
+                "S{} · {} · {}",
+                scene.number,
+                clock_time(millis),
+                if scene.title_card {
+                    "Title Card"
+                } else {
+                    "480p"
+                }
+            );
+            let key = previews
+                .iter()
+                .find(|(id, _)| *id == scene.id.get())
+                .and_then(|(_, key)| key.as_deref());
+            let file = match key {
+                Some(key) => self.production_asset(production, key).await?,
+                None => None,
+            };
+            let size = match &file {
+                Some(path) => tokio::fs::metadata(path).await.ok().map(|meta| meta.len()),
+                None => None,
+            };
+            let problem = match (&file, size) {
+                (Some(path), Some(size)) if size <= limit => {
+                    let video = providers::telegram::Video {
+                        path: path.clone(),
+                        caption: heading.clone(),
+                        width,
+                        height,
+                        duration_secs: u32::try_from((millis + 999) / 1000).unwrap_or(u32::MAX),
+                    };
+                    match self.telegram.send_video(chat, &video).await {
+                        Ok(_) => continue,
+                        Err(error) => {
+                            tracing::warn!(scene = scene.number, %error, "Coded Scene preview not sent");
+                            "Pratinjau tidak bisa dikirim ke Telegram, jadi diputar di web."
+                                .to_owned()
+                        }
+                    }
+                }
+                (Some(_), Some(size)) => format!(
+                    "Pratinjau {} MB melebihi batas video Telegram ({} MB), jadi diputar di web.",
+                    size.div_ceil(1_000_000),
+                    limit / 1_000_000
+                ),
+                _ => "Pratinjau belum tersedia, jadi diputar di web.".to_owned(),
+            };
+            let mut lines = vec![problem];
+            let buttons = match &web {
+                Some(web) => vec![vec![Button::Link {
+                    label: format!("Putar S{} di web ↗", scene.number),
+                    url: format!("{web}{}", paths::coded_scenes_gate(production.get())),
+                }]],
+                None => {
+                    lines.push("Buka Coded Scenes Gate di web UI untuk memutarnya.".into());
+                    Vec::new()
+                }
+            };
+            let message = Message {
+                title: heading,
+                lines,
+                buttons,
+            };
+            if let Err(error) = self.telegram.send(chat, &message).await {
+                tracing::warn!(scene = scene.number, %error, "Coded Scene preview link not sent");
+            }
+        }
+        Ok(())
     }
 
     /// Records a failed send; true when the rest should wait (the failure
@@ -865,6 +989,34 @@ impl Studio {
                             buttons: open.map(|b| vec![b]).into_iter().collect(),
                         }
                     }
+                    Gate::CodedScenes => {
+                        let Some(gate) = self.coded_scenes_gate(id).await? else {
+                            return Ok(None);
+                        };
+                        let mut lines = vec![format!("{niche} · “{title}”")];
+                        let mut facts = format!(
+                            "{} Scene · {}",
+                            gate.scenes.len(),
+                            clock_time(i64::try_from(gate.voiced.as_millis()).unwrap_or(i64::MAX))
+                        );
+                        if let Some(cards) = title_card_scenes(&gate) {
+                            facts.push_str(&format!(" · {cards} jadi Title Card."));
+                        }
+                        lines.push(facts);
+                        lines.push("Revisi per Scene hanya bisa di web.".into());
+                        let open = link("Revisi di web ↗", paths::coded_scenes_gate(id.get()));
+                        if open.is_none() {
+                            lines.push("Buka Coded Scenes Gate di web UI untuk merevisi.".into());
+                        }
+                        let mut row =
+                            vec![TelegramAction::ApproveCodedScenes(id).button("✓ Setujui semua")];
+                        row.extend(open);
+                        Message {
+                            title: "🎬 Coded Scenes menunggu".into(),
+                            lines,
+                            buttons: vec![row],
+                        }
+                    }
                     Gate::Storyboard => {
                         let Some(board) = self.storyboard(id).await? else {
                             return Ok(None);
@@ -936,6 +1088,39 @@ impl Studio {
                         format!("“{title}” · {} ({error})", production.step.label()),
                     ],
                     buttons: vec![row],
+                }
+            }
+            "coded_autopilot" => {
+                let Some(gate) = self.coded_scenes_gate(id).await? else {
+                    return Ok(None);
+                };
+                let Some(cards) = title_card_scenes(&gate) else {
+                    return Ok(None);
+                };
+                let marked: Vec<&CodedGateScene> = gate
+                    .scenes
+                    .iter()
+                    .filter(|scene| scene.title_card)
+                    .collect();
+                let passed = gate.scenes.len() - marked.len();
+                let label = match marked.as_slice() {
+                    [only] => format!("Lihat S{} di web ↗", only.number),
+                    _ => "Lihat Scene di web ↗".to_owned(),
+                };
+                let open = link(&label, paths::coded_scenes_gate(id.get()));
+                let mut lines = vec![
+                    format!("{niche} · “{title}”"),
+                    format!(
+                        "{passed} Scene lolos Quality Check. {cards} jadi Title Card — cek dan tulis ulang bila perlu."
+                    ),
+                ];
+                if open.is_none() {
+                    lines.push("Buka Coded Scenes Gate di web UI untuk melihatnya.".into());
+                }
+                Message {
+                    title: "⚡ Autopilot menyetujui Coded Scenes".into(),
+                    lines,
+                    buttons: open.map(|b| vec![b]).into_iter().collect(),
                 }
             }
             "budget" => {

@@ -65,7 +65,7 @@ impl ClaudeQualityCheck {
         let body = json!({
             "model": self.price.model,
             "max_tokens": MAX_TOKENS,
-            "system": prompts::SYSTEM,
+            "system": prompts::system(&request.subject),
             "messages": [{ "role": "user", "content": content }],
             "output_config": {
                 "effort": "low",

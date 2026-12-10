@@ -13,6 +13,7 @@ mod config;
 mod http;
 mod live;
 pub mod reset_password;
+mod scene_assets;
 mod ticker;
 mod worker;
 

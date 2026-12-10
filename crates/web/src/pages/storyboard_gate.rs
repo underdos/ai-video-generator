@@ -5,13 +5,14 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map};
 
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName,
-    PipelineStrip, StoryboardTile, Textarea, TopBar,
+    Alert, AlertTone, AudioPlayer, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon,
+    IconName, PipelineStrip, StoryboardTile, Textarea, TopBar,
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
 use crate::storyboard::{
-    ApproveStoryboard, BudgetBreakdownView, BudgetPart, CharacterReferenceView, GateAnswer,
-    RegenerateReference, RegenerateStill, StoryboardView, SwitchVisualKind, load_storyboard,
+    ApproveStoryboard, BriefView, BudgetBreakdownView, BudgetPart, CharacterReferenceView,
+    EditSceneBrief, GateAnswer, RegenerateReference, RegenerateStill, RewriteSceneBriefs,
+    StoryboardView, SwitchVisualKind, load_storyboard,
 };
 
 /// While a still is being made again, the page checks back this often.
@@ -42,6 +43,8 @@ pub fn StoryboardGate() -> impl IntoView {
         reference: ServerAction::<RegenerateReference>::new(),
         switch: ServerAction::<SwitchVisualKind>::new(),
         approve: ServerAction::<ApproveStoryboard>::new(),
+        edit: ServerAction::<EditSceneBrief>::new(),
+        rewrite: ServerAction::<RewriteSceneBriefs>::new(),
         open: RwSignal::new(None),
         feedback: RwSignal::new(String::new()),
         refusal: RwSignal::new(None),
@@ -67,6 +70,24 @@ pub fn StoryboardGate() -> impl IntoView {
     });
     Effect::new(move |_| {
         if let Some(result) = state.switch.value().get() {
+            state.refusal.set(match result {
+                Ok(answer) => answer.message(),
+                Err(_) => Some(SERVER_ERROR),
+            });
+            storyboard.refetch();
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(result) = state.edit.value().get() {
+            state.refusal.set(match result {
+                Ok(answer) => answer.message(),
+                Err(_) => Some(SERVER_ERROR),
+            });
+            storyboard.refetch();
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(result) = state.rewrite.value().get() {
             state.refusal.set(match result {
                 Ok(answer) => answer.message(),
                 Err(_) => Some(SERVER_ERROR),
@@ -124,9 +145,11 @@ pub fn StoryboardGate() -> impl IntoView {
 }
 
 impl StoryboardView {
-    /// A still or a Character Reference is being made again.
+    /// A still, a Character Reference or the Scene Briefs are being made
+    /// again.
     fn busy(&self) -> bool {
-        self.tiles.iter().any(|tile| tile.regenerating)
+        self.briefs_rewriting
+            || self.tiles.iter().any(|tile| tile.regenerating)
             || self
                 .characters
                 .iter()
@@ -361,6 +384,8 @@ struct GateState {
     reference: ServerAction<RegenerateReference>,
     switch: ServerAction<SwitchVisualKind>,
     approve: ServerAction<ApproveStoryboard>,
+    edit: ServerAction<EditSceneBrief>,
+    rewrite: ServerAction<RewriteSceneBriefs>,
     /// The Scene whose *Ulangi* popover is open.
     open: RwSignal<Option<i64>>,
     feedback: RwSignal<String>,
@@ -372,6 +397,9 @@ const SERVER_ERROR: &str = "Terjadi kesalahan di server. Coba lagi sebentar lagi
 
 #[component]
 fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
+    if view.coded {
+        return view! { <CodedGate view state /> }.into_any();
+    }
     let id = view.id;
     let GateState {
         regenerate,
@@ -381,6 +409,7 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
         open,
         feedback,
         refusal,
+        ..
     } = state;
 
     let busy = view.busy();
@@ -656,5 +685,335 @@ fn Gate(view: StoryboardView, state: GateState) -> impl IntoView {
             </main>
             {popover}
         </div>
+    }
+    .into_any()
+}
+
+/// S9-02 `Ymg6C` · Storyboard Gate · Scene Brief: a coded Niche's gate. It
+/// shows the pipeline strip (Coded Scenes, Render), the decision bar
+/// (`jIXsW`) and one Scene Brief card per Scene (`mxUUX`), which the
+/// Operator edits without a Claude call (US 14–17).
+#[component]
+fn CodedGate(view: StoryboardView, state: GateState) -> impl IntoView {
+    let id = view.id;
+    let GateState {
+        approve,
+        edit,
+        rewrite,
+        refusal,
+        ..
+    } = state;
+    let at_gate = view.at_gate;
+    let rewriting = view.briefs_rewriting;
+    let crumb: String = view.idea.chars().take(40).collect();
+    let cards = view
+        .briefs
+        .iter()
+        .cloned()
+        .map(
+            |brief| view! { <BriefCard production=id brief edit can_edit=at_gate && !rewriting /> },
+        )
+        .collect_view();
+    let rewriting_note = rewriting.then(|| {
+        view! {
+            <Alert
+                tone=AlertTone::Info
+                icon=IconName::LoaderCircle
+                title="Claude menulis ulang semua Brief…"
+                description="Brief yang Anda edit akan diganti. Halaman ini diperbarui sendiri."
+            />
+        }
+    });
+    let error = view.briefs_error.clone().map(|error| {
+        view! {
+            <Alert
+                tone=AlertTone::Danger
+                title="Brief belum bisa ditulis ulang"
+                description=format!("{error} Brief yang lama tetap dipakai.")
+            />
+        }
+    });
+    let decision = if at_gate {
+        view! {
+            <section
+                data-pencil-id="jIXsW"
+                aria-label="Keputusan Storyboard"
+                class="flex w-full flex-wrap items-center gap-[24px] px-[20px] py-[16px] rounded-[var(--radius-lg)] bg-[var(--surface)] bg-gradient-decision-bar border border-[color:var(--warning)]"
+            >
+                <div class="flex min-w-[200px] flex-1 flex-col items-start gap-[4px]">
+                    <Badge tone=BadgeTone::Warning label="Menunggu review Scene Brief" />
+                    <p class="text-[16px] leading-[1.35] text-[color:var(--text-primary)]">
+                        "Periksa rencana tiap Scene sebelum kodenya ditulis. Edit Brief tidak memakai kuota Claude."
+                    </p>
+                </div>
+                <div class="flex items-center gap-[28px]">
+                    <Number key="Durasi suara" value=view.voiced.clone() />
+                    <Number key="Scene" value=format!("{} · Coded", view.briefs.len()) />
+                    <Number key="Perkiraan biaya" value=view.estimated_cost.clone() />
+                    <Number key="Coded Look" value=view.look_name.clone() />
+                </div>
+                <form on:submit=move |ev| {
+                    ev.prevent_default();
+                    rewrite.dispatch(RewriteSceneBriefs { production: id });
+                }>
+                    <Button
+                        kind=ButtonKind::Secondary
+                        button_type="submit"
+                        icon=IconName::RefreshCw
+                        disabled=Signal::derive(move || {
+                            rewriting || rewrite.pending().get() || approve.pending().get()
+                        })
+                    >
+                        "Tulis ulang semua Brief"
+                    </Button>
+                </form>
+                <form on:submit=move |ev| {
+                    ev.prevent_default();
+                    approve.dispatch(ApproveStoryboard { production: id });
+                }>
+                    <Button
+                        kind=ButtonKind::Primary
+                        button_type="submit"
+                        icon=IconName::Check
+                        disabled=Signal::derive(move || {
+                            rewriting || approve.pending().get() || rewrite.pending().get()
+                        })
+                    >
+                        "Setujui Storyboard"
+                    </Button>
+                </form>
+            </section>
+        }
+        .into_any()
+    } else {
+        view! {
+            <Alert
+                tone=AlertTone::Info
+                title="Storyboard tidak sedang menunggu review"
+                description="Storyboard Gate hanya bisa dijawab saat Produksi berhenti di sini."
+            />
+            <A
+                href=production_path(id)
+                attr:class="text-[length:var(--text-sm)] text-[color:var(--accent-hover)] hover:text-[color:var(--text-primary)]"
+            >
+                "Lihat Produksi"
+            </A>
+        }
+        .into_any()
+    };
+    view! {
+        <div data-pencil-id="Ymg6C" class="flex min-h-0 flex-1 flex-col">
+            <TopBar
+                crumbs=vec!["Produksi".to_owned(), crumb, "Storyboard Gate · Scene Brief".to_owned()]
+                title="Storyboard Gate · Scene Brief"
+            />
+            <main class="flex flex-1 flex-col gap-[24px] overflow-y-auto p-[32px]">
+                <PipelineStrip steps=view.pipeline.clone() />
+                {decision}
+                {move || {
+                    refusal
+                        .get()
+                        .map(|message| {
+                            view! {
+                                <Alert
+                                    tone=AlertTone::Warning
+                                    title="Jawaban belum diterima"
+                                    description=message
+                                />
+                            }
+                        })
+                }}
+                {rewriting_note}
+                {error}
+                <ul data-pencil-id="mxUUX" class="flex w-full flex-col gap-[12px]">{cards}</ul>
+            </main>
+        </div>
+    }
+}
+
+/// S9-02 `Q300vc` · one Scene Brief card: the Scene (its number, title,
+/// length, voice and Line) beside its Brief (visual idea, on-screen words,
+/// camera and Scene Kit parts), and *Edit* (`SV1aZ`), which swaps the Brief
+/// for the editor of `SzgZs` (*Ide visual*, *Teks di layar*, *Simpan Brief*).
+#[component]
+fn BriefCard(
+    production: i64,
+    brief: BriefView,
+    edit: ServerAction<EditSceneBrief>,
+    #[prop(into)] can_edit: Signal<bool>,
+) -> impl IntoView {
+    let editing = RwSignal::new(false);
+    let idea = RwSignal::new(brief.idea.clone());
+    let words = RwSignal::new(brief.blocks.join("\n"));
+    let scene = brief.scene_id;
+    let number = brief.number;
+    let chips = |items: &[String], mono: bool| {
+        items
+            .iter()
+            .map(|item| {
+                let class = if mono {
+                    "inline-flex items-center px-[10px] py-[4px] rounded-[var(--radius-pill)] bg-[var(--bg-raised)] border border-[color:var(--border)] font-[family-name:var(--font-mono)] text-[11px] text-[color:var(--text-secondary)]"
+                } else {
+                    "inline-flex items-center px-[10px] py-[4px] rounded-[var(--radius-pill)] bg-[var(--surface-3)] border border-[color:var(--border)] text-[12px] font-semibold text-[color:var(--text-primary)]"
+                };
+                view! { <li class=class>{item.clone()}</li> }
+            })
+            .collect_view()
+    };
+    let spec_key = |label: &'static str| {
+        view! { <span class="text-[11px] text-[color:var(--text-muted)]">{label}</span> }
+    };
+    let blocks = chips(&brief.blocks, false);
+    let parts = chips(&brief.parts, true);
+    let camera = brief.camera.clone();
+    let shown = {
+        let idea_text = brief.idea.clone();
+        let (original_idea, original_words) = (brief.idea.clone(), brief.blocks.join("\n"));
+        move || {
+            let (brief_idea, brief_words) = (original_idea.clone(), original_words.clone());
+            view! {
+                <div class="flex min-w-0 flex-1 flex-col gap-[12px]">
+                    <p class="text-[14px] leading-[1.45] text-[color:var(--text-primary)]">
+                        {idea_text.clone()}
+                    </p>
+                    <div class="flex w-full flex-wrap gap-[28px]">
+                        <div class="flex flex-col gap-[6px]">
+                            {spec_key("Teks di layar")} <ul class="flex flex-wrap gap-[6px]">{blocks.clone()}</ul>
+                        </div>
+                        <div class="flex flex-col gap-[6px]">
+                            {spec_key("Kamera")}
+                            <span class="text-[13px] text-[color:var(--text-secondary)]">
+                                {camera.clone()}
+                            </span>
+                        </div>
+                        <div class="flex flex-col gap-[6px]">
+                            {spec_key("Scene Kit")} <ul class="flex flex-wrap gap-[6px]">{parts.clone()}</ul>
+                        </div>
+                    </div>
+                </div>
+                <Button
+                    kind=ButtonKind::Ghost
+                    size=ButtonSize::Sm
+                    icon=IconName::Pencil
+                    disabled=Signal::derive(move || !can_edit.get())
+                    on:click=move |_| {
+                        idea.set(brief_idea.clone());
+                        words.set(brief_words.clone());
+                        editing.set(true);
+                    }
+                >
+                    "Edit"
+                </Button>
+            }
+        }
+    };
+    let idea_id = format!("brief-{scene}-idea");
+    let words_id = format!("brief-{scene}-words");
+    let field = "h-[96px] w-full resize-y p-[var(--space-3)] rounded-[var(--radius-sm)] bg-[var(--surface)] border border-[color:var(--border)] outline-none focus:border-[color:var(--accent)] focus:shadow-focus-ring text-[length:var(--text-body)] leading-[1.5] text-[color:var(--text-primary)]";
+    let label_class = "text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]";
+    let editor = {
+        let (idea_id, words_id) = (idea_id.clone(), words_id.clone());
+        move || {
+            view! {
+                <form
+                    data-pencil-id="Y0v5xK"
+                    class="flex min-w-0 flex-1 flex-col gap-[12px]"
+                    on:submit=move |ev| {
+                        ev.prevent_default();
+                        edit.dispatch(EditSceneBrief {
+                            production,
+                            scene,
+                            idea: idea.get_untracked(),
+                            blocks: words
+                                .get_untracked()
+                                .lines()
+                                .map(str::to_owned)
+                                .collect(),
+                        });
+                        editing.set(false);
+                    }
+                >
+                    <div class="flex w-full flex-col gap-[6px]">
+                        <label for=idea_id.clone() class=label_class>
+                            "Ide visual"
+                        </label>
+                        <textarea id=idea_id.clone() class=field bind:value=idea></textarea>
+                    </div>
+                    <div class="flex w-full flex-col gap-[6px]">
+                        <label for=words_id.clone() class=label_class>
+                            "Teks di layar (maks. 6 kata per blok)"
+                        </label>
+                        <textarea
+                            id=words_id.clone()
+                            class=field
+                            aria-describedby=format!("{words_id}-help")
+                            bind:value=words
+                        ></textarea>
+                        <span id=format!("{words_id}-help") class="text-[11px] text-[color:var(--text-muted)]">
+                            "Satu blok per baris."
+                        </span>
+                    </div>
+                    <div class="flex w-full items-center justify-end gap-[8px]">
+                        <span class="text-[11px] text-[color:var(--text-muted)]">
+                            "Tanpa panggilan Claude"
+                        </span>
+                        <button
+                            type="button"
+                            on:click=move |_| editing.set(false)
+                            class="cursor-pointer px-[14px] py-[6px] rounded-[var(--radius-pill)] text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]"
+                        >
+                            "Batal"
+                        </button>
+                        <Button
+                            kind=ButtonKind::Primary
+                            size=ButtonSize::Sm
+                            button_type="submit"
+                            icon=IconName::Check
+                        >
+                            "Simpan Brief"
+                        </Button>
+                    </div>
+                </form>
+            }
+        }
+    };
+    let card = move || {
+        if editing.get() {
+            "flex w-full gap-[24px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface-2)] border border-[color:var(--accent-border)]"
+        } else {
+            "flex w-full gap-[24px] p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        }
+    };
+    view! {
+        <li class=card data-pencil-id="Q300vc">
+            <div data-pencil-id="oFktp" class="flex w-[200px] shrink-0 flex-col gap-[10px]">
+                <div class="flex items-center gap-[8px]">
+                    <span class="inline-flex items-center px-[10px] py-[4px] rounded-[var(--radius-pill)] bg-[var(--bg-raised)] border border-[color:var(--border)] font-[family-name:var(--font-mono)] text-[11px] text-[color:var(--text-secondary)]">
+                        {format!("S{number}")}
+                    </span>
+                    <span class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                        {brief.title.clone()}
+                    </span>
+                    <span class="font-[family-name:var(--font-mono)] text-[12px] text-[color:var(--text-muted)]">
+                        {brief.duration.clone()}
+                    </span>
+                </div>
+                <AudioPlayer
+                    src=brief.audio_url.clone()
+                    label=format!("Putar suara Scene {number}")
+                    class="w-full"
+                />
+                <p class="text-[12px] italic leading-[1.4] text-[color:var(--text-muted)]">
+                    {format!("\"{}\"", brief.line)}
+                </p>
+            </div>
+            {move || {
+                if editing.get() {
+                    editor().into_any()
+                } else {
+                    shown().into_any()
+                }
+            }}
+        </li>
     }
 }

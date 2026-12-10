@@ -25,6 +25,11 @@ pub fn storyboard_path(id: i64) -> String {
     format!("/produksi/{id}/storyboard")
 }
 
+/// The Coded Scenes gate of the Production `id`.
+pub fn coded_scenes_path(id: i64) -> String {
+    format!("/produksi/{id}/coded")
+}
+
 /// The Axum route that serves a Production's recorded files.
 pub const MEDIA_ROUTE: &str = "/media/produksi/{id}/{*key}";
 
@@ -128,6 +133,68 @@ pub struct ProductionView {
     pub budget_pause: Option<BudgetPauseView>,
     /// The Quality Check per Scene (S4-03 `yghNi`), from the Visuals step.
     pub quality_check: Option<crate::quality_check::QualityCheckView>,
+    /// Each Coded Scene's state, from the Visuals step of a coded Niche.
+    pub coded_scenes: Vec<CodedSceneView>,
+    /// The Production waits at the Coded Scenes gate, which has its own
+    /// screen.
+    pub coded_gate: bool,
+    /// The Render step of a coded Production (S9-04 `KuEzO`), once it has
+    /// started.
+    pub render: Option<RenderView>,
+}
+
+/// The Render step of a coded Production: its progress, ratio and
+/// resolution (S9-04 `KuEzO`, `tJd5f`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderView {
+    /// A Scene is being rendered (or waits for its turn) right now.
+    pub active: bool,
+    /// Another render holds the one render slot, so this one waits.
+    pub waiting: bool,
+    /// `Scene 3 dari 5 · frame 162 / 300 · 1080×1920`.
+    pub now: String,
+    /// The step's line in the pipeline (`Scene 3 dari 5 · 1080p`).
+    pub meta: String,
+    /// Of the whole render, 0 to 100.
+    pub percent: u32,
+    pub scenes: Vec<RenderSceneView>,
+    /// `5,6× durasi`, once a Scene is rendered.
+    pub ratio: Option<String>,
+    /// `1080p (di bawah 10×)`.
+    pub resolution: String,
+    /// `±4 menit`, while Scenes are still to render.
+    pub estimate: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderSceneView {
+    pub number: u32,
+    /// `5,8×`, `54%`, `antre` or `Title Card`.
+    pub label: String,
+    /// `done`, `active`, `queued` or `title-card`.
+    pub state: String,
+}
+
+/// How many fixes Claude may make to a Coded Scene (`studio`'s limit).
+pub const CODED_MAX_FIXES: u32 = 2;
+
+/// One Coded Scene's row on the Production page (S9-04 `XXDm6` labels): its
+/// state, the Claude calls it took, and the reason it became a Title Card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodedSceneView {
+    pub number: u32,
+    pub title: String,
+    /// `Menunggu`, `Menulis`, `Memeriksa`, `Memperbaiki 1/2`, `Siap`,
+    /// `Title Card`.
+    pub badge: String,
+    pub tone: crate::quality_check::QualityTone,
+    /// The reasons of the failed checks (`#1 ... · #2 ...`), or the reason
+    /// for the Title Card.
+    pub why: Option<String>,
+    /// It was Downgraded to a Title Card.
+    pub title_card: bool,
+    /// `3 panggilan Claude`
+    pub calls: String,
 }
 
 /// The budget decision card (S4-02 `jZt6w`): the numbers and the three
@@ -463,6 +530,7 @@ pub fn step_title(slug: &str, state: &str) -> &'static str {
         ("visuals", "running") => "Membuat visual",
         ("visuals", "done") => "Visual dibuat",
         ("visuals", _) => "Visual Scene",
+        ("render", _) => "Render",
         ("music", _) => "Background Music",
         ("assembly", "running") => "Menggabungkan video",
         ("assembly", _) => "Penggabungan",
@@ -643,7 +711,7 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .map_err(internal)?;
     let storyboard = studio.storyboard(id.into()).await.map_err(internal)?;
     let autopilot = match studio.niche(production.niche).await.map_err(internal)? {
-        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard]
+        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard, Gate::CodedScenes]
             .into_iter()
             .any(|gate| niche.review_gates.mode(gate) == GateMode::Autopilot),
         None => false,
@@ -661,11 +729,28 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
     view.scenes = storyboard
         .map(|storyboard| convert::scene_thumbs(id, &view, &storyboard))
         .unwrap_or_default();
+    view.coded_gate = studio
+        .coded_scenes_gate(id.into())
+        .await
+        .map_err(internal)?
+        .is_some_and(|gate| gate.at_gate);
+    view.render = studio
+        .render_status(id.into())
+        .await
+        .map_err(internal)?
+        .and_then(|status| convert::render(&status));
     view.quality_check = studio
         .quality_check(id.into())
         .await
         .map_err(internal)?
         .map(|report| crate::quality_check::convert::view(id, report));
+    view.coded_scenes = studio
+        .coded_scenes(id.into())
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(convert::coded_scene)
+        .collect();
     Ok(Some(view))
 }
 
@@ -692,6 +777,7 @@ pub async fn retry_production(id: i64) -> Result<bool, ServerFnError> {
 pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
     use studio::StepState;
 
+    let coded = production.visual_source.is_coded();
     production
         .steps
         .iter()
@@ -702,7 +788,9 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
                 "recording" => "Rekaman",
                 "voices" => "Suara",
                 "storyboard" => "Storyboard",
+                "visuals" if coded => "Coded Scenes",
                 "visuals" => "Visual",
+                "render" if coded => "Render",
                 "music" => "Musik",
                 "assembly" => "Final Video",
                 _ => return None,
@@ -750,11 +838,53 @@ mod convert {
     };
 
     use super::{
-        ActivityView, BudgetPauseView, FailureView, OutOfCreditView, ProductionFieldError,
-        ProductionRowView, ProductionView, SceneThumbView, StatsView, StepView, ago_label,
-        gate_name, media_url, step_title,
+        ActivityView, BudgetPauseView, CodedSceneView, FailureView, OutOfCreditView,
+        ProductionFieldError, ProductionRowView, ProductionView, RenderSceneView, RenderView,
+        SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url, step_title,
     };
     use crate::niches::duration_label;
+
+    /// A Coded Scene's row: its state as a badge, and why it was fixed or
+    /// became a Title Card.
+    pub fn coded_scene(scene: studio::CodedSceneReport) -> CodedSceneView {
+        use studio::CodedSceneState as State;
+
+        use crate::quality_check::QualityTone as Tone;
+
+        let (badge, tone) = match scene.state {
+            State::Waiting => ("Menunggu".to_owned(), Tone::Neutral),
+            State::Writing => ("Menulis".to_owned(), Tone::Info),
+            State::Checking => ("Memeriksa".to_owned(), Tone::Info),
+            State::Fixing => (
+                format!("Memperbaiki {}/{}", scene.fixes + 1, super::CODED_MAX_FIXES),
+                Tone::Info,
+            ),
+            State::Ready => ("Siap".to_owned(), Tone::Success),
+            State::TitleCard => ("Title Card".to_owned(), Tone::Warning),
+        };
+        let why = match (&scene.note, scene.reasons.is_empty()) {
+            (Some(note), _) => Some(note.clone()),
+            (None, false) => Some(
+                scene
+                    .reasons
+                    .iter()
+                    .enumerate()
+                    .map(|(index, reason)| format!("#{} {reason}", index + 1))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ),
+            (None, true) => None,
+        };
+        CodedSceneView {
+            number: scene.number,
+            title: format!("Scene {} · {}", scene.number, scene.title),
+            badge,
+            tone,
+            why,
+            title_card: scene.state == State::TitleCard,
+            calls: format!("{} panggilan Claude", scene.calls),
+        }
+    }
 
     pub fn field_error(problem: &ProductionProblem) -> ProductionFieldError {
         match problem {
@@ -819,6 +949,7 @@ mod convert {
             Capability::SoundEffects => "Sound Effect",
             Capability::Quality => "Quality Check",
             Capability::Alignment => "Penyelarasan take",
+            Capability::CodedScene => "Coded Scene",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",
@@ -941,7 +1072,119 @@ mod convert {
             scenes: Vec::new(),
             budget_pause: None,
             quality_check: None,
+            coded_scenes: Vec::new(),
+            coded_gate: false,
+            render: None,
         }
+    }
+
+    /// `5,8` for 5.8: Indonesian decimals.
+    fn tenths(value: f64) -> String {
+        format!("{value:.1}").replace('.', ",")
+    }
+
+    /// The Render step's card, once the step has chosen a resolution.
+    pub fn render(status: &studio::RenderStatus) -> Option<RenderView> {
+        use studio::RenderSceneState;
+
+        let short_side = status.short_side?;
+        let (width, height) = status.size?;
+        let limit = studio::SLOW_RENDER_RATIO;
+        let resolution = match status.previous_ratio {
+            Some(previous) if short_side < 1080 => {
+                format!(
+                    "{short_side}p (render terakhir {}×, di atas {limit:.0}×)",
+                    tenths(previous)
+                )
+            }
+            Some(_) => format!("{short_side}p (di bawah {limit:.0}×)"),
+            None => format!("{short_side}p"),
+        };
+        let total = status.scenes.len();
+        let mut done = 0.0_f64;
+        let mut current = None;
+        let scenes: Vec<RenderSceneView> = status
+            .scenes
+            .iter()
+            .map(|scene| {
+                let (label, state) = match scene.state {
+                    RenderSceneState::Done { ratio } => {
+                        done += 1.0;
+                        (format!("{}×", tenths(ratio)), "done")
+                    }
+                    RenderSceneState::TitleCard => {
+                        done += 1.0;
+                        ("Title Card".to_owned(), "title-card")
+                    }
+                    RenderSceneState::Rendering { frame, frames } => {
+                        current = Some((scene.number, frame, frames));
+                        if frames > 0 {
+                            done += f64::from(frame) / f64::from(frames);
+                        }
+                        let percent = (frame * 100).checked_div(frames).unwrap_or(0);
+                        (format!("{percent}%"), "active")
+                    }
+                    RenderSceneState::Queued => ("antre".to_owned(), "queued"),
+                };
+                RenderSceneView {
+                    number: scene.number,
+                    label,
+                    state: state.to_owned(),
+                }
+            })
+            .collect();
+        let queued = status
+            .scenes
+            .iter()
+            .find(|scene| scene.state == RenderSceneState::Queued)
+            .map(|scene| scene.number);
+        let active = current.is_some() || status.waiting;
+        let now = if let Some((number, frame, frames)) = current {
+            if frames > 0 {
+                format!("Scene {number} dari {total} · frame {frame} / {frames} · {width}×{height}")
+            } else {
+                format!("Scene {number} dari {total} · memulai browser")
+            }
+        } else if status.waiting {
+            format!(
+                "Menunggu giliran render · Scene {} dari {total}",
+                queued.unwrap_or(1)
+            )
+        } else if let Some(number) = queued {
+            format!("Scene {number} dari {total} · {width}×{height}")
+        } else {
+            format!("{total} Scene dirender · {width}×{height}")
+        };
+        let meta = match (current, queued) {
+            (Some((number, ..)), _) | (None, Some(number)) => {
+                format!("Scene {number} dari {total} · {short_side}p")
+            }
+            (None, None) => format!("{total} Scene · {short_side}p"),
+        };
+        Some(RenderView {
+            active,
+            waiting: status.waiting,
+            now,
+            meta,
+            percent: if total == 0 {
+                0
+            } else {
+                (done * 100.0 / total as f64).round() as u32
+            },
+            scenes,
+            ratio: status
+                .ratio
+                .map(|ratio| format!("{}× durasi", tenths(ratio))),
+            resolution,
+            estimate: status.estimate.map(|estimate| {
+                let minutes = estimate.as_secs_f64() / 60.0;
+                if minutes < 1.0 {
+                    "kurang dari 1 menit".to_owned()
+                } else {
+                    format!("±{} menit", minutes.round() as u32)
+                }
+            }),
+        })
     }
 
     /// The Scene thumbnails: a Scene with a still is done; while the

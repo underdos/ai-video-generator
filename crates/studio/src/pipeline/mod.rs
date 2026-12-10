@@ -15,6 +15,9 @@
 //! One module per step; each exposes `run(&StepContext) -> StepOutcome`.
 
 mod assembly;
+mod coded;
+mod coded_scene;
+mod coded_slot;
 mod gates;
 mod idea;
 mod music;
@@ -23,6 +26,7 @@ mod publish_kit;
 mod quality;
 mod recording;
 mod references;
+mod render;
 mod story;
 mod storyboard;
 mod visuals;
@@ -44,6 +48,8 @@ use crate::{
     Studio, Usd,
 };
 
+pub(crate) use coded::STYLE_MODULE as CODED_STYLE_MODULE;
+pub(crate) use coded_scene::CALLS_PER_SCENE;
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
 pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};
@@ -55,6 +61,7 @@ pub(crate) use publish_kit::{PUBLISH_KIT_FILE, THUMBNAIL_PREFIX};
 pub(crate) use references::{
     REGENERATE_REFERENCE, Reference, characters as cast_references, regenerate_reference_job,
 };
+pub use render::SLOW_RENDER_RATIO;
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
 pub(crate) use visuals::{PlannedScene, motion_clip_cost, planned_scenes};
 
@@ -64,6 +71,14 @@ pub(crate) const ADVANCE: &str = "production.advance";
 /// The job kind that makes one Scene's still again at the Storyboard Gate.
 pub(crate) const REGENERATE_STILL: &str = "storyboard.regenerate_still";
 
+/// The job kind that writes every Scene Brief of a Production again at the
+/// Storyboard Gate.
+pub(crate) const REWRITE_BRIEFS: &str = "storyboard.rewrite_briefs";
+
+/// The job that makes the Operator's change to one Coded Scene (revise,
+/// regenerate, make a Title Card) while the Coded Scenes gate waits.
+pub(crate) const REVISE_SCENE: &str = "visuals.revise_scene";
+
 /// What a regeneration job at the Storyboard Gate makes again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Regeneration {
@@ -72,6 +87,9 @@ pub(crate) enum Regeneration {
     /// A new Character's reference (job [`REGENERATE_REFERENCE`], payload
     /// `character`).
     Reference,
+    /// Every Scene Brief of a coded Production (job [`REWRITE_BRIEFS`],
+    /// payload `production` again).
+    Briefs,
 }
 
 impl Regeneration {
@@ -79,6 +97,7 @@ impl Regeneration {
         match self {
             Regeneration::Still => REGENERATE_STILL,
             Regeneration::Reference => REGENERATE_REFERENCE,
+            Regeneration::Briefs => REWRITE_BRIEFS,
         }
     }
 
@@ -86,6 +105,7 @@ impl Regeneration {
         match self {
             Regeneration::Still => "scene",
             Regeneration::Reference => "character",
+            Regeneration::Briefs => "production",
         }
     }
 }
@@ -109,8 +129,12 @@ pub enum Step {
     /// Character References and one still per Scene, ending at the
     /// Storyboard Gate.
     Storyboard,
-    /// Cost estimate, Downgrade, and the visual of every Scene.
+    /// Cost estimate, Downgrade, and the visual of every Scene. For a coded
+    /// Niche: each Coded Scene written and previewed at 480p.
     Visuals,
+    /// Rendering every Coded Scene at full resolution; a generated Niche
+    /// passes at once.
+    Render,
     /// Background Music (and later Sound Effects).
     Music,
     /// Assembling the Final Video.
@@ -120,13 +144,14 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; 10] = [
         Step::Idea,
         Step::Story,
         Step::Recording,
         Step::Voices,
         Step::Storyboard,
         Step::Visuals,
+        Step::Render,
         Step::Music,
         Step::Assembly,
         Step::PublishKit,
@@ -136,9 +161,12 @@ impl Step {
     /// on the Operator's subscription (US 10): it calls only Claude, and
     /// YouTube, which costs no money. Such a step is never held by the
     /// Monthly Spending Limit then; a step that adds another paid call must
-    /// drop out of this list.
-    pub fn free_on_claude_subscription(self) -> bool {
+    /// drop out of this list. For a coded Niche (`coded`) Visuals and
+    /// Render join it: Claude writes the Coded Scenes and the rest is
+    /// rendered on this machine (spec #75, US 44).
+    pub fn free_on_claude_subscription(self, coded: bool) -> bool {
         matches!(self, Step::Idea | Step::Story | Step::PublishKit)
+            || (coded && matches!(self, Step::Visuals | Step::Render))
     }
 
     /// Whether every paid call the step makes is Penulisan, so it is free
@@ -146,6 +174,12 @@ impl Step {
     /// (Idea) stays on Claude, so it is not one of them.
     pub fn only_writes(self) -> bool {
         matches!(self, Step::Story | Step::PublishKit)
+    }
+
+    /// Whether the step's job may spend money, so the Monthly Spending
+    /// Limit holds it (a Dry Run's never does). Render calls no provider.
+    fn spends(self) -> bool {
+        self != Step::Render
     }
 
     /// Stable identifier, used in the database and job payloads.
@@ -157,6 +191,7 @@ impl Step {
             Step::Voices => "voices",
             Step::Storyboard => "storyboard",
             Step::Visuals => "visuals",
+            Step::Render => "render",
             Step::Music => "music",
             Step::Assembly => "assembly",
             Step::PublishKit => "publish_kit",
@@ -178,6 +213,7 @@ impl Step {
             Step::Voices => "Suara",
             Step::Storyboard => "Storyboard",
             Step::Visuals => "Visual Scene",
+            Step::Render => "Render",
             Step::Music => "Background Music",
             Step::Assembly => "Penggabungan",
             Step::PublishKit => "Publish Kit",
@@ -215,6 +251,8 @@ pub(crate) enum StepError {
     #[error("{0}")]
     Compositor(#[from] compositor::CompositorError),
     #[error("{0}")]
+    Render(#[from] renderer::RenderError),
+    #[error("{0}")]
     Studio(#[from] Error),
     /// The month's spending reached the Monthly Spending Limit before a
     /// paid call: the step stops without failing and waits in the queue.
@@ -230,6 +268,7 @@ impl StepError {
             StepError::Studio(Error::Database(_)) => true,
             StepError::Studio(Error::Internal(_))
             | StepError::Compositor(_)
+            | StepError::Render(_)
             | StepError::SpendingLimit => false,
         }
     }
@@ -385,21 +424,51 @@ impl Studio {
     /// or, with Penulisan on LLM Custom, the steps that only write
     /// ([`Step::only_writes`]).
     pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
-        let free: fn(Step) -> bool = if self.claude_backend().await? == ClaudeBackend::Subscription
+        let (free, coded): (fn(Step) -> bool, bool) = if self.claude_backend().await?
+            == ClaudeBackend::Subscription
         {
-            Step::free_on_claude_subscription
+            (|step| step.free_on_claude_subscription(false), true)
         } else if self.language_model(LanguageTask::Writing).await? == LanguageModel::CustomLlm {
-            Step::only_writes
+            (Step::only_writes, false)
         } else {
             return Ok(None);
         };
-        Ok(Some(queue::Unheld {
-            kind: ADVANCE.to_owned(),
-            payloads: Step::ALL
+        let mut payloads: Vec<serde_json::Value> = Step::ALL
+            .into_iter()
+            .filter(|step| free(*step))
+            .map(|step| serde_json::json!({ "step": step.slug() }))
+            .collect();
+        if coded {
+            // Visuals and Render of a coded Production are free too, but
+            // those of a generated one are not, so they are named by
+            // Production.
+            let steps: Vec<Step> = Step::ALL
                 .into_iter()
-                .filter(|step| free(*step))
-                .map(|step| serde_json::json!({ "step": step.slug() }))
-                .collect(),
+                .filter(|step| step.free_on_claude_subscription(true))
+                .filter(|step| !step.free_on_claude_subscription(false))
+                .collect();
+            let ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM productions WHERE visual_source = 'coded' AND step = ANY($1)",
+            )
+            .bind(
+                steps
+                    .iter()
+                    .map(|step| step.slug().to_owned())
+                    .collect::<Vec<_>>(),
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            for id in ids {
+                payloads.extend(
+                    steps
+                        .iter()
+                        .map(|step| serde_json::json!({ "production": id, "step": step.slug() })),
+                );
+            }
+        }
+        Ok(Some(queue::Unheld {
+            kinds: vec![ADVANCE.to_owned(), REVISE_SCENE.to_owned()],
+            payloads,
         }))
     }
 }
@@ -643,7 +712,7 @@ pub(crate) fn advance_job(
         serde_json::json!({ "production": production.get(), "step": step.slug() }),
         now,
     )
-    .spending(!dry_run)
+    .spending(!dry_run && step.spends())
 }
 
 /// The job that makes the still of `scene` again.
@@ -656,6 +725,41 @@ pub(crate) fn regenerate_still_job(
     NewJob::new(
         REGENERATE_STILL,
         serde_json::json!({ "production": production.get(), "scene": scene }),
+        now,
+    )
+    .spending(!dry_run)
+}
+
+/// The job that makes the pending change to Coded Scene `scene`. The
+/// payload names the Visuals step, so a coded Production's job runs on the
+/// Claude subscription even while spending is held (like its step).
+pub(crate) fn revise_scene_job(
+    production: ProductionId,
+    scene: i64,
+    dry_run: bool,
+    now: OffsetDateTime,
+) -> NewJob {
+    NewJob::new(
+        REVISE_SCENE,
+        serde_json::json!({
+            "production": production.get(),
+            "scene": scene,
+            "step": Step::Visuals.slug(),
+        }),
+        now,
+    )
+    .spending(!dry_run)
+}
+
+/// The job that writes every Scene Brief of `production` again.
+pub(crate) fn rewrite_briefs_job(
+    production: ProductionId,
+    dry_run: bool,
+    now: OffsetDateTime,
+) -> NewJob {
+    NewJob::new(
+        REWRITE_BRIEFS,
+        serde_json::json!({ "production": production.get() }),
         now,
     )
     .spending(!dry_run)
@@ -675,6 +779,7 @@ async fn run_step(step: Step, ctx: &StepContext<'_>) -> Result<StepOutcome, Step
         Step::Voices => voices::run(ctx).await,
         Step::Storyboard => storyboard::run(ctx).await,
         Step::Visuals => visuals::run(ctx).await,
+        Step::Render => render::run(ctx).await,
         Step::Music => music::run(ctx).await,
         Step::Assembly => assembly::run(ctx).await,
         Step::PublishKit => publish_kit::run(ctx).await,
@@ -703,10 +808,26 @@ impl Studio {
         }
 
         let now = self.clock.now();
-        let mut conn = self.pool.acquire().await?;
-        set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
-        resume_after_claude_limit(&mut conn, production, step).await?;
-        drop(conn);
+        let mut tx = self.pool.begin().await?;
+        if record.niche.style.visual_source.is_coded()
+            && coded_slot::takes_slot(step)
+            && !coded_slot::take(&mut tx, production).await?
+        {
+            return self.wait_for_coded_slot(job, tx, production, step).await;
+        }
+        set_step_state(&mut tx, production, step, StepState::Running, None, now).await?;
+        resume_after_claude_limit(&mut tx, production, step).await?;
+        // A turn that was waited for is no longer waited for.
+        sqlx::query(
+            "UPDATE production_steps SET detail = NULL \
+             WHERE production_id = $1 AND step = $2 AND detail = $3",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .bind(coded_slot::WAITING)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
 
         let dry_run = record.dry_run;
         let ctx = StepContext::new(
@@ -734,6 +855,45 @@ impl Studio {
                 self.step_failed(job, production, step, error, scene).await
             }
         }
+    }
+
+    /// Another coded Production is in Visuals or Render: the step waits for
+    /// its turn, and its job comes back in a moment without using an
+    /// attempt.
+    async fn wait_for_coded_slot(
+        &self,
+        job: &Job,
+        mut tx: Transaction<'static, Postgres>,
+        production: ProductionId,
+        step: Step,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let noted: bool = sqlx::query_scalar(
+            "SELECT COALESCE(detail = $3, false) FROM production_steps \
+             WHERE production_id = $1 AND step = $2",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .bind(coded_slot::WAITING)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !noted {
+            set_step_state(
+                &mut tx,
+                production,
+                step,
+                StepState::Pending,
+                Some(coded_slot::WAITING),
+                now,
+            )
+            .await?;
+            log_event(&mut tx, production, step, coded_slot::WAITING, now).await?;
+        }
+        let again = now + time::Duration::try_from(coded_slot::RECHECK).unwrap_or_default();
+        if Queue::defer(&mut tx, job, again, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     /// Stops `step` where the Claude subscription hit its usage limit
@@ -1024,6 +1184,7 @@ impl Studio {
         let result = match what {
             Regeneration::Still => storyboard::regenerate(&ctx, item).await,
             Regeneration::Reference => references::regenerate(&ctx, item).await,
+            Regeneration::Briefs => coded::rewrite_briefs(&ctx).await,
         };
         let error = match result {
             Ok(()) => return self.complete_job(job).await,
@@ -1055,6 +1216,7 @@ impl Studio {
             Regeneration::Reference => {
                 references::give_up(&mut tx, production, item, &message).await?
             }
+            Regeneration::Briefs => coded::give_up_rewrite(&mut tx, production, &message).await?,
         };
         log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
         if out_of_credit.is_some() {
@@ -1064,6 +1226,88 @@ impl Studio {
                 &mut tx,
                 production,
                 NotificationEvent::RegenerationOutOfCredit(note),
+                now,
+            )
+            .await?;
+        }
+        if Queue::fail(&mut tx, job, &message, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the job of an Operator's change to a Coded Scene: the Scene is
+    /// revised, written again or made a Title Card, and its 480p preview is
+    /// made again. The Production keeps waiting at the Coded Scenes gate. A
+    /// usage limit waits for the reset; a failure worth retrying retries;
+    /// one that will not go away puts the Scene back as it was and says why
+    /// in its history.
+    pub(crate) async fn revise_scene_now(&self, job: &Job) -> Result<(), Error> {
+        let production = job.payload["production"].as_i64().map(ProductionId::from);
+        let scene = job.payload["scene"].as_i64();
+        let (Some(production), Some(scene)) = (production, scene) else {
+            return self
+                .fail_job(job, "invalid visuals.revise_scene payload")
+                .await;
+        };
+        let Some(record) = self.production_record(production).await? else {
+            return self.complete_job(job).await;
+        };
+        let ctx = StepContext::new(
+            self,
+            record,
+            Step::Visuals,
+            self.retry_policy.retry_at(job, self.clock.now()).is_none(),
+        );
+        let error = match Box::pin(coded::revise(&ctx, scene)).await {
+            Ok(()) => return self.complete_job(job).await,
+            Err(StepError::SpendingLimit) => {
+                let mut conn = self.pool.acquire().await?;
+                Queue::release(&mut conn, job, self.clock.now()).await?;
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        let now = self.clock.now();
+        if let StepError::Provider(ProviderError {
+            usage_limit_until: Some(until),
+            account,
+            ..
+        }) = &error
+        {
+            let mut tx = self.pool.begin().await?;
+            crate::claude_settings::record_limit(&mut tx, *until, *account).await?;
+            let note = format!(
+                "Revisi Scene dijeda: kuota langganan Claude habis, lanjut otomatis pukul {} WIB",
+                crate::wib_clock(*until)
+            );
+            log_event(&mut tx, production, Step::Visuals, &note, now).await?;
+            if Queue::defer(&mut tx, job, *until, now).await? {
+                tx.commit().await?;
+            }
+            return Ok(());
+        }
+        let out_of_credit = self.step_credit_stop(&error, None).await?;
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
+        if let Some(run_at) = self.retry_at(job, &error, now) {
+            tracing::warn!(production = production.get(), scene, %message, "Coded Scene change failed; retrying");
+            let mut conn = self.pool.acquire().await?;
+            Queue::retry(&mut conn, job, &message, run_at, now).await?;
+            return Ok(());
+        }
+        tracing::error!(production = production.get(), scene, %message, "Coded Scene change failed");
+        if let Err(error) = coded::give_up_revision(&ctx, scene, &message).await {
+            tracing::error!(production = production.get(), scene, %error, "could not put the Scene back");
+        }
+        let mut tx = self.pool.begin().await?;
+        if out_of_credit.is_some() {
+            notify(
+                &mut tx,
+                production,
+                NotificationEvent::RegenerationOutOfCredit(message.clone()),
                 now,
             )
             .await?;
@@ -1121,7 +1365,9 @@ impl Studio {
         let row = sqlx::query(
             "SELECT p.niche_id, i.text AS idea, i.angle, i.evidence, p.dry_run, p.aspect_ratio, \
              p.duration_seconds, p.video_budget_cents, p.status, p.step, p.reopens, \
-             p.caption_style, p.narrator_voice_id, p.narrator_voice_name FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
+             p.caption_style, p.narrator_voice_id, p.narrator_voice_name, p.visual_source, \
+             p.coded_look FROM productions p LEFT JOIN ideas i ON i.id = p.idea_id \
+             WHERE p.id = $1",
         )
         .bind(id.get())
         .fetch_optional(&self.pool)
@@ -1138,6 +1384,14 @@ impl Studio {
         if let Some(voice) = crate::productions::narrator_voice(&row)? {
             niche.style.narrator_voice = Some(voice);
         }
+        // So is what the Production started with as its visual source: a
+        // Niche switched to coded or back changes only later Productions.
+        let visual_source: String = row.try_get("visual_source")?;
+        niche.style.visual_source = crate::VisualSource::from_slug(&visual_source)
+            .ok_or_else(|| Error::Internal(format!("unknown visual source {visual_source:?}")))?;
+        niche.style.coded_look = row
+            .try_get::<Option<sqlx::types::Json<renderer::look::CodedLook>>, _>("coded_look")?
+            .map_or_else(crate::default_coded_look, |look| look.0);
         let aspect_ratio: String = row.try_get("aspect_ratio")?;
         let duration_seconds: i32 = row.try_get("duration_seconds")?;
         let status: String = row.try_get("status")?;

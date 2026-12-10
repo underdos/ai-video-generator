@@ -1,11 +1,13 @@
 //! Screens from the pen.dev Screen Index (`YgVws`). One file per screen.
 
 mod api_key_list;
+mod coded_scenes_gate;
 mod final_video;
 mod idea_backlog;
 mod idea_gate;
 mod login;
 mod new_production;
+mod niche_assets_card;
 mod niche_characters;
 mod niche_editor;
 mod niche_list;
@@ -31,6 +33,7 @@ mod story_gate;
 mod storyboard_gate;
 mod teleprompter;
 
+pub use coded_scenes_gate::CodedScenesGate;
 pub use final_video::FinalVideo;
 pub use idea_backlog::IdeaBacklog;
 pub use idea_gate::IdeaGate;

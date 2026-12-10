@@ -56,7 +56,7 @@ fn chat_request(request: &QualityRequest, images: prompts::Images) -> ChatReques
     parts.push(Part::text(prompts::prompt(request, images)));
     ChatRequest {
         messages: vec![
-            ChatMessage::system(prompts::SYSTEM),
+            ChatMessage::system(prompts::system(&request.subject)),
             ChatMessage::user_parts(parts),
         ],
         response_format: Some(JsonSchema::new(prompts::NAME, prompts::schema())),

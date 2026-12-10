@@ -38,6 +38,19 @@ impl MasterKey {
         Self(Aes256Gcm::generate_key(OsRng))
     }
 
+    /// A key of its own for `purpose` (an HMAC key, say), so the master key
+    /// itself never signs anything. The same master key and purpose always
+    /// give the same bytes.
+    pub(crate) fn derive(&self, purpose: &str) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"ai-video-generator/derived-key/");
+        hash.update(purpose.as_bytes());
+        hash.update([0]);
+        hash.update(self.0.as_slice());
+        hash.finalize().into()
+    }
+
     /// The key as 64 lowercase hex characters, the form `from_hex` reads.
     pub fn to_hex(&self) -> String {
         self.0.iter().map(|b| format!("{b:02x}")).collect()

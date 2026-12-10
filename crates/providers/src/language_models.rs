@@ -25,8 +25,8 @@ use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{IdeaBrief, IdeaDraft};
 use crate::stand_in::Unavailable;
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
-    StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, SceneCode,
+    SceneCodeBrief, SceneCodeFix, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, KeyStore, Provider, ProviderError};
 
@@ -229,6 +229,33 @@ impl Writer for LanguageModels {
             let writer = self.route(LanguageTask::Writing, &self.writer).await?;
             writer.write_publish_kit(brief).await
         })
+    }
+
+    /// The Scene Briefs are writing (ADR-0008): Penulisan's model gets the
+    /// same prompt.
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        Box::pin(async move {
+            let writer = self.route(LanguageTask::Writing, &self.writer).await?;
+            writer.write_scene_briefs(brief).await
+        })
+    }
+
+    /// Scene code: always Claude, whatever Penulisan uses (ADR-0008).
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        self.writer.claude.write_scene_code(brief)
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        self.writer.claude.fix_scene_code(fix)
     }
 
     /// Riset: always Claude, whatever Penulisan uses.

@@ -55,6 +55,32 @@ pub trait Writer: Send + Sync + 'static {
         brief: &'a IdeaBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<IdeaDraft>>, ProviderError>>;
 
+    /// Writes a Scene Brief for every Scene of a coded Production, all in
+    /// one call so the Scenes flow into each other (spec #75). Returns one
+    /// draft per Scene, in the Scenes' order; an answer with another number
+    /// of drafts, a block of more than `brief.max_words` words, or a camera
+    /// move or Scene Kit part the brief does not list is retryable.
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>>;
+
+    /// Writes one Coded Scene's HTML from its Scene Brief (spec #75,
+    /// ADR-0009). Claude only: LLM Custom refuses it (ADR-0008). The answer
+    /// has HTML in it, or the call is retryable.
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>>;
+
+    /// Fixes (a Quality Check verdict) or revises (the Operator's
+    /// instruction) a Coded Scene: a stateless call that carries the
+    /// current HTML, never a resumed session. Claude only.
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>>;
+
     /// The adapter that writes on `model`, when this writer routes between
     /// language models ([`crate::language_models::LanguageModels`]): the
     /// caller that resolved the choice sends the call there. `None` for a
@@ -252,4 +278,138 @@ pub struct PublishKitDraft {
     pub description: String,
     /// Without the leading `#`.
     pub hashtags: Vec<String>,
+}
+
+/// Everything the writer needs to plan the Coded Scenes of a Production:
+/// its Story, the Coded Look, the Niche's assets, and what the Scene Kit
+/// offers (so the plan names only parts that exist).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneBriefsBrief {
+    /// The Production's Idea.
+    pub idea: String,
+    pub story_title: String,
+    /// ISO 639-1 code of the Story's language, which the on-screen words
+    /// are written in.
+    pub language: String,
+    /// The Niche's avoid-list.
+    pub avoid: Vec<String>,
+    /// In Story order.
+    pub scenes: Vec<BriefScene>,
+    /// The Niche's Coded Look in words: palette, font, background style and
+    /// camera energy.
+    pub look: String,
+    /// The Niche's uploaded assets, which a Brief may use.
+    pub assets: Vec<BriefAsset>,
+    /// The camera moves the Scene Kit has, by name.
+    pub cameras: Vec<String>,
+    /// The Scene Kit parts a Brief may name.
+    pub parts: Vec<BriefPart>,
+    /// The most blocks of on-screen words a Scene shows.
+    pub max_blocks: usize,
+    /// The most words in one block.
+    pub max_words: usize,
+}
+
+/// A Scene of the Story, as the Brief writer reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefScene {
+    /// A few words naming the Scene.
+    pub title: String,
+    /// What the Story says the Scene shows.
+    pub visual_description: String,
+    /// How long the Scene lasts: its voiced length.
+    pub duration_ms: u32,
+    /// `(speaker, text)` of each Line; the speaker is `None` for the
+    /// Narrator.
+    pub lines: Vec<(Option<String>, String)>,
+}
+
+/// A Scene Kit part and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefPart {
+    pub name: String,
+    pub description: String,
+}
+
+/// An asset of the Niche (logo, image, 3D model) with the Operator's
+/// description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefAsset {
+    pub name: String,
+    /// `logo`, `image`, `model`.
+    pub kind: String,
+    pub description: String,
+}
+
+/// A Scene Brief as the writer returned it, checked against the brief's
+/// limits: every name is one the brief listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneBriefDraft {
+    /// What the Scene shows and how it moves.
+    pub idea: String,
+    /// The on-screen words, one phrase per block.
+    pub blocks: Vec<String>,
+    /// One of the brief's camera moves.
+    pub camera: String,
+    /// Names of the brief's Scene Kit parts.
+    pub parts: Vec<String>,
+    /// The Character shown in symbolic form, by name, when the Scene has
+    /// one.
+    pub character: Option<String>,
+}
+
+/// Everything Claude needs to write one Coded Scene.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneCodeBrief {
+    /// What the Scene shows and how it moves.
+    pub idea: String,
+    /// The on-screen words, one phrase per block.
+    pub blocks: Vec<String>,
+    /// One camera move of the Scene Kit.
+    pub camera: String,
+    /// Names of the Scene Kit parts the Brief uses.
+    pub parts: Vec<String>,
+    /// The Character shown in symbolic form, by name.
+    pub character: Option<String>,
+    /// ISO 639-1 code of the on-screen words' language.
+    pub language: String,
+    /// The Scene's length: its voiced length, exactly (ADR-0004).
+    pub duration_seconds: f64,
+    /// The Format's frame size.
+    pub width: u32,
+    pub height: u32,
+    /// The Niche's Coded Look in words.
+    pub look: String,
+    /// The Production's style module (JS text) every Scene imports.
+    pub style_module: String,
+    /// The Scene Kit's API reference.
+    pub kit_reference: String,
+    /// The Niche's uploaded assets the Scene may use.
+    pub assets: Vec<BriefAsset>,
+}
+
+/// The HTML of a Coded Scene, and Claude's note on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneCode {
+    pub html: String,
+    pub notes: String,
+}
+
+/// What a Coded Scene needs changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SceneFeedback {
+    /// Why the Scene failed its check, one problem per entry (the Quality
+    /// Check's verdict, page errors, lint findings).
+    Defects(Vec<String>),
+    /// The Operator's instruction for a revision.
+    Instruction(String),
+}
+
+/// A Coded Scene to fix or revise.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneCodeFix {
+    pub brief: SceneCodeBrief,
+    /// The Scene as it is now.
+    pub html: String,
+    pub feedback: SceneFeedback,
 }
