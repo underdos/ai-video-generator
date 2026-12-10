@@ -25,7 +25,7 @@ web = { path = "crates/web", default-features = false }
 # Third party
 aes-gcm = "0.10"
 anyhow = "1"
-argon2 = "0.5"
+argon2 = "0.6"
 base64 = "0.22"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
