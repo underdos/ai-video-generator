@@ -104,6 +104,7 @@ pub use operator_access::{
     PasswordChanged, PasswordReset, SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
 pub use out_of_credit::OutOfCredit;
+pub use pipeline::SLOW_RENDER_RATIO;
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,

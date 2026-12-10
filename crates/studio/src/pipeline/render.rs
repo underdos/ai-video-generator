@@ -22,7 +22,7 @@ use crate::AssetKind;
 
 /// A coded Production renders at [`REDUCED_SHORT_SIDE`] when the last one's
 /// ratio was above this.
-pub(crate) const SLOW_RENDER_RATIO: f64 = 10.0;
+pub const SLOW_RENDER_RATIO: f64 = 10.0;
 pub(crate) const FULL_SHORT_SIDE: u32 = 1080;
 pub(crate) const REDUCED_SHORT_SIDE: u32 = 720;
 

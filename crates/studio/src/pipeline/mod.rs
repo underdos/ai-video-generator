@@ -58,6 +58,7 @@ pub(crate) use publish_kit::{PUBLISH_KIT_FILE, THUMBNAIL_PREFIX};
 pub(crate) use references::{
     REGENERATE_REFERENCE, Reference, characters as cast_references, regenerate_reference_job,
 };
+pub use render::SLOW_RENDER_RATIO;
 pub(crate) use storyboard::{VOICE_TRACK, still_request};
 pub(crate) use visuals::{PlannedScene, motion_clip_cost, planned_scenes};
 

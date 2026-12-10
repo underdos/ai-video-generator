@@ -123,6 +123,9 @@ pub struct RenderStatus {
     pub previous_ratio: Option<f64>,
     /// A render of this Production waits for the one render slot.
     pub waiting: bool,
+    /// About how long the Scenes still to render will take: their
+    /// duration times the ratio (this Production's, else the previous one).
+    pub estimate: Option<std::time::Duration>,
     pub scenes: Vec<RenderSceneStatus>,
 }
 
@@ -155,14 +158,15 @@ impl Studio {
                 .map(|aspect| aspect.frame_size_at(side))
         });
         let rows = sqlx::query(
-            "SELECT position, title_card, coded_clip_asset IS NOT NULL AS rendered, render_ratio \
-             FROM scenes WHERE production_id = $1 ORDER BY position",
+            "SELECT position, duration_ms, title_card, coded_clip_asset IS NOT NULL AS rendered, \
+             render_ratio FROM scenes WHERE production_id = $1 ORDER BY position",
         )
         .bind(id.get())
         .fetch_all(&self.pool)
         .await?;
         let live = self.render_live.get(id);
         let mut scenes = Vec::with_capacity(rows.len());
+        let mut remaining = 0.0_f64;
         for row in &rows {
             let number = u32::try_from(row.try_get::<i32, _>("position")? + 1).unwrap_or(0);
             let ratio: Option<f64> = row.try_get("render_ratio")?;
@@ -181,14 +185,30 @@ impl Studio {
                 (false, true, None) => RenderSceneState::TitleCard,
                 (false, false, None) => RenderSceneState::Queued,
             };
+            let seconds =
+                f64::from(row.try_get::<Option<i32>, _>("duration_ms")?.unwrap_or(0)) / 1000.0;
+            remaining += match state {
+                RenderSceneState::Done { .. } | RenderSceneState::TitleCard => 0.0,
+                RenderSceneState::Rendering { frame, frames } if frames > 0 => {
+                    seconds * (1.0 - f64::from(frame) / f64::from(frames))
+                }
+                _ => seconds,
+            };
             scenes.push(RenderSceneStatus { number, state });
         }
+        let ratio: Option<f64> = production.try_get("render_ratio")?;
+        let previous_ratio: Option<f64> = production.try_get("render_basis_ratio")?;
+        let estimate = ratio
+            .or(previous_ratio)
+            .filter(|_| remaining > 0.0)
+            .map(|ratio| std::time::Duration::from_secs_f64(remaining * ratio));
         Ok(Some(RenderStatus {
             short_side,
             size,
-            ratio: production.try_get("render_ratio")?,
-            previous_ratio: production.try_get("render_basis_ratio")?,
+            ratio,
+            previous_ratio,
             waiting: live.is_some_and(|live| live.waiting),
+            estimate,
             scenes,
         }))
     }
