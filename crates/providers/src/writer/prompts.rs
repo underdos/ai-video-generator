@@ -832,8 +832,10 @@ fn scene_code_system(brief: &SceneCodeBrief) -> String {
          the import map, GSAP from `./vendor/gsap.min.js`, and the fonts from \
          `./vendor/fonts.css`. Imports come only from `./vendor/`, `./kit/` and `./style.js`. \
          No other URL of any kind, no CDN, no remote image, no font but the Look's.\n\
-         - Niche assets (logo, images, `.glb` models) are the files named in the request, \
-         loaded by their relative file name.\n\
+         - Niche assets (logo, images, `.glb` models) are the files named in the request. Load \
+         one only by the exact path `./assets/<name>` (for example `./assets/logo.png`); name \
+         only assets from that list, because the renderer serves a Scene just the assets it \
+         names and aborts any other request. Use an asset only where it fits the Brief.\n\
          - Set `window.DURATION` to the Scene's length in seconds, exactly as given, and define \
          `window.seek = (t) => ...` where `t` is in seconds from 0 to DURATION. `seek(t)` is a \
          pure function of `t`: it positions every object, the camera and a paused GSAP timeline \
@@ -897,7 +899,7 @@ fn scene_code_prompt(brief: &SceneCodeBrief) -> String {
          The channel's Coded Look: {look}\n\n\
          The style module the Scene imports as `style` (./style.js, generated; do not \
          copy it):\n```js\n{style}\n```\n\n\
-         The channel's assets you may use, by file name:\n{assets}",
+         The channel's assets you may use, as `./assets/<name>`:\n{assets}",
         seconds = brief.duration_seconds,
         width = brief.width,
         height = brief.height,

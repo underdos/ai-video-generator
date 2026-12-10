@@ -136,7 +136,7 @@ pub(super) async fn make(
         size,
         ctx.production.niche.settings.language.code(),
         &ctx.production.niche.style.coded_look,
-        Vec::new(),
+        ctx.studio.brief_assets(ctx.production.niche.id).await?,
     );
     let mut html = match &scene.html {
         Some(_) => Some(tokio::fs::read_to_string(ctx.asset_path(&key)).await?),
@@ -291,7 +291,8 @@ async fn check(
         .map(|finding| finding.message)
         .collect();
     let (width, height) = RenderRequest::new(ctx.asset_path(key), size.0, size.1).preview_size();
-    let request = RenderRequest::new(ctx.asset_path(key), width, height);
+    let request = RenderRequest::new(ctx.asset_path(key), width, height)
+        .with_assets(ctx.studio.scene_render_assets(scene.id.into()).await?);
     let samples = match renderer.samples(&request).await {
         Ok(samples) => samples,
         // The Scene itself is broken: Claude gets the reason, and the
@@ -402,6 +403,11 @@ async fn store_html(
         .bind(scene.id)
         .bind(key)
         .execute(&mut *tx)
+        .await?;
+    // The assets the code names: what the renderer serves it and what the
+    // delete warning reads.
+    ctx.studio
+        .record_scene_assets(&mut *tx, scene.id.into(), ctx.production.niche.id, html)
         .await?;
     Ok(())
 }

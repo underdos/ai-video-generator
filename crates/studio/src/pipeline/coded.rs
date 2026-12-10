@@ -122,7 +122,7 @@ async fn new_briefs(
         &settings.avoid_list,
         story,
         look,
-        Vec::new(),
+        ctx.studio.brief_assets(ctx.production.niche.id).await?,
     );
     let billed = ctx
         .paid_writer()
@@ -305,7 +305,8 @@ pub(super) async fn visuals(ctx: &StepContext<'_>) -> Result<StepOutcome, StepEr
         let key = preview_key(scene.id);
         let output = ctx.asset_path(&key);
         ctx.studio.assets.prepare(&output).await?;
-        let request = RenderRequest::new(ctx.asset_path(&html_key), width, height);
+        let request = RenderRequest::new(ctx.asset_path(&html_key), width, height)
+            .with_assets(ctx.studio.scene_render_assets(scene.id.into()).await?);
         let made = renderer.preview(&request, &output).await?;
         let mut tx = ctx.begin().await?;
         ctx.record_asset(&mut tx, &key, AssetKind::Working).await?;

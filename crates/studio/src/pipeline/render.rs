@@ -201,6 +201,7 @@ async fn render_once(
     let (production, number) = (ctx.production.id, scene.number);
     live.start(production, number);
     let request = RenderRequest::new(ctx.asset_path(html_key), width, height)
+        .with_assets(ctx.studio.scene_render_assets(scene.id.into()).await?)
         .with_progress(move |event| live.event(production, number, event));
     Ok(renderer.render(&request, &output).await?)
 }

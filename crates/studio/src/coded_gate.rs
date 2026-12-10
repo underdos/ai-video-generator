@@ -181,6 +181,9 @@ impl Studio {
         if !self.scene_preview_token_valid(production, scene, token) {
             return Err(ScenePreviewRefusal::Forbidden);
         }
+        if let Some(name) = file.strip_prefix("assets/") {
+            return self.scene_preview_asset(production, scene, name).await;
+        }
         let key = match file {
             "scene.html" => sqlx::query_scalar::<_, Option<String>>(
                 "SELECT coded_asset FROM scenes WHERE id = $1 AND production_id = $2",
@@ -211,6 +214,41 @@ impl Studio {
             } else {
                 "text/html; charset=utf-8"
             },
+        })
+    }
+
+    /// The Niche asset `name`, if the Scene's code names it (`assets/<name>`
+    /// next to the signed page); any other asset is not found.
+    async fn scene_preview_asset(
+        &self,
+        production: ProductionId,
+        scene: SceneId,
+        name: &str,
+    ) -> Result<ScenePreviewFile, ScenePreviewRefusal> {
+        let belongs: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM scenes WHERE id = $1 AND production_id = $2")
+                .bind(scene.get())
+                .bind(production.get())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "could not look up a Coded Scene");
+                    ScenePreviewRefusal::NotFound
+                })?;
+        if belongs.is_none() {
+            return Err(ScenePreviewRefusal::NotFound);
+        }
+        let assets = self.scene_assets(scene).await.map_err(|error| {
+            tracing::error!(%error, "could not look up a Scene's assets");
+            ScenePreviewRefusal::NotFound
+        })?;
+        let (_, path) = assets
+            .into_iter()
+            .find(|(asset, _)| asset == name)
+            .ok_or(ScenePreviewRefusal::NotFound)?;
+        Ok(ScenePreviewFile {
+            path,
+            content_type: crate::niche_assets::content_type(name),
         })
     }
 
