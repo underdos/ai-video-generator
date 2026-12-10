@@ -114,7 +114,14 @@ UI copy is in Bahasa Indonesia. US numbers refer to the user stories in spec iss
 | S8-01 | `taBso` | Pengaturan · API Keys · Runware & LLM Custom | #64: 1–3, 11–13 |
 | S8-02 | `BtCy5` | Pengaturan · Claude & LLM · Model per Tugas | #64: 14–17, 21 |
 | S8-03 | `u1dxVa` | Niche Editor · Model Runware | #64: 4–6, 10 |
+| S9-01 | `w3nkX` | Niche Editor · Visual Coded (sumber visual `dVV4A`, Coded Look `FU0L5`, Aset Niche `WYQWo`) | #75: 1–13 |
+| S9-02 | `Ymg6C` | Storyboard Gate · Scene Brief | #75: 14–19 |
+| S9-03 | `dS7zm` | Coded Scenes Gate · Live Preview & Revisi | #75: 29–36, 38 |
+| S9-04 | `KuEzO` | Produksi · Render Coded Scene | #75: 26, 39–42, 44 |
+| S9-05 | `I2vTSL` | Telegram · Preview Coded Scenes | #75: 37 |
 
 Spec #41 also edited two Spec 1 screens in place: S1-04 (`HqoXy`) gained the Azure Speech key row (`G9P7V`) and a Claude tab, and S1-11 (`gycBB`) shows each Line's delivery note. There is no S6-03; the Azure row lives on S1-04.
+
+Spec #75 (Coded Scenes) edited S2-04 (`dRqvB`) in place: it gained a Coded Scenes Gate card (`cmLO1`, #75: 36). The Screen Index gained Slice 9 (`BQq2h`). The S9 screens draw the live Scene preview, the Coded Look samples and the Telegram previews as placeholder shapes; at runtime they are Claude's rendered Scenes.
 
 Image slots (style presets, storyboard stills, thumbnails, Character References) are dark red gradient placeholders, because AI image generation in pen.dev returned empty results. At runtime they show generated content anyway.
