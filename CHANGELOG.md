@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.0](https://github.com/underdos/ai-video-generator/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### Features
+
+* **app,web:** signed sandboxed Scene routes and the Coded Scenes gate page ([#81](https://github.com/underdos/ai-video-generator/issues/81)) ([66e3882](https://github.com/underdos/ai-video-generator/commit/66e3882488ac131ed71f835cd011751db7b490fe))
+* **providers:** Claude writes and fixes Coded Scene code ([#84](https://github.com/underdos/ai-video-generator/issues/84)) ([f6cd62a](https://github.com/underdos/ai-video-generator/commit/f6cd62a76a6b71fdcdeb4faaa3f6cb47cb55f4a1))
+* **providers:** TelegramApi sendVideo with the 50 MB bot upload limit ([#85](https://github.com/underdos/ai-video-generator/issues/85)) ([ff2428f](https://github.com/underdos/ai-video-generator/commit/ff2428f6f638fd314c37bbab4d66e818f0ddf33d))
+* **renderer:** render a Coded Scene to MP4 offline in headless Chromium ([#76](https://github.com/underdos/ai-video-generator/issues/76)) ([8bdd0c5](https://github.com/underdos/ai-video-generator/commit/8bdd0c5f4ae886cf549f14196bc9515673564852))
+* **renderer:** serve only the Niche assets a Scene names ([#83](https://github.com/underdos/ai-video-generator/issues/83)) ([d4a7aa5](https://github.com/underdos/ai-video-generator/commit/d4a7aa5743e98bc9b89acef9418feb4fe9570bbb))
+* **scene-kit:** Scene Kit, Coded Look, style module, templates and public vendor routes ([#77](https://github.com/underdos/ai-video-generator/issues/77)) ([f659a89](https://github.com/underdos/ai-video-generator/commit/f659a892d1810e9d4736140ac8193d425a8a2654))
+* **studio,renderer:** Render step picks 720 px after a slow render, retries, downgrades to a Title Card ([#82](https://github.com/underdos/ai-video-generator/issues/82)) ([ce3a7bc](https://github.com/underdos/ai-video-generator/commit/ce3a7bcda6842fabbf417d6861d35259ae7a72bb))
+* **studio,telegram:** 480p Coded Scene previews and Setujui semua ([#85](https://github.com/underdos/ai-video-generator/issues/85)) ([e859194](https://github.com/underdos/ai-video-generator/commit/e85919436abc164b93f47edb4e0b41d793e4e3c4))
+* **studio:** Autopilot Title Card warning in Telegram; migration for its kind ([#85](https://github.com/underdos/ai-video-generator/issues/85)) ([183d3ef](https://github.com/underdos/ai-video-generator/commit/183d3ef4c425d3b6c9ee15091f011734f79dec7b))
+* **studio:** Claude call limit, Coded Scene Capability, unheld coded Visuals, one coded Production at a time ([#86](https://github.com/underdos/ai-video-generator/issues/86)) ([3524203](https://github.com/underdos/ai-video-generator/commit/352420393e35d29800dd23622566c321170dacc0))
+* **studio:** Claude writes Coded Scenes; the Quality Check fixes them or Downgrades to a Title Card ([#84](https://github.com/underdos/ai-video-generator/issues/84)) ([813312c](https://github.com/underdos/ai-video-generator/commit/813312c0e07df6278168ed8b2bd2d9e6f0bd0312))
+* **studio:** coded Niche Production: Scene Briefs, Coded Scenes, Render step ([#78](https://github.com/underdos/ai-video-generator/issues/78)) ([7ac1e64](https://github.com/underdos/ai-video-generator/commit/7ac1e64a1c46e04309f0d10e849672016fa365f6))
+* **studio:** Coded Scenes gate after Visuals: approve all, Autopilot, signed Scene paths ([#81](https://github.com/underdos/ai-video-generator/issues/81)) ([1d67506](https://github.com/underdos/ai-video-generator/commit/1d67506971ce08445fe9ebdc9b65980b3c54cc35))
+* **studio:** Niche asset library with upload limits and delete warning ([#83](https://github.com/underdos/ai-video-generator/issues/83)) ([ff59d63](https://github.com/underdos/ai-video-generator/commit/ff59d6316023f6ae16de35bae460bce82e3b8206))
+* **studio:** per-Scene revise, regenerate and Title Card at the Coded Scenes gate, reopen of a coded Production ([#87](https://github.com/underdos/ai-video-generator/issues/87)) ([660d204](https://github.com/underdos/ai-video-generator/commit/660d204e1e055d97ea89002c6ca26eef19f812b8))
+* **studio:** per-video estimate of a coded Niche; switch tests ([#79](https://github.com/underdos/ai-video-generator/issues/79)) ([e044fe2](https://github.com/underdos/ai-video-generator/commit/e044fe2d31abd26aebadfcd72471edece97cda38))
+* **studio:** Scene Briefs written by Claude, reviewed at the Storyboard gate ([#80](https://github.com/underdos/ai-video-generator/issues/80)) ([9b6600a](https://github.com/underdos/ai-video-generator/commit/9b6600a872706fe3127894f05a4a2ec8c47a6666))
+* **studio:** Scenes name Niche assets: Claude is told the list, renderer and signed route serve only those named ([#83](https://github.com/underdos/ai-video-generator/issues/83)) ([4737cf4](https://github.com/underdos/ai-video-generator/commit/4737cf428f880088b1147d75b11e9758b7c4705e))
+* **web,app:** Aset Niche card with upload route, delete warning ([#83](https://github.com/underdos/ai-video-generator/issues/83)) ([f82e495](https://github.com/underdos/ai-video-generator/commit/f82e4959cbaf46f6b9303c4bc2fb14592b27acec))
+* **web:** Render card on the Production page: frames, ratio, resolution, queue note ([#82](https://github.com/underdos/ai-video-generator/issues/82)) ([af2f4d0](https://github.com/underdos/ai-video-generator/commit/af2f4d012aa1e3d7d524a2b73e3c29865005f04a))
+* **web:** Revision Panel and per-Scene Claude call counts at the Coded Scenes gate ([#87](https://github.com/underdos/ai-video-generator/issues/87)) ([d25c647](https://github.com/underdos/ai-video-generator/commit/d25c64733bb6a1620e57cfb92646dcc0f40a4d13))
+* **web:** Sumber visual and Coded Look cards with a live sample in the Niche editor ([#79](https://github.com/underdos/ai-video-generator/issues/79)) ([bdea3d6](https://github.com/underdos/ai-video-generator/commit/bdea3d6f6631c1344022dd38b7a49fdeffa6d840))
+* **web:** the Production page shows each Coded Scene's state and a Title Card's reason ([#84](https://github.com/underdos/ai-video-generator/issues/84)) ([586b123](https://github.com/underdos/ai-video-generator/commit/586b1230469ebbae8ce2e1e676fbca6d13dcc493))
+
+
+### Bug Fixes
+
+* reuse the coded-aware pipeline strip after merging [#80](https://github.com/underdos/ai-video-generator/issues/80); clippy ([#81](https://github.com/underdos/ai-video-generator/issues/81)) ([5c9f1cf](https://github.com/underdos/ai-video-generator/commit/5c9f1cf6c3bc1a11a35e53b3f8a41390fcda7b86))
+* **studio:** do not tell Claude about .glb assets until a Scene can load one ([#83](https://github.com/underdos/ai-video-generator/issues/83)) ([d32d7dd](https://github.com/underdos/ai-video-generator/commit/d32d7dd2ff600944a600ccc2b0903f08b19c57b2))
+* **web:** drop the duplicated 'Scene N:' prefix in Coded Scenes gate rows ([#81](https://github.com/underdos/ai-video-generator/issues/81)) ([d65670c](https://github.com/underdos/ai-video-generator/commit/d65670c4079589a17e901b11d500bf333c23ad6c))
+
 ## [0.3.0](https://github.com/underdos/ai-video-generator/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
