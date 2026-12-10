@@ -111,6 +111,17 @@ mod convert {
     use super::{CodedSceneView, CodedScenesView};
     use crate::productions::media_url;
 
+    /// The Brief's idea without a leading `Scene 3:` (the row shows the
+    /// number itself).
+    fn short_title(title: &str, number: u32) -> String {
+        let prefix = format!("Scene {number}:");
+        title
+            .strip_prefix(&prefix)
+            .unwrap_or(title)
+            .trim()
+            .to_owned()
+    }
+
     /// `0:09`
     fn clock(duration: Duration) -> String {
         let seconds = (duration.as_millis() + 500) / 1000;
@@ -144,7 +155,7 @@ mod convert {
                 .map(|scene| CodedSceneView {
                     scene_id: scene.id.get(),
                     number: scene.number,
-                    title: scene.title.clone(),
+                    title: short_title(&scene.title, scene.number),
                     duration: clock(scene.duration),
                     seconds: scene.duration.as_secs_f64(),
                     title_card: scene.title_card,
