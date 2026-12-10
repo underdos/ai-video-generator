@@ -5,9 +5,12 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::{short_niche, studio, work_through_gates, work_through_gates_until};
+use providers::telegram::{Button, Chat, StandInTelegram};
 use studio::{
-    CodedScenesGateError, GateMode, NicheId, NicheStyle, ProductionId, ProductionStatus,
+    ChatLink, CodedScenesGateError, GateMode, NicheId, NicheStyle, ProductionId, ProductionStatus,
     ReviewGateSettings, StartProduction, Step, StepState, Studio, VisualSource,
 };
 
@@ -204,5 +207,47 @@ async fn the_coded_scenes_gate_mode_is_saved_with_the_niche() {
         saved.mode(studio::Gate::CodedScenes),
         GateMode::Autopilot,
         "the gate reads it"
+    );
+}
+
+#[tokio::test]
+async fn telegram_tells_the_operator_a_coded_production_waits_with_a_link_to_the_gate() {
+    let mut harness = studio().await;
+    let telegram = StandInTelegram::new();
+    harness.studio = harness
+        .studio
+        .clone()
+        .with_telegram(Arc::new(telegram.clone()));
+    let studio = &harness.studio;
+    let chat = Chat {
+        id: 51_234_567,
+        private: true,
+        name: "Rina Operator".into(),
+    };
+    let code = studio.telegram_link_code().await.unwrap().code;
+    assert_eq!(
+        studio.link_telegram_chat(&chat, &code).await.unwrap(),
+        ChatLink::Linked
+    );
+    studio
+        .set_telegram_web_url("https://studio.example.com")
+        .await
+        .unwrap();
+    let niche = coded_niche(studio).await;
+    let id = studio.start_production(dry_run(niche)).await.unwrap();
+
+    work_through_gates_until(studio, id, Some(Step::Visuals)).await;
+    studio.deliver_notifications().await.unwrap();
+
+    let message = telegram.sent().pop().expect("a message was sent").message;
+    assert_eq!(message.title, "🎬 Coded Scenes Gate menunggu");
+    assert!(message.lines[0].contains("Coded Scene"), "{message:?}");
+    assert_eq!(message.buttons.len(), 1, "{message:?}");
+    assert_eq!(
+        message.buttons[0],
+        vec![Button::Link {
+            label: "Putar Scene di web ↗".into(),
+            url: format!("https://studio.example.com/produksi/{}/coded", id.get()),
+        }]
     );
 }
