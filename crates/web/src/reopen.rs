@@ -303,6 +303,9 @@ mod convert {
             ReopenError::LineNotFound => "Line itu tidak ada di Produksi ini.",
             ReopenError::EmptyLine => "Teks Line tidak boleh kosong.",
             ReopenError::NoCaptions => "Niche ini tidak memakai Captions.",
+            ReopenError::CodedLines => {
+                "Line Produksi Coded Scenes tidak bisa diubah: Scene-nya ditulis untuk durasinya."
+            }
             ReopenError::Studio(_) => "Terjadi kesalahan di server.",
         }
         .to_owned()
