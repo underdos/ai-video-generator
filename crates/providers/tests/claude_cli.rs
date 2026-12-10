@@ -19,8 +19,8 @@ use providers::keys::ProviderEndpoints;
 use providers::quality::{QualityChecker, QualityRequest, QualitySubject};
 use providers::research::{TrendBrief, TrendSource};
 use providers::writer::{
-    BeatBrief, BriefAsset, BriefPart, BriefScene, PublishKitBrief, SceneBriefsBrief, StoryBrief,
-    Writer,
+    BeatBrief, BriefAsset, BriefPart, BriefScene, PublishKitBrief, SceneBriefsBrief,
+    SceneCodeBrief, SceneCodeFix, SceneFeedback, StoryBrief, Writer,
 };
 use providers::{
     AccountKey, BoxFuture, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError,
@@ -737,4 +737,184 @@ async fn briefs_that_break_the_limits_are_retryable() {
         assert!(error.retryable, "{what}: {error}");
         assert!(error.message.contains("Scene Briefs"), "{what}: {error}");
     }
+}
+
+fn scene_code_brief() -> SceneCodeBrief {
+    SceneCodeBrief {
+        idea: "Tiga kristal naik dari lantai gelap dan menyatu".into(),
+        blocks: vec!["JEMBATAN INI".into(), "RUNTUH TIGA KALI".into()],
+        camera: "push".into(),
+        parts: vec!["shapes".into(), "particles".into()],
+        character: Some("Pak Darmo".into()),
+        language: "id".into(),
+        duration_seconds: 9.4,
+        width: 1080,
+        height: 1920,
+        look: "Palet: latar #0b1020, utama #7c5cff. Font Inter.".into(),
+        style_module: "export const look = { name: 'STYLE-MODULE-MARK' };".into(),
+        kit_reference: "# Scene Kit\nKIT-REFERENCE-MARK".into(),
+        assets: vec![BriefAsset {
+            name: "logo.svg".into(),
+            kind: "logo".into(),
+            description: "Logo kanal, lingkaran biru".into(),
+        }],
+    }
+}
+
+#[tokio::test]
+async fn scene_code_is_one_sonnet_call_with_no_tools_and_the_contract_in_the_prompt() {
+    let fake = FakeClaude::answering(&recorded("scene_code_ok.json"));
+
+    let billed = fake
+        .cli(Some(TOKEN))
+        .write_scene_code(&scene_code_brief())
+        .await
+        .unwrap();
+
+    assert!(
+        billed.value.html.contains("window.DURATION = 9.4"),
+        "{}",
+        billed.value.html
+    );
+    assert_eq!(
+        billed.value.notes,
+        "Kristal naik satu per satu, kamera push."
+    );
+    assert_eq!(billed.provider, Provider::ClaudeSubscription);
+    assert_eq!(billed.cost, Cost::ZERO);
+    assert_eq!(billed.estimate, Some(Cost::from_micros(61_400)));
+
+    assert_eq!(fake.arg("--model").as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(fake.arg("--effort").as_deref(), Some("medium"));
+    assert_eq!(fake.arg("--tools").as_deref(), Some(""));
+    assert!(
+        !fake.args().iter().any(|arg| arg == "--resume"),
+        "no session is ever resumed"
+    );
+    let schema: Value = serde_json::from_str(&fake.arg("--json-schema").unwrap()).unwrap();
+    assert_eq!(
+        schema["required"],
+        serde_json::json!(["html", "notes"]),
+        "{schema}"
+    );
+    assert_eq!(schema.pointer("/properties/html/type").unwrap(), "string");
+
+    // The scene contract (ADR-0009) and the kit reference are in the system
+    // prompt: what is the same for every Scene.
+    let system = fake.arg("--system-prompt").unwrap();
+    for text in [
+        "./vendor/",
+        "window.DURATION",
+        "window.seek",
+        "requestAnimationFrame",
+        "Math.random",
+        "bottom 28%",
+        "0.7 s",
+        "0.5 s",
+        "60k triangles",
+        "KIT-REFERENCE-MARK",
+    ] {
+        assert!(system.contains(text), "{text} missing from:\n{system}");
+    }
+    // The Brief, the length, the Format, the style module and the assets are
+    // in the request.
+    let prompt = fake.read("stdin");
+    for text in [
+        "Tiga kristal naik dari lantai gelap dan menyatu",
+        "JEMBATAN INI",
+        "RUNTUH TIGA KALI",
+        "push",
+        "shapes",
+        "Pak Darmo",
+        "9.4 seconds",
+        "1080x1920",
+        "STYLE-MODULE-MARK",
+        "logo.svg",
+        "Logo kanal",
+        "Bahasa Indonesia",
+    ] {
+        assert!(prompt.contains(text), "{text} missing from:\n{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn scene_code_without_structured_output_is_retryable() {
+    let fake = FakeClaude::answering(&recorded("no_structured_output.json"));
+
+    let error = fake
+        .cli(Some(TOKEN))
+        .write_scene_code(&scene_code_brief())
+        .await
+        .unwrap_err();
+
+    assert!(error.retryable, "{error}");
+    assert!(error.message.contains("structured_output"), "{error}");
+}
+
+#[tokio::test]
+async fn an_empty_scene_code_answer_is_retryable() {
+    let mut answer: Value = serde_json::from_str(&recorded("scene_code_ok.json")).unwrap();
+    answer["structured_output"]["html"] = Value::String("  ".into());
+    let fake = FakeClaude::answering(&answer.to_string());
+
+    let error = fake
+        .cli(Some(TOKEN))
+        .write_scene_code(&scene_code_brief())
+        .await
+        .unwrap_err();
+
+    assert!(error.retryable, "{error}");
+}
+
+#[tokio::test]
+async fn a_fix_is_a_stateless_call_that_carries_the_html_and_the_verdict() {
+    let fake = FakeClaude::answering(&recorded("scene_code_ok.json"));
+    let fix = SceneCodeFix {
+        brief: scene_code_brief(),
+        html: "<html>CURRENT-HTML-MARK</html>".into(),
+        feedback: SceneFeedback::Defects(vec![
+            "Quality Check: teks terpotong di sisi kanan".into(),
+            "Galat halaman: ReferenceError: foo is not defined".into(),
+        ]),
+    };
+
+    let billed = fake.cli(Some(TOKEN)).fix_scene_code(&fix).await.unwrap();
+
+    assert!(billed.value.html.contains("window.seek"));
+    assert_eq!(fake.arg("--model").as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(fake.arg("--tools").as_deref(), Some(""));
+    assert!(!fake.args().iter().any(|arg| arg == "--resume"));
+    assert!(
+        fake.args()
+            .iter()
+            .any(|arg| arg == "--no-session-persistence")
+    );
+    let system = fake.arg("--system-prompt").unwrap();
+    assert!(system.contains("KIT-REFERENCE-MARK"), "{system}");
+    let prompt = fake.read("stdin");
+    for text in [
+        "<html>CURRENT-HTML-MARK</html>",
+        "teks terpotong di sisi kanan",
+        "ReferenceError: foo is not defined",
+        "Tiga kristal naik dari lantai gelap dan menyatu",
+        "9.4 seconds",
+    ] {
+        assert!(prompt.contains(text), "{text} missing from:\n{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn a_revision_carries_the_operators_instruction() {
+    let fake = FakeClaude::answering(&recorded("scene_code_ok.json"));
+    let fix = SceneCodeFix {
+        brief: scene_code_brief(),
+        html: "<html>CURRENT-HTML-MARK</html>".into(),
+        feedback: SceneFeedback::Instruction("kamera lebih pelan".into()),
+    };
+
+    fake.cli(Some(TOKEN)).fix_scene_code(&fix).await.unwrap();
+
+    let prompt = fake.read("stdin");
+    assert!(prompt.contains("kamera lebih pelan"), "{prompt}");
+    assert!(prompt.contains("CURRENT-HTML-MARK"), "{prompt}");
 }

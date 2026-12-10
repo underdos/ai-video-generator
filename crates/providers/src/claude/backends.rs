@@ -11,8 +11,8 @@ use crate::keys::ProviderEndpoints;
 use crate::quality::{QualityChecker, QualityRequest, Verdict};
 use crate::research::{IdeaBrief, IdeaDraft, TrendBrief, TrendSource, TrendSourceKind, Trends};
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, StoryBrief,
-    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, SceneCode,
+    SceneCodeBrief, SceneCodeFix, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, KeyStore, ProviderError};
 
@@ -127,6 +127,20 @@ impl Writer for ClaudeBackends {
         brief: &'a SceneBriefsBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
         switch!(self, writer, write_scene_briefs(brief))
+    }
+
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        switch!(self, writer, write_scene_code(brief))
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        switch!(self, writer, fix_scene_code(fix))
     }
 
     fn propose_ideas<'a>(

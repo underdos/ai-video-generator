@@ -65,6 +65,22 @@ pub trait Writer: Send + Sync + 'static {
         brief: &'a SceneBriefsBrief,
     ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>>;
 
+    /// Writes one Coded Scene's HTML from its Scene Brief (spec #75,
+    /// ADR-0009). Claude only: LLM Custom refuses it (ADR-0008). The answer
+    /// has HTML in it, or the call is retryable.
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>>;
+
+    /// Fixes (a Quality Check verdict) or revises (the Operator's
+    /// instruction) a Coded Scene: a stateless call that carries the
+    /// current HTML, never a resumed session. Claude only.
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>>;
+
     /// The adapter that writes on `model`, when this writer routes between
     /// language models ([`crate::language_models::LanguageModels`]): the
     /// caller that resolved the choice sends the call there. `None` for a
@@ -340,4 +356,60 @@ pub struct SceneBriefDraft {
     /// The Character shown in symbolic form, by name, when the Scene has
     /// one.
     pub character: Option<String>,
+}
+
+/// Everything Claude needs to write one Coded Scene.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneCodeBrief {
+    /// What the Scene shows and how it moves.
+    pub idea: String,
+    /// The on-screen words, one phrase per block.
+    pub blocks: Vec<String>,
+    /// One camera move of the Scene Kit.
+    pub camera: String,
+    /// Names of the Scene Kit parts the Brief uses.
+    pub parts: Vec<String>,
+    /// The Character shown in symbolic form, by name.
+    pub character: Option<String>,
+    /// ISO 639-1 code of the on-screen words' language.
+    pub language: String,
+    /// The Scene's length: its voiced length, exactly (ADR-0004).
+    pub duration_seconds: f64,
+    /// The Format's frame size.
+    pub width: u32,
+    pub height: u32,
+    /// The Niche's Coded Look in words.
+    pub look: String,
+    /// The Production's style module (JS text) every Scene imports.
+    pub style_module: String,
+    /// The Scene Kit's API reference.
+    pub kit_reference: String,
+    /// The Niche's uploaded assets the Scene may use.
+    pub assets: Vec<BriefAsset>,
+}
+
+/// The HTML of a Coded Scene, and Claude's note on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneCode {
+    pub html: String,
+    pub notes: String,
+}
+
+/// What a Coded Scene needs changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SceneFeedback {
+    /// Why the Scene failed its check, one problem per entry (the Quality
+    /// Check's verdict, page errors, lint findings).
+    Defects(Vec<String>),
+    /// The Operator's instruction for a revision.
+    Instruction(String),
+}
+
+/// A Coded Scene to fix or revise.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneCodeFix {
+    pub brief: SceneCodeBrief,
+    /// The Scene as it is now.
+    pub html: String,
+    pub feedback: SceneFeedback,
 }
