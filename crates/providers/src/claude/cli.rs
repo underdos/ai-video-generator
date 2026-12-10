@@ -726,7 +726,7 @@ impl QualityChecker for ClaudeCli {
                 .ask(Call {
                     model: &self.light_model.model,
                     effort: "low",
-                    system: crate::quality::prompts::SYSTEM,
+                    system: crate::quality::prompts::system(&request.subject),
                     prompt,
                     schema: crate::quality::prompts::schema(),
                     tools: Tools::ReadOwnFiles,

@@ -12,6 +12,7 @@ mod cast;
 mod character_references;
 mod claude_settings;
 mod clock;
+mod coded_scenes;
 mod custom_llm;
 mod dashboard;
 mod final_video;
@@ -62,6 +63,7 @@ pub use claude_settings::{
     ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, LanguageModelError, wib_clock,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use coded_scenes::{CodedSceneReport, CodedSceneState};
 pub use compositor::Compositor;
 pub use custom_llm::CustomLlmFields;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};

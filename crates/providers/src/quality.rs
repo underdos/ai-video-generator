@@ -34,19 +34,28 @@ pub trait QualityChecker: Send + Sync + 'static {
 }
 
 /// Which kind of Scene visual is judged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QualitySubject {
     /// A still, shown with slow camera motion (an Animated Still).
     Still,
     /// A Motion Clip, judged by frames sampled from it in playing order.
     MotionClip,
+    /// A Coded Scene (spec #75), judged by 3 frames sampled from its
+    /// animation at 25, 50 and 75 %, in playing order.
+    CodedScene {
+        /// What went wrong in the page while it was sampled (uncaught
+        /// exceptions and `console.error`s), each once.
+        page_errors: Vec<String>,
+        /// What the lint found in its HTML. Any finding fails the Scene.
+        lint: Vec<String>,
+    },
 }
 
 /// One visual to judge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QualityRequest {
     pub subject: QualitySubject,
-    /// What the Scene should show.
+    /// What the Scene should show (a Coded Scene's Brief).
     pub visual_description: String,
     /// The Niche's visual style; may be empty.
     pub style: String,

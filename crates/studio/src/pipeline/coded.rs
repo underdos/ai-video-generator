@@ -5,8 +5,10 @@
 //!   stills, and no Character References. The Briefs are stored on the
 //!   Scenes; the gate shows them.
 //! - **Visuals** ([`visuals`]): the style module of the Niche's Coded Look,
-//!   then per Scene its Coded Scene (a Scene Kit template filled from the
-//!   Brief, as long as the Scene's audio, ADR-0004) and a 480p preview.
+//!   then per Scene its Coded Scene (as long as the Scene's audio, ADR-0004:
+//!   written by Claude from the Brief, checked and fixed, or Downgraded to a
+//!   Title Card, see [`coded_scene`]; a Dry Run starts from a Scene Kit
+//!   template) and a 480p preview.
 //! - **Render** ([`render`]): every Scene at the Format's full resolution.
 //!
 //! Files are Working Files under the Production's `coded/` folder:
@@ -16,12 +18,13 @@
 //! again skips what is recorded. Nothing here calls a paid provider.
 
 use providers::{Billed, Capability};
-use renderer::templates::{Template, scene_html};
 use renderer::{PageReport, RenderRequest, Renderer};
 use sqlx::Row;
 
+use super::coded_scene;
 use super::gates::{self, Gate};
 use super::{StepContext, StepError, StepOutcome};
+use crate::coded_scenes::CodedSceneState;
 use crate::scene_brief::{self, SceneBrief, StoryScene};
 use crate::{AssetKind, Error, Studio};
 
@@ -230,20 +233,22 @@ pub(super) async fn give_up_rewrite(
 }
 
 /// A Scene of a coded Production, as Visuals and Render need it.
-struct CodedScene {
-    id: i64,
-    number: u32,
-    seconds: f64,
-    brief: Option<SceneBrief>,
-    html: Option<String>,
+pub(super) struct CodedScene {
+    pub(super) id: i64,
+    pub(super) number: u32,
+    pub(super) seconds: f64,
+    pub(super) brief: Option<SceneBrief>,
+    pub(super) html: Option<String>,
     preview: Option<String>,
     clip: Option<String>,
+    pub(super) state: CodedSceneState,
+    pub(super) fixes: u32,
 }
 
 async fn coded_scenes(ctx: &StepContext<'_>) -> Result<Vec<CodedScene>, StepError> {
     let rows = sqlx::query(
         "SELECT id, position, duration_ms, brief, coded_asset, coded_preview_asset, \
-         coded_clip_asset FROM scenes WHERE production_id = $1 ORDER BY position",
+         coded_clip_asset, coded_state, coded_fixes FROM scenes WHERE production_id = $1 ORDER BY position",
     )
     .bind(ctx.production.id.get())
     .fetch_all(ctx.pool())
@@ -260,6 +265,10 @@ async fn coded_scenes(ctx: &StepContext<'_>) -> Result<Vec<CodedScene>, StepErro
                 html: row.try_get("coded_asset")?,
                 preview: row.try_get("coded_preview_asset")?,
                 clip: row.try_get("coded_clip_asset")?,
+                state: CodedSceneState::from_slug(
+                    row.try_get::<Option<String>, _>("coded_state")?.as_deref(),
+                ),
+                fixes: u32::try_from(row.try_get::<i32, _>("coded_fixes")?).unwrap_or(0),
             })
         })
         .collect()
@@ -288,27 +297,7 @@ pub(super) async fn visuals(ctx: &StepContext<'_>) -> Result<StepOutcome, StepEr
     let scenes = coded_scenes(ctx).await?;
     for scene in &scenes {
         ctx.at_scene(scene.number);
-        let html_key = match &scene.html {
-            Some(key) => key.clone(),
-            None => {
-                let brief = scene.brief.as_ref().ok_or_else(|| {
-                    internal(format!("Scene {} has no Scene Brief", scene.number))
-                })?;
-                let fill = brief.fill(scene.seconds);
-                let html = scene_html(Template::pick(&fill), &fill, look);
-                let key = scene_key(scene.id);
-                let mut tx = ctx.begin().await?;
-                ctx.store_asset(&mut tx, &key, AssetKind::Working, html.as_bytes())
-                    .await?;
-                sqlx::query("UPDATE scenes SET coded_asset = $2 WHERE id = $1")
-                    .bind(scene.id)
-                    .bind(&key)
-                    .execute(&mut *tx)
-                    .await?;
-                tx.commit().await?;
-                key
-            }
-        };
+        let html_key = coded_scene::make(ctx, &renderer, scene, (width, height)).await?;
         if scene.preview.is_some() {
             continue;
         }

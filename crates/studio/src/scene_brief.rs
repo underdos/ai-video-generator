@@ -9,7 +9,9 @@
 //! reads the answer); the Operator edits the words of one Brief at the
 //! Storyboard Gate ([`checked_words`]) or has all of them written again.
 
-use providers::writer::{BriefAsset, BriefPart, BriefScene, SceneBriefDraft, SceneBriefsBrief};
+use providers::writer::{
+    BriefAsset, BriefPart, BriefScene, SceneBriefDraft, SceneBriefsBrief, SceneCodeBrief,
+};
 use renderer::look::CodedLook;
 pub use renderer::templates::{CameraMove, KitPart};
 use renderer::templates::{Character, FigureKind, MAX_BLOCKS, MAX_WORDS, SceneFill};
@@ -125,7 +127,7 @@ fn slug<T: Serialize>(value: &T) -> String {
 
 /// The Look in words, for the Brief writer: colours, font, background style
 /// and camera energy.
-fn look_description(look: &CodedLook) -> String {
+pub(crate) fn look_description(look: &CodedLook) -> String {
     let palette = &look.palette;
     format!(
         "- palette: background {}, primary {}, accent {}, text {}\n- font: {}\n- background: {}\n\
@@ -179,6 +181,46 @@ pub(crate) fn briefs_request(
         max_blocks: MAX_BLOCKS,
         max_words: MAX_WORDS,
     }
+}
+
+/// What Claude is asked to write one Coded Scene from `brief`: the Scene's
+/// length (its voiced length), the Format's frame size, the Look, the
+/// style module every Scene of the Production imports, the Scene Kit's
+/// API reference, and the Niche's assets.
+pub(crate) fn code_request(
+    brief: &SceneBrief,
+    seconds: f64,
+    size: (u32, u32),
+    language: &str,
+    look: &CodedLook,
+    assets: Vec<BriefAsset>,
+) -> SceneCodeBrief {
+    SceneCodeBrief {
+        idea: brief.idea.clone(),
+        blocks: brief.blocks.clone(),
+        camera: slug(&brief.camera),
+        parts: brief.parts.iter().map(slug).collect(),
+        character: brief.character.as_ref().map(|c| c.name.clone()),
+        language: language.to_owned(),
+        duration_seconds: seconds,
+        width: size.0,
+        height: size.1,
+        look: look_description(look),
+        style_module: renderer::look::style_module(look),
+        kit_reference: renderer::kit::API_REFERENCE.to_owned(),
+        assets,
+    }
+}
+
+/// What the Quality Check is told the Scene should show: the Brief's idea,
+/// its words and its camera move.
+pub(crate) fn quality_description(brief: &SceneBrief) -> String {
+    format!(
+        "{}\nOn-screen words, one after another: {}\nCamera move: {}",
+        brief.idea.trim(),
+        brief.blocks.join(" / "),
+        slug(&brief.camera),
+    )
 }
 
 /// The Briefs of the writer's answer: its names read as the kit's camera

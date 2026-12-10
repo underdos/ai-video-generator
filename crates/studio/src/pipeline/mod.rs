@@ -16,6 +16,7 @@
 
 mod assembly;
 mod coded;
+mod coded_scene;
 mod gates;
 mod idea;
 mod music;
