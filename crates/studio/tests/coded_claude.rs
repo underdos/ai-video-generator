@@ -174,7 +174,7 @@ async fn a_scene_that_passes_is_ready_after_one_call() {
     assert!(
         ledger
             .iter()
-            .any(|e| e.charge.capability == Capability::Quality)
+            .any(|e| e.charge.capability == Capability::CodedScene)
     );
 }
 

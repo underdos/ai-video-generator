@@ -909,6 +909,7 @@ mod convert {
             Capability::SoundEffects => "Sound Effect",
             Capability::Quality => "Quality Check",
             Capability::Alignment => "Penyelarasan take",
+            Capability::CodedScene => "Coded Scene",
         };
         let who = match provider {
             Provider::Anthropic => "Claude",

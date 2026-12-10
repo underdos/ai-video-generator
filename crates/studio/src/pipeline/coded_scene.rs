@@ -5,6 +5,13 @@
 //! still fails is Downgraded to a Title Card (a Scene Kit template that
 //! shows the Brief's words, no Claude call) and flagged.
 //!
+//! A Production makes at most [`CALLS_PER_SCENE`] x its Scenes automatic
+//! Claude calls (writing, fixing, Quality Checks; a call that failed counts,
+//! one the usage limit turned away does not), so one bad video cannot eat
+//! the subscription: past that, the Scene at hand and every Scene after it
+//! become Title Cards flagged "batas panggilan Claude" (US 27). The
+//! Operator's revisions are not automatic and not counted (#87).
+//!
 //! The Scene's state, fix count, call count and reasons are on its row, so
 //! the Production page follows the loop and a step run again resumes it:
 //! the HTML on disk is the latest code, and a Scene that is `ready` or a
@@ -26,6 +33,79 @@ use crate::{AssetKind, Error};
 
 /// How many times Claude fixes a Scene after a failed check.
 pub(super) const MAX_FIXES: u32 = 2;
+
+/// Automatic Claude calls a Production may make per Scene: the first code,
+/// its Quality Check and two fixes with their checks.
+pub const CALLS_PER_SCENE: u32 = 6;
+
+/// What the Claude call limit says about the Production now.
+struct CallBudget {
+    used: u32,
+    limit: u32,
+}
+
+impl CallBudget {
+    /// The Production's calls so far against Scenes x [`CALLS_PER_SCENE`].
+    /// A Dry Run never calls Claude, so it has no limit.
+    async fn of(ctx: &StepContext<'_>) -> Result<Self, StepError> {
+        let (used, scenes): (i64, i64) = sqlx::query_as(
+            "SELECT COALESCE(sum(coded_calls), 0)::BIGINT, count(*) FROM scenes \
+             WHERE production_id = $1",
+        )
+        .bind(ctx.production.id.get())
+        .fetch_one(ctx.pool())
+        .await?;
+        Ok(Self {
+            used: u32::try_from(used).unwrap_or(u32::MAX),
+            limit: if ctx.production.dry_run {
+                u32::MAX
+            } else {
+                u32::try_from(scenes)
+                    .unwrap_or(u32::MAX)
+                    .saturating_mul(CALLS_PER_SCENE)
+            },
+        })
+    }
+
+    fn reached(&self) -> bool {
+        self.used >= self.limit
+    }
+
+    fn note(&self) -> String {
+        format!(
+            "batas panggilan Claude: {} dari {} panggilan terpakai",
+            self.used, self.limit
+        )
+    }
+}
+
+/// Counts a Claude call the Scene is about to make, before it is made.
+async fn count_call(ctx: &StepContext<'_>, scene: &CodedScene) -> Result<(), StepError> {
+    sqlx::query("UPDATE scenes SET coded_calls = coded_calls + 1 WHERE id = $1")
+        .bind(scene.id)
+        .execute(ctx.pool())
+        .await?;
+    Ok(())
+}
+
+/// Passes on the result of a counted Claude call. A call the usage limit
+/// turned away used no quota, so it is not counted (it is made again after
+/// the reset).
+async fn settle_call<T>(
+    ctx: &StepContext<'_>,
+    scene: &CodedScene,
+    result: Result<T, providers::ProviderError>,
+) -> Result<T, StepError> {
+    if let Err(error) = &result
+        && error.usage_limit_until.is_some()
+    {
+        sqlx::query("UPDATE scenes SET coded_calls = coded_calls - 1 WHERE id = $1")
+            .bind(scene.id)
+            .execute(ctx.pool())
+            .await?;
+    }
+    Ok(result?)
+}
 
 /// Writes, checks and fixes the Coded Scene `scene` until it is ready or a
 /// Title Card; returns the key of its HTML.
@@ -66,8 +146,22 @@ pub(super) async fn make(
     loop {
         let current = match html.take() {
             Some(html) => html,
-            None => first_code(ctx, scene, brief, &ask, &key).await?,
+            None => {
+                let budget = CallBudget::of(ctx).await?;
+                if budget.reached() {
+                    downgrade(ctx, scene, brief, &key, &budget.note()).await?;
+                    return Ok(key);
+                }
+                first_code(ctx, scene, brief, &ask, &key).await?
+            }
         };
+        if ctx.production.niche.style.quality_check.enabled {
+            let budget = CallBudget::of(ctx).await?;
+            if budget.reached() {
+                downgrade(ctx, scene, brief, &key, &budget.note()).await?;
+                return Ok(key);
+            }
+        }
         set_state(ctx, scene, CodedSceneState::Checking).await?;
         let problems = check(ctx, renderer, scene, brief, &key, size).await?;
         if problems.is_empty() {
@@ -93,7 +187,14 @@ pub(super) async fn make(
         ))
         .await?;
         if fixes >= MAX_FIXES {
-            downgrade(ctx, scene, brief, &key, &reason, fixes).await?;
+            let note = format!("Gagal diperiksa setelah {fixes} perbaikan: {reason}");
+            downgrade(ctx, scene, brief, &key, &note).await?;
+            return Ok(key);
+        }
+        let budget = CallBudget::of(ctx).await?;
+        if budget.reached() {
+            let note = format!("{}. Pemeriksaan terakhir: {reason}", budget.note());
+            downgrade(ctx, scene, brief, &key, &note).await?;
             return Ok(key);
         }
         set_state(ctx, scene, CodedSceneState::Fixing).await?;
@@ -102,30 +203,26 @@ pub(super) async fn make(
             html: current,
             feedback: SceneFeedback::Defects(problems),
         };
-        let billed = ctx
-            .paid(Provider::Anthropic)
-            .await?
-            .writer
-            .fix_scene_code(&fix)
-            .await?;
+        let billed = {
+            let paid = ctx.paid(Provider::Anthropic).await?;
+            count_call(ctx, scene).await?;
+            settle_call(ctx, scene, paid.writer.fix_scene_code(&fix).await).await?
+        };
         fixes += 1;
         let mut tx = ctx.begin().await?;
         ctx.charge(
             &mut tx,
-            Capability::Writing,
+            Capability::CodedScene,
             &billed,
             "Coded Scene · perbaiki",
         )
         .await?;
         store_html(ctx, &mut tx, scene, &key, &billed.value.html).await?;
-        sqlx::query(
-            "UPDATE scenes SET coded_fixes = $2, coded_calls = coded_calls + 1, \
-             coded_state = 'checking' WHERE id = $1",
-        )
-        .bind(scene.id)
-        .bind(i32::try_from(fixes).unwrap_or(i32::MAX))
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE scenes SET coded_fixes = $2, coded_state = 'checking' WHERE id = $1")
+            .bind(scene.id)
+            .bind(i32::try_from(fixes).unwrap_or(i32::MAX))
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         ctx.log(format!(
             "Scene {} · diperbaiki ({fixes}/{MAX_FIXES})",
@@ -155,20 +252,20 @@ async fn first_code(
         return Ok(html);
     }
     set_state(ctx, scene, CodedSceneState::Writing).await?;
-    let billed = ctx
-        .paid(Provider::Anthropic)
-        .await?
-        .writer
-        .write_scene_code(ask)
-        .await?;
+    let billed = {
+        let paid = ctx.paid(Provider::Anthropic).await?;
+        count_call(ctx, scene).await?;
+        settle_call(ctx, scene, paid.writer.write_scene_code(ask).await).await?
+    };
     let mut tx = ctx.begin().await?;
-    ctx.charge(&mut tx, Capability::Writing, &billed, "Coded Scene · tulis")
-        .await?;
+    ctx.charge(
+        &mut tx,
+        Capability::CodedScene,
+        &billed,
+        "Coded Scene · tulis",
+    )
+    .await?;
     store_html(ctx, &mut tx, scene, key, &billed.value.html).await?;
-    sqlx::query("UPDATE scenes SET coded_calls = coded_calls + 1 WHERE id = $1")
-        .bind(scene.id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     ctx.log(format!("Scene {} · kode ditulis Claude", scene.number))
         .await?;
@@ -238,19 +335,19 @@ async fn check(
                 })
                 .collect(),
         };
-        let billed = ctx.paid_quality().await?.quality.check(&request).await?;
+        let billed = {
+            let paid = ctx.paid_quality().await?;
+            count_call(ctx, scene).await?;
+            settle_call(ctx, scene, paid.quality.check(&request).await).await?
+        };
         let mut tx = ctx.begin().await?;
         ctx.charge(
             &mut tx,
-            Capability::Quality,
+            Capability::CodedScene,
             &billed,
             "Coded Scene · Quality Check",
         )
         .await?;
-        sqlx::query("UPDATE scenes SET coded_calls = coded_calls + 1 WHERE id = $1")
-            .bind(scene.id)
-            .execute(&mut *tx)
-            .await?;
         tx.commit().await?;
         let Billed { value: verdict, .. } = billed;
         if !verdict.passed {
@@ -271,12 +368,10 @@ async fn downgrade(
     scene: &CodedScene,
     brief: &SceneBrief,
     key: &str,
-    reason: &str,
-    fixes: u32,
+    note: &str,
 ) -> Result<(), StepError> {
     let look = &ctx.production.niche.style.coded_look;
     let html = scene_html(Template::TitleCard, &brief.fill(scene.seconds), look);
-    let note = format!("Gagal diperiksa setelah {fixes} perbaikan: {reason}");
     let mut tx = ctx.begin().await?;
     store_html(ctx, &mut tx, scene, key, &html).await?;
     sqlx::query(
@@ -284,7 +379,7 @@ async fn downgrade(
          WHERE id = $1",
     )
     .bind(scene.id)
-    .bind(&note)
+    .bind(note)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
