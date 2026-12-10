@@ -87,7 +87,7 @@ The making of exactly one **Final Video** from one chosen **Idea**, carrying its
 _Avoid_: Project, job, run, episode
 
 **Working Files**:
-The intermediate files of a **Production** (voices per **Line**, stills, **Motion Clips**), kept for a limited time after the **Final Video** is made so the Production can be reopened cheaply.
+The intermediate files of a **Production** (voices per **Line**, stills, **Motion Clips**, **Coded Scenes**), kept for a limited time after the **Final Video** is made so the Production can be reopened cheaply.
 _Avoid_: Temp files, intermediates, cache
 
 **Dry Run**:
@@ -95,7 +95,7 @@ A **Production** made entirely with stand-in providers, which spends nothing and
 _Avoid_: Test mode, mock run, simulation
 
 **Storyboard**:
-The planned look of every **Scene**, shown as one still per **Scene**, before any **Motion Clip** is generated.
+The planned look of every **Scene**, shown as one still per **Scene** before any **Motion Clip** is generated, or as one **Scene Brief** per **Scene** before any **Coded Scene** is written.
 _Avoid_: Preview, mockup
 
 **Motion Clip**:
@@ -106,6 +106,26 @@ _Avoid_: AI video, generated clip
 A **Scene** visual produced from one generated image with added camera motion.
 _Avoid_: Ken Burns clip, slideshow
 
+**Coded Scene**:
+A **Scene** visual that Claude writes as animation code and the app renders itself, so it costs no money. A **Niche** uses either Coded Scenes for every **Scene** or generated visuals.
+_Avoid_: Three.js clip, code video, HTML scene
+
+**Scene Brief**:
+The written plan of one **Coded Scene**: its visual idea, on-screen words, camera movement, and the **Scene Kit** parts it uses. It stands in for the still in the **Storyboard**.
+_Avoid_: Scene prompt, shot list
+
+**Scene Kit**:
+The app's fixed set of ready-made animation parts (camera moves, text reveals, materials, particles, entrances and exits) that **Coded Scenes** are built from.
+_Avoid_: Template library, components
+
+**Coded Look**:
+The visual style a **Niche** gives its **Coded Scenes**: palette, font, background style, and camera energy.
+_Avoid_: Theme, style preset
+
+**Title Card**:
+A **Scene** visual of the **Scene**'s key words on a moving background, built from the **Scene Kit** without Claude. It is what a **Coded Scene** is **Downgraded** to.
+_Avoid_: Fallback scene, placeholder
+
 **Video Budget**:
 The spending limit of one **Production**, which decides how many **Scenes** become **Motion Clips** instead of **Animated Stills**.
 _Avoid_: Cost cap, quota
@@ -115,7 +135,7 @@ The global spending ceiling across all **Niches** in a calendar month; reaching 
 _Avoid_: Global budget, cap
 
 **Downgrade**:
-Turning a planned **Motion Clip** into an **Animated Still**, to stay within the **Video Budget** or after a failed **Quality Check**.
+Turning a planned **Motion Clip** into an **Animated Still**, to stay within the **Video Budget** or after a failed **Quality Check**; or turning a **Coded Scene** that keeps failing its **Quality Check** into a **Title Card**.
 _Avoid_: Fallback, degrade
 
 **Quality Check**:
@@ -149,7 +169,7 @@ _Avoid_: Metadata, SEO pack
 ### Control
 
 **Review Gate**:
-A pause where the **Operator** approves, edits, or rejects an **Idea**, a **Story**, or a **Storyboard** before production continues.
+A pause where the **Operator** approves, edits, or rejects an **Idea**, a **Story**, a **Storyboard**, or a **Production**'s **Coded Scenes** before production continues.
 _Avoid_: Checkpoint, approval step
 
 **Recording Gate**:
