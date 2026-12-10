@@ -601,6 +601,7 @@ fn Gate(
                         >
                             {rows}
                         </ul>
+                        {view! {
                         <RevisionPanel
                             production=id
                             scenes
@@ -609,6 +610,8 @@ fn Gate(
                             call_limit
                             refresh
                         />
+                        }
+                            .into_any()}
                     </section>
                 </div>
             </main>
@@ -709,6 +712,7 @@ fn RevisionPanel(
                     <ul class="flex w-full flex-col gap-[6px]">{rows}</ul>
                 </div>
             }
+                .into_any()
         })
     };
     view! {
@@ -732,6 +736,7 @@ fn RevisionPanel(
                     value=instruction
                     placeholder="Mis. kamera lebih pelan, warna latar biru"
                 />
+                {view! {
                 <div data-pencil-id="B0NyZe" class="flex w-full flex-wrap items-center gap-[8px]">
                     <form on:submit=move |ev| {
                         ev.prevent_default();
@@ -797,6 +802,8 @@ fn RevisionPanel(
                         </Button>
                     </form>
                 </div>
+                }
+                    .into_any()}
             </div>
             <p data-pencil-id="ufPd1" class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
                 {hint}
