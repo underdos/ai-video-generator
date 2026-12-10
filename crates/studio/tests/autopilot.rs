@@ -97,6 +97,7 @@ async fn review_gate_settings_are_kept_per_niche() {
         idea: GateMode::Autopilot,
         story: GateMode::Autopilot,
         storyboard: GateMode::Manual,
+        coded_scenes: GateMode::Autopilot,
         idea_backlog_days: 3,
         novelty_threshold: 65,
     };

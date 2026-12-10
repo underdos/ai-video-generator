@@ -279,11 +279,14 @@ async fn downgrade(
     let note = format!("Gagal diperiksa setelah {fixes} perbaikan: {reason}");
     let mut tx = ctx.begin().await?;
     store_html(ctx, &mut tx, scene, key, &html).await?;
-    sqlx::query("UPDATE scenes SET coded_state = 'title_card', coded_note = $2 WHERE id = $1")
-        .bind(scene.id)
-        .bind(&note)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE scenes SET coded_state = 'title_card', coded_note = $2, title_card = true \
+         WHERE id = $1",
+    )
+    .bind(scene.id)
+    .bind(&note)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     ctx.log(format!("Scene {} · jadi Title Card: {note}", scene.number))
         .await?;

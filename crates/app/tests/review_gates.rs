@@ -42,6 +42,7 @@ async fn the_review_gate_tab_shows_each_gates_mode_and_the_research_settings() {
                 idea: GateMode::Autopilot,
                 story: GateMode::Autopilot,
                 storyboard: GateMode::Manual,
+                coded_scenes: GateMode::Autopilot,
                 idea_backlog_days: 3,
                 novelty_threshold: 55,
             },
@@ -55,21 +56,27 @@ async fn the_review_gate_tab_shows_each_gates_mode_and_the_research_settings() {
     let html = reply.body;
     assert!(html.contains(r#"data-pencil-id="dRqvB""#), "{html}");
     assert!(html.contains("Horor Urban Legend"));
-    for gate in ["Idea Gate", "Story Gate", "Storyboard Gate"] {
+    for gate in [
+        "Idea Gate",
+        "Story Gate",
+        "Storyboard Gate",
+        "Coded Scenes Gate",
+    ] {
         assert!(html.contains(gate), "{gate}");
     }
-    // Idea and Story on Autopilot, Storyboard on Manual: one pressed
-    // segment per gate.
+    // Idea, Story and Coded Scenes on Autopilot, Storyboard on Manual: one
+    // pressed segment per gate.
     let pressed: Vec<&str> = html
         .split("<button")
         .skip(1)
         .filter(|tag| tag.contains(r#"aria-pressed="true""#))
         .filter_map(|tag| tag.split("</button>").next())
         .collect();
-    assert_eq!(pressed.len(), 3, "{pressed:?}");
+    assert_eq!(pressed.len(), 4, "{pressed:?}");
     assert!(pressed[0].contains("Autopilot"));
     assert!(pressed[1].contains("Autopilot"));
     assert!(pressed[2].contains("Manual"));
+    assert!(pressed[3].contains("Autopilot"));
     assert!(html.contains("Autopilot tetap berhenti untuk keputusan biaya"));
     // The fields fill in from the page's data on hydration.
     assert!(html.contains("Kedaluwarsa Cadangan Ide (hari)"));
@@ -114,6 +121,7 @@ async fn saving_the_review_gate_tab_reaches_studio() {
         "idea_autopilot": true,
         "story_autopilot": false,
         "storyboard_autopilot": true,
+        "coded_scenes_autopilot": true,
         "idea_backlog_days": "2",
         "novelty_threshold": "60",
     });
@@ -128,6 +136,7 @@ async fn saving_the_review_gate_tab_reaches_studio() {
             idea: GateMode::Autopilot,
             story: GateMode::Manual,
             storyboard: GateMode::Autopilot,
+            coded_scenes: GateMode::Autopilot,
             idea_backlog_days: 2,
             novelty_threshold: 60,
         }

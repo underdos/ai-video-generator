@@ -12,8 +12,8 @@ use db::testing::TestDb;
 use providers::Providers;
 use providers::stand_in::StandInQuality;
 use studio::{
-    AssetStore, NicheSettings, NicheStyle, ProductionStatus, StartProduction, Step, StepState,
-    Studio, VisualSource,
+    AssetStore, NicheSettings, NicheStyle, ProductionStatus, StartProduction, Step, Studio,
+    VisualSource,
 };
 
 #[tokio::test]
@@ -61,11 +61,7 @@ async fn the_detail_page_lists_each_coded_scene_with_its_state_and_a_title_cards
         .unwrap();
     loop {
         let production = studio.production(id).await.unwrap().unwrap();
-        let visuals_done = production
-            .steps
-            .iter()
-            .any(|s| s.step == Step::Visuals && s.state == StepState::Done);
-        if visuals_done {
+        if (production.status, production.step) == (ProductionStatus::Waiting, Step::Visuals) {
             break;
         }
         match (production.status, production.step) {

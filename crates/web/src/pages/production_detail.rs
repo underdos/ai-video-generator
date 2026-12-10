@@ -14,7 +14,8 @@ use crate::niche_style::SETTINGS_PATH;
 use crate::productions::{
     BudgetAnswer, BudgetChoice, BudgetPauseView, CodedSceneView, DecideBudget, FailureView,
     PRODUCTIONS_PATH, ProductionView, RetryProduction, SceneThumbView, StepView,
-    claude_pause_label, load_production, status_label, step_title, storyboard_path,
+    claude_pause_label, coded_scenes_path, load_production, status_label, step_title,
+    storyboard_path,
 };
 use crate::quality_check::{
     DecideQualityCheck, QualityAnswer, QualityCheckView, QualityChoice, QualityTone,
@@ -794,6 +795,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         }
         "rejected" => "Story ditolak · Produksi dihentikan".to_owned(),
         "cancelled" => "Produksi dibatalkan".to_owned(),
+        _ if production.coded_gate => "Coded Scenes Gate".to_owned(),
         _ => current.as_ref().map_or_else(
             || "Menunggu".to_owned(),
             |step| step_title(&step.slug, &step.state).to_owned(),
@@ -814,6 +816,17 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 </A>
             }
         });
+    // The Coded Scenes gate too (S9-03).
+    let coded_link = production.coded_gate.then(|| {
+        view! {
+            <A
+                href=coded_scenes_path(production.id)
+                attr:class="inline-flex w-fit items-center gap-[var(--space-2)] px-[14px] py-[6px] rounded-[var(--radius-pill)] bg-gradient-primary shadow-[0_6px_24px_var(--accent-glow)] text-[length:var(--text-sm)] font-medium text-[color:var(--on-accent)]"
+            >
+                "Buka Coded Scenes Gate"
+            </A>
+        }
+    });
     // The Recording Gate is answered on its own screens (S6-05, S6-06).
     let recording_link = (production.status == "waiting" && production.current_step == "recording")
         .then(|| {
@@ -977,6 +990,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                 {idea_gate}
                 {story_gate}
                 {storyboard_link}
+                {coded_link}
                 {recording_link}
                 {final_video_link}
             </section>

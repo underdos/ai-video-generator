@@ -47,6 +47,7 @@ use crate::{
     Studio, Usd,
 };
 
+pub(crate) use coded::STYLE_MODULE as CODED_STYLE_MODULE;
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
 pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};

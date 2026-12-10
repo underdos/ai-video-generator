@@ -97,10 +97,28 @@ pub async fn work_to_storyboard_gate(studio: &Studio, id: ProductionId) {
 /// it waits at (choosing the top Idea at the Idea Gate, recording every
 /// Recorded Line at the Recording Gate).
 pub async fn work_through_gates(studio: &Studio, id: ProductionId) {
+    work_through_gates_until(studio, id, None).await;
+}
+
+/// Like [`work_through_gates`], but stops (without answering it) at the
+/// gate that ends step `stop`.
+pub async fn work_through_gates_until(studio: &Studio, id: ProductionId, stop: Option<Step>) {
     loop {
         studio.work_until_idle().await.expect("work runs");
         let production = studio.production(id).await.unwrap().expect("exists");
+        if production.status == ProductionStatus::Waiting && Some(production.step) == stop {
+            return;
+        }
         match (production.status, production.step) {
+            (ProductionStatus::Waiting, Step::Visuals)
+                if studio
+                    .coded_scenes_gate(id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|gate| gate.at_gate) =>
+            {
+                studio.approve_coded_scenes(id).await.expect("approved");
+            }
             (ProductionStatus::Waiting, Step::Idea) => {
                 let gate = studio.idea_gate(id).await.unwrap().expect("researched");
                 studio

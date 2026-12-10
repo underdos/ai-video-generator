@@ -17,7 +17,7 @@ use providers::writer::SceneFeedback;
 use providers::{Capability, Providers};
 use studio::{
     CodedSceneState, NicheId, NicheStyle, ProductionId, ProductionStatus, StartProduction, Step,
-    StepState, Studio, VisualSource,
+    Studio, VisualSource,
 };
 
 const IDEA: &str = "Penunggu Jembatan Ancol: sopir ojol yang selalu dapat order jam 9 malam.";
@@ -61,13 +61,13 @@ async fn scripted() -> (Harness, StandInWriter, StandInQuality) {
     (harness, writer, quality)
 }
 
-/// Runs a coded Production through its gates until Visuals is done (it
-/// stops before the Render step, which these tests do not look at).
+/// Runs a coded Production through its gates until it waits at the Coded
+/// Scenes gate, where Visuals ends (the gate and Render are not looked at
+/// here).
 async fn work_through_visuals(studio: &Studio, id: ProductionId) {
     loop {
         let production = studio.production(id).await.unwrap().expect("exists");
-        let visuals = production.steps.iter().find(|s| s.step == Step::Visuals);
-        if visuals.is_some_and(|step| step.state == StepState::Done) {
+        if (production.status, production.step) == (ProductionStatus::Waiting, Step::Visuals) {
             return;
         }
         match (production.status, production.step) {

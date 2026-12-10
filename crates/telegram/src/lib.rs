@@ -225,6 +225,10 @@ impl Bot {
                 "Recording Gate dijawab di web UI",
                 "Feedback tidak dipakai.",
             ),
+            Gate::CodedScenes => message(
+                "Coded Scenes Gate dijawab di web UI",
+                "Feedback tidak dipakai.",
+            ),
         })
     }
 

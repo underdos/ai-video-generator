@@ -12,6 +12,7 @@ mod cast;
 mod character_references;
 mod claude_settings;
 mod clock;
+mod coded_gate;
 mod coded_scenes;
 mod custom_llm;
 mod dashboard;
@@ -63,6 +64,10 @@ pub use claude_settings::{
     ClaudeAccount, ClaudeSettings, ClaudeTokenStatus, LanguageModelError, wib_clock,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use coded_gate::{
+    CodedGateScene, CodedScenesGate, CodedScenesGateError, SCENE_PREVIEW_LIFETIME,
+    ScenePreviewFile, ScenePreviewRefusal,
+};
 pub use coded_scenes::{CodedSceneReport, CodedSceneState};
 pub use compositor::Compositor;
 pub use custom_llm::CustomLlmFields;
@@ -217,6 +222,9 @@ pub struct Studio {
     provider_slots: provider_slots::ProviderSlots,
     /// Tests a Claude subscription token before it is saved.
     claude_token_checker: Arc<dyn TokenChecker>,
+    /// Signs the URLs a Coded Scene is played from at the Coded Scenes gate
+    /// (the master key's, once set; random until then).
+    preview_key: [u8; 32],
 }
 
 impl Studio {
@@ -247,6 +255,7 @@ impl Studio {
             telegram: Arc::new(providers::telegram::UnavailableTelegram),
             provider_slots: provider_slots::ProviderSlots::new(ProviderConcurrency::default()),
             claude_token_checker: Arc::new(providers::stand_in::NoTokenChecker),
+            preview_key: MasterKey::generate().derive(coded_gate::PREVIEW_KEY_PURPOSE),
         }
     }
 
@@ -304,6 +313,7 @@ impl Studio {
 
     /// Sets the master key that encrypts provider API keys.
     pub fn with_master_key(mut self, master_key: MasterKey) -> Self {
+        self.preview_key = master_key.derive(coded_gate::PREVIEW_KEY_PURPOSE);
         self.master_key = Some(Arc::new(master_key));
         self
     }

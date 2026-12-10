@@ -25,6 +25,11 @@ pub fn storyboard_path(id: i64) -> String {
     format!("/produksi/{id}/storyboard")
 }
 
+/// The Coded Scenes gate of the Production `id`.
+pub fn coded_scenes_path(id: i64) -> String {
+    format!("/produksi/{id}/coded")
+}
+
 /// The Axum route that serves a Production's recorded files.
 pub const MEDIA_ROUTE: &str = "/media/produksi/{id}/{*key}";
 
@@ -130,6 +135,9 @@ pub struct ProductionView {
     pub quality_check: Option<crate::quality_check::QualityCheckView>,
     /// Each Coded Scene's state, from the Visuals step of a coded Niche.
     pub coded_scenes: Vec<CodedSceneView>,
+    /// The Production waits at the Coded Scenes gate, which has its own
+    /// screen.
+    pub coded_gate: bool,
 }
 
 /// How many fixes Claude may make to a Coded Scene (`studio`'s limit).
@@ -668,7 +676,7 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .map_err(internal)?;
     let storyboard = studio.storyboard(id.into()).await.map_err(internal)?;
     let autopilot = match studio.niche(production.niche).await.map_err(internal)? {
-        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard]
+        Some(niche) => [Gate::Idea, Gate::Story, Gate::Storyboard, Gate::CodedScenes]
             .into_iter()
             .any(|gate| niche.review_gates.mode(gate) == GateMode::Autopilot),
         None => false,
@@ -686,6 +694,11 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
     view.scenes = storyboard
         .map(|storyboard| convert::scene_thumbs(id, &view, &storyboard))
         .unwrap_or_default();
+    view.coded_gate = studio
+        .coded_scenes_gate(id.into())
+        .await
+        .map_err(internal)?
+        .is_some_and(|gate| gate.at_gate);
     view.quality_check = studio
         .quality_check(id.into())
         .await
@@ -1019,6 +1032,7 @@ mod convert {
             budget_pause: None,
             quality_check: None,
             coded_scenes: Vec::new(),
+            coded_gate: false,
         }
     }
 
