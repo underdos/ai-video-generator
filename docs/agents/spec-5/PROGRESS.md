@@ -55,7 +55,13 @@ S2-04 `dRqvB` gained the gate card `cmLO1`. The node IDs for each ticket are lis
 - After #78, run a critical-path ticket alongside one of 79, 81, 82, then 83 and 85.
 
 ## Status
-Tickets published 2026-12-10. Nothing implemented yet. Next: #76.
+All implementation tickets (#76–#87) are merged into `spec/5-coded-scenes` (tip after #83: 161bb57), each fast-forwarded from its branch. Remaining:
+- Open a draft PR `spec/5-coded-scenes` → `main` (not yet opened) and let CI run.
+- Deploy, then the Operator does #88 (live check, `ready-for-human`).
 
 ## Decisions made by implementers, for the user to review
-(none yet)
+- **#79:** the editor's coded estimate is recomputed in the browser from the picked Narrator voice (warning badge when ElevenLabs or generated music). The sample frame has a static "Zona Captions" overlay and the caption "Contoh langsung · berulang".
+- **#85:** Autopilot warning message added (migration 0051). Previews go as separate silent `sendVideo`s, not an album; limit 50,000,000 bytes. Not done: phone 2's "Final Video siap" still has two buttons instead of the design's single "Buka Publish Kit ↗".
+- **#87:** one Scene change at a time (`Revising`); Line edits refused on coded Productions on reopen; `coded_scene::title_card_html` is the single Title Card builder; migration 0052.
+- **#83:** migration 0053; inline description field and "Tetap hapus" warning added (not in the design); upload is a script `fetch`; asset kind derived from the file. **Open problem:** a Scene cannot load a `.glb` (no GLTFLoader in `vendor/`, and the live-preview CSP has `connect-src 'none'`). Images and SVG work. Claude is still told about GLB assets and may write Scenes that fail the check.
+- **Not verified in a browser:** the Niche editor (#79), Revision Panel (#87) and Aset Niche card (#83) were checked through SSR tests, wasm clippy and the release build only. The debug `cargo leptos build` fails on `Vec<View>.clone()` in `storyboard_gate.rs` (release passes).
