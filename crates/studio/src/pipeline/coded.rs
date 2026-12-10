@@ -7,7 +7,8 @@
 //! - **Visuals** ([`visuals`]): the style module of the Niche's Coded Look,
 //!   then per Scene its Coded Scene (a Scene Kit template filled from the
 //!   Brief, as long as the Scene's audio, ADR-0004) and a 480p preview.
-//! - **Render** ([`render`]): every Scene at the Format's full resolution.
+//! - **Render** ([`render::coded`](super::render)): every Scene at the chosen
+//!   resolution, with a retry and the Title Card downgrade.
 //!
 //! Files are Working Files under the Production's `coded/` folder:
 //! `style.js`, and per Scene `scene-<id>.html`, `scene-<id>.preview.mp4` and
@@ -37,14 +38,14 @@ fn preview_key(id: i64) -> String {
     format!("coded/scene-{id}.preview.mp4")
 }
 
-fn clip_key(id: i64) -> String {
+pub(super) fn clip_key(id: i64) -> String {
     format!("coded/scene-{id}.mp4")
 }
 
 impl Studio {
     /// The renderer of Coded Scenes: the one set with
     /// [`Studio::with_renderer`], else the Chromium `CHROME_BIN` names.
-    fn renderer(&self) -> Result<Renderer, StepError> {
+    pub(super) fn renderer(&self) -> Result<Renderer, StepError> {
         match &self.renderer {
             Some(renderer) => Ok(renderer.clone()),
             None => Ok(Renderer::from_env()?),
@@ -52,7 +53,7 @@ impl Studio {
     }
 }
 
-fn internal(message: impl Into<String>) -> StepError {
+pub(super) fn internal(message: impl Into<String>) -> StepError {
     StepError::Studio(Error::Internal(message.into()))
 }
 
@@ -230,17 +231,17 @@ pub(super) async fn give_up_rewrite(
 }
 
 /// A Scene of a coded Production, as Visuals and Render need it.
-struct CodedScene {
-    id: i64,
-    number: u32,
-    seconds: f64,
-    brief: Option<SceneBrief>,
-    html: Option<String>,
-    preview: Option<String>,
-    clip: Option<String>,
+pub(super) struct CodedScene {
+    pub(super) id: i64,
+    pub(super) number: u32,
+    pub(super) seconds: f64,
+    pub(super) brief: Option<SceneBrief>,
+    pub(super) html: Option<String>,
+    pub(super) preview: Option<String>,
+    pub(super) clip: Option<String>,
 }
 
-async fn coded_scenes(ctx: &StepContext<'_>) -> Result<Vec<CodedScene>, StepError> {
+pub(super) async fn coded_scenes(ctx: &StepContext<'_>) -> Result<Vec<CodedScene>, StepError> {
     let rows = sqlx::query(
         "SELECT id, position, duration_ms, brief, coded_asset, coded_preview_asset, \
          coded_clip_asset FROM scenes WHERE production_id = $1 ORDER BY position",
@@ -337,47 +338,8 @@ pub(super) async fn visuals(ctx: &StepContext<'_>) -> Result<StepOutcome, StepEr
     gates::review(ctx, Gate::CodedScenes, detail).await
 }
 
-/// Render, for a coded Niche: each Scene at the Format's full
-/// resolution (1080 px on the short side, 30 fps).
-pub(super) async fn render(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
-    let renderer = ctx.studio.renderer()?;
-    let (width, height) = ctx.production.format.aspect_ratio.frame_size();
-    let scenes = coded_scenes(ctx).await?;
-    for scene in &scenes {
-        ctx.at_scene(scene.number);
-        if scene.clip.is_some() {
-            continue;
-        }
-        let html_key = scene
-            .html
-            .as_ref()
-            .ok_or_else(|| internal(format!("Scene {} has no Coded Scene", scene.number)))?;
-        let key = clip_key(scene.id);
-        let output = ctx.asset_path(&key);
-        ctx.studio.assets.prepare(&output).await?;
-        let request = RenderRequest::new(ctx.asset_path(html_key), width, height);
-        let made = renderer.render(&request, &output).await?;
-        let mut tx = ctx.begin().await?;
-        ctx.record_asset(&mut tx, &key, AssetKind::Working).await?;
-        sqlx::query("UPDATE scenes SET coded_clip_asset = $2 WHERE id = $1")
-            .bind(scene.id)
-            .bind(&key)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        log_page_problems(ctx, scene.number, &made.report).await?;
-        ctx.log(format!(
-            "Scene {} · render {width}×{height} selesai ({:.1}× durasi)",
-            scene.number, made.render_ratio
-        ))
-        .await?;
-    }
-    let detail = format!("{} Scene dirender", scenes.len());
-    Ok(StepOutcome::Advance { detail })
-}
-
 /// Notes in the activity log what went wrong inside a Scene's page.
-async fn log_page_problems(
+pub(super) async fn log_page_problems(
     ctx: &StepContext<'_>,
     number: u32,
     report: &PageReport,

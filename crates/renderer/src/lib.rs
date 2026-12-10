@@ -115,6 +115,37 @@ pub struct RenderRequest {
     pub allowed: Vec<AllowedDir>,
     /// Overrides [`timeout_for`] (tests use a short one).
     pub timeout: Option<Duration>,
+    /// Told how a video render goes (see [`RenderEvent`]).
+    pub progress: Option<Progress>,
+}
+
+/// How a video render goes, for a page that shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderEvent {
+    /// Another render holds the one slot: this one waits for its turn.
+    /// Sent once, before [`RenderEvent::Started`].
+    Waiting,
+    /// The slot is taken and the Scene is loaded; it has `frames` frames.
+    Started { frames: u32 },
+    /// `done` of `frames` frames are rendered.
+    Frame { done: u32, frames: u32 },
+}
+
+/// A listener for [`RenderEvent`]s. It runs on the render's own task, so it
+/// must not block.
+#[derive(Clone)]
+pub struct Progress(Arc<dyn Fn(RenderEvent) + Send + Sync>);
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress(..)")
+    }
+}
+
+impl Progress {
+    fn send(&self, event: RenderEvent) {
+        (self.0)(event);
+    }
 }
 
 impl RenderRequest {
@@ -126,7 +157,15 @@ impl RenderRequest {
             fps: FPS,
             allowed: Vec::new(),
             timeout: None,
+            progress: None,
         }
+    }
+
+    /// Reports the render's progress to `listener`.
+    #[must_use]
+    pub fn with_progress(mut self, listener: impl Fn(RenderEvent) + Send + Sync + 'static) -> Self {
+        self.progress = Some(Progress(Arc::new(listener)));
+        self
     }
 
     /// The same Scene at 480 px on the short side, with the same aspect ratio.
@@ -242,7 +281,7 @@ impl Renderer {
     /// Quality Check.
     pub async fn samples(&self, request: &RenderRequest) -> Result<Samples, RenderError> {
         check_size(request.width, request.height)?;
-        let (waited, _slot) = take_slot().await;
+        let (waited, _slot) = take_slot(None).await;
         let started = Instant::now();
         let session = Session::start(self, request, request.width, request.height).await?;
         let duration = session.duration;
@@ -273,15 +312,24 @@ impl Renderer {
         out: &Path,
     ) -> Result<VideoRender, RenderError> {
         check_size(width, height)?;
-        let (waited, _slot) = take_slot().await;
+        let (waited, _slot) = take_slot(request.progress.as_ref()).await;
         let started = Instant::now();
         let mut session = Session::start(self, request, width, height).await?;
         let duration = session.duration;
         let frames = (duration.as_secs_f64() * f64::from(request.fps)).round() as u32;
+        if let Some(progress) = &request.progress {
+            progress.send(RenderEvent::Started { frames });
+        }
 
         let partial = partial_path(out);
         let result = self
-            .encode(&mut session, request.fps, frames, &partial)
+            .encode(
+                &mut session,
+                request.fps,
+                frames,
+                &partial,
+                request.progress.as_ref(),
+            )
             .await;
         let report = session.finish().await;
         match result {
@@ -311,6 +359,7 @@ impl Renderer {
         fps: u32,
         frames: u32,
         partial: &Path,
+        progress: Option<&Progress>,
     ) -> Result<Duration, RenderError> {
         let mut ffmpeg = Command::new(&self.ffmpeg)
             .args(["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate"])
@@ -346,6 +395,12 @@ impl Renderer {
                 // ffmpeg stopped reading; its stderr says why.
                 break;
             }
+            if let Some(progress) = progress {
+                progress.send(RenderEvent::Frame {
+                    done: frame + 1,
+                    frames,
+                });
+            }
         }
         drop(stdin);
         if let Some(error) = failed {
@@ -369,8 +424,16 @@ fn check_size(width: u32, height: u32) -> Result<(), RenderError> {
     Ok(())
 }
 
-async fn take_slot() -> (Duration, tokio::sync::SemaphorePermit<'static>) {
+async fn take_slot(
+    progress: Option<&Progress>,
+) -> (Duration, tokio::sync::SemaphorePermit<'static>) {
     let queued = Instant::now();
+    if let Ok(permit) = RENDER_SLOT.try_acquire() {
+        return (queued.elapsed(), permit);
+    }
+    if let Some(progress) = progress {
+        progress.send(RenderEvent::Waiting);
+    }
     let permit = RENDER_SLOT
         .acquire()
         .await
