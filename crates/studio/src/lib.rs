@@ -22,6 +22,7 @@ mod idea_gate;
 mod model_choices;
 mod music_library;
 mod narrator_voices;
+mod niche_assets;
 mod niche_music;
 mod niche_style;
 mod niches;
@@ -86,6 +87,10 @@ pub use ledger::{Charge, Entry as SpendingEntry};
 pub use model_choices::{ModelChoice, ModelChoices, ModelGroup};
 pub use music_library::{MoodTracks, MusicLibrary, MusicLibraryProblem, TRACK_EXTENSIONS};
 pub use narrator_voices::{NarratorVoicesError, VoiceGroup, VoiceGroupState};
+pub use niche_assets::{
+    AssetDeletion, MAX_ASSET_DESCRIPTION_CHARS, MAX_NICHE_ASSET_BYTES, NicheAsset, NicheAssetError,
+    NicheAssetId, NicheAssetKind, NicheAssetUpload,
+};
 pub use niche_music::{
     Ducking, LatestMusic, MAX_DUCKING_DB, MIN_DUCKING_DB, MusicMode, MusicOrigin, MusicSettings,
     generated_music_cost,
