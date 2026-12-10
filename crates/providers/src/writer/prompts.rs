@@ -832,7 +832,7 @@ fn scene_code_system(brief: &SceneCodeBrief) -> String {
          the import map, GSAP from `./vendor/gsap.min.js`, and the fonts from \
          `./vendor/fonts.css`. Imports come only from `./vendor/`, `./kit/` and `./style.js`. \
          No other URL of any kind, no CDN, no remote image, no font but the Look's.\n\
-         - Niche assets (logo, images, `.glb` models) are the files named in the request. Load \
+         - Niche assets (logo, images) are the files named in the request. Load \
          one only by the exact path `./assets/<name>` (for example `./assets/logo.png`); name \
          only assets from that list, because the renderer serves a Scene just the assets it \
          names and aborts any other request. Use an asset only where it fits the Brief.\n\

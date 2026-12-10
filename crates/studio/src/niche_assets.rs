@@ -429,12 +429,15 @@ impl Studio {
     }
 
     /// The assets of `niche` as Claude is told about them: name, kind and
-    /// description.
+    /// description. `.glb` models are left out until a Scene can load one
+    /// (no GLTFLoader in `vendor/`, and the preview CSP blocks its fetch), so
+    /// Claude never writes a Scene that cannot render.
     pub(crate) async fn brief_assets(&self, niche: NicheId) -> Result<Vec<BriefAsset>, Error> {
         Ok(self
             .niche_assets(niche)
             .await?
             .into_iter()
+            .filter(|asset| asset.kind != NicheAssetKind::Model)
             .map(|asset| BriefAsset {
                 name: asset.name,
                 kind: asset.kind.code().to_owned(),

@@ -107,20 +107,22 @@ async fn a_scene_gets_only_the_assets_it_names_and_the_production_records_them()
         .await
         .unwrap();
     let maskot = studio
+        .upload_niche_asset(niche, upload("maskot.png", "Maskot burung hantu", png()))
+        .await
+        .unwrap();
+    // A `.glb` model is stored but Claude is not told about it: no Scene can
+    // load one yet.
+    studio
         .upload_niche_asset(
             niche,
-            upload(
-                "maskot.glb",
-                "Maskot burung hantu",
-                b"glTF\x02\x00\x00\x00".to_vec(),
-            ),
+            upload("model.glb", "Model 3D", b"glTF\x02\x00\x00\x00".to_vec()),
         )
         .await
         .unwrap();
     // Scene 1 names the logo; Scene 2 names a file that is not in the
     // library, so the renderer aborts the request and the Scene is fixed.
     writer.write_scene_code_next([scene_naming(&["logo.png"]), scene_naming(&["hantu.glb"])]);
-    writer.fix_scene_code_next([scene_naming(&["maskot.glb"])]);
+    writer.fix_scene_code_next([scene_naming(&["maskot.png"])]);
 
     let id = studio
         .start_production(StartProduction {
@@ -146,7 +148,7 @@ async fn a_scene_gets_only_the_assets_it_names_and_the_production_records_them()
         listed,
         [
             ("logo.png", "logo", "Logo kanal"),
-            ("maskot.glb", "model", "Maskot burung hantu")
+            ("maskot.png", "image", "Maskot burung hantu")
         ]
     );
     let scenes = studio.coded_scenes(id).await.unwrap();
@@ -162,7 +164,7 @@ async fn a_scene_gets_only_the_assets_it_names_and_the_production_records_them()
         "{:?}",
         scenes[1]
     );
-    assert_eq!(used_by(&h, scenes[1].scene).await, ["maskot.glb"]);
+    assert_eq!(used_by(&h, scenes[1].scene).await, ["maskot.png"]);
 
     // The signed Scene path serves the assets the Scene names, no others.
     let path = studio.scene_preview_path(id, scenes[0].scene);
@@ -174,7 +176,7 @@ async fn a_scene_gets_only_the_assets_it_names_and_the_production_records_them()
     assert_eq!(served.content_type, "image/png");
     assert_eq!(std::fs::read(&served.path).unwrap(), png());
     for file in [
-        "assets/maskot.glb",
+        "assets/maskot.png",
         "assets/hantu.glb",
         "assets/../scene.html",
         "assets/",
@@ -203,5 +205,5 @@ async fn a_scene_gets_only_the_assets_it_names_and_the_production_records_them()
         );
     }
     studio.delete_niche_asset(logo.id, true).await.unwrap();
-    assert_eq!(studio.niche_assets(niche).await.unwrap().len(), 1);
+    assert_eq!(studio.niche_assets(niche).await.unwrap().len(), 2);
 }
