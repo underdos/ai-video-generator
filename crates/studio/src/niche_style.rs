@@ -13,7 +13,10 @@ use renderer::look::{CodedLook, LookError};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
-use crate::{Cost, Error, MusicLibraryProblem, NicheId, Studio};
+use crate::{
+    Cost, Error, Format, Language, MusicLibraryProblem, MusicMode, NicheId, Studio, VoiceId,
+    VoiceProvider, generated_music_cost,
+};
 
 /// How many Motion Clip attempts a Niche may give a Scene.
 pub const QUALITY_CHECK_ATTEMPTS: RangeInclusive<u8> = 1..=5;
@@ -489,6 +492,63 @@ pub(crate) const STYLE_COLUMNS: &str = "visual_style, image_model, narrator_voic
      narrator_voice_name, captions, caption_style, music_folder, video_model, quality_check, \
      quality_check_attempts, visual_source, coded_look";
 
+/// What one video of a coded Niche costs at list prices (US 2). Visuals and
+/// Render run on the Claude subscription, so what is left is the narration
+/// and the Background Music.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodedEstimate {
+    /// The Narrator's voice for a Story of the Niche's Word Budget: nothing
+    /// on Azure's free tier or in the Operator's own voice.
+    pub voices: Cost,
+    /// Generated Background Music for the Niche's duration; nothing when
+    /// the music comes only from the library.
+    pub music: Cost,
+}
+
+/// Characters per word, spaces included, for pricing narration.
+const CHARACTERS_PER_WORD: u32 = 6;
+
+impl CodedEstimate {
+    /// The estimate for a Niche with this Narrator voice (`None` counts as
+    /// the default provider, ElevenLabs), Background Music source and
+    /// Format.
+    pub fn new(
+        narrator_voice: Option<&NarratorVoice>,
+        music: MusicMode,
+        format: Format,
+        language: Language,
+    ) -> Self {
+        let provider = narrator_voice
+            .and_then(|voice| VoiceId::parse(&voice.id))
+            .map_or(VoiceProvider::ElevenLabs, |voice| voice.provider());
+        Self {
+            voices: Self::narration(provider, format, language),
+            music: match music {
+                MusicMode::Library => Cost::ZERO,
+                // Generated first; the library is only its fallback.
+                MusicMode::Generated | MusicMode::GeneratedOrLibrary => {
+                    generated_music_cost(format)
+                }
+            },
+        }
+    }
+
+    /// What `provider` charges to voice a Story of `format`'s Word Budget.
+    pub fn narration(provider: VoiceProvider, format: Format, language: Language) -> Cost {
+        let characters = i64::from(format.word_budget(language) * CHARACTERS_PER_WORD);
+        Cost::from_micros(provider.price_per_1000_characters().micros() * characters / 1000)
+    }
+
+    pub fn total(&self) -> Cost {
+        self.voices + self.music
+    }
+
+    /// Nothing to pay: the Niche fits a budget of zero.
+    pub fn is_free(&self) -> bool {
+        self.total() == Cost::ZERO
+    }
+}
+
 impl Studio {
     /// Replaces the style and voice settings of the Niche `id`.
     pub async fn edit_niche_style(
@@ -529,6 +589,20 @@ impl Studio {
             return Err(SaveNicheStyleError::NotFound);
         }
         Ok(())
+    }
+
+    /// What one video of the Niche `id` costs when its visuals are coded,
+    /// from its saved Narrator voice, music source and Format. `None` when
+    /// the Niche does not exist.
+    pub async fn coded_estimate(&self, id: NicheId) -> Result<Option<CodedEstimate>, Error> {
+        Ok(self.niche(id).await?.map(|niche| {
+            CodedEstimate::new(
+                niche.style.narrator_voice.as_ref(),
+                niche.music.source,
+                niche.settings.format,
+                niche.settings.language,
+            )
+        }))
     }
 
     /// Checks every rule of `style`; the music library is looked at on disk.

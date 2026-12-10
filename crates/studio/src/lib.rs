@@ -91,10 +91,10 @@ pub use niche_music::{
     generated_music_cost,
 };
 pub use niche_style::{
-    CHARACTER_STILLS_PER_VIDEO, CaptionStyle, DEFAULT_QUALITY_CHECK_ATTEMPTS, ESTIMATE_CLIP,
-    IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem, QUALITY_CHECK_ATTEMPTS,
-    QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError, VIDEO_MODELS, VideoModel,
-    VisualSource, VisualStyle, default_coded_look,
+    CHARACTER_STILLS_PER_VIDEO, CaptionStyle, CodedEstimate, DEFAULT_QUALITY_CHECK_ATTEMPTS,
+    ESTIMATE_CLIP, IMAGE_MODELS, ImageModel, NarratorVoice, NicheStyle, NicheStyleProblem,
+    QUALITY_CHECK_ATTEMPTS, QualityCheckSettings, STILLS_PER_VIDEO, SaveNicheStyleError,
+    VIDEO_MODELS, VideoModel, VisualSource, VisualStyle, default_coded_look,
 };
 pub use niches::{
     AspectRatio, DEFAULT_NOVELTY_THRESHOLD, Format, Language, MAX_DURATION_SECONDS, MAX_NOVELTY,
