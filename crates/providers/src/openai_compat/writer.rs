@@ -17,8 +17,8 @@ use crate::writer::prompts::{
     self, WritingPrompt, parse_check, parse_publish_kit, parse_scene_briefs, parse_story,
 };
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, StoryBrief,
-    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, SceneCode,
+    SceneCodeBrief, SceneCodeFix, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, ProviderError};
 
@@ -80,6 +80,26 @@ impl Writer for OpenAiCompatModel {
         Box::pin(self.write(prompts::scene_briefs(brief), |json| {
             parse_scene_briefs(json, brief)
         }))
+    }
+
+    /// Scene code is Claude only (ADR-0008); the router never sends it
+    /// here.
+    fn write_scene_code<'a>(
+        &'a self,
+        _brief: &'a SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        Box::pin(std::future::ready(Err(ProviderError::fatal(
+            "Coded Scene hanya ditulis oleh Claude, bukan LLM Custom",
+        ))))
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        _fix: &'a SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<SceneCode>, ProviderError>> {
+        Box::pin(std::future::ready(Err(ProviderError::fatal(
+            "Coded Scene hanya ditulis oleh Claude, bukan LLM Custom",
+        ))))
     }
 
     /// Riset needs web search and stays on Claude (ADR-0008); the router

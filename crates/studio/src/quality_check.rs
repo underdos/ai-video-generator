@@ -160,7 +160,7 @@ impl Studio {
         id: ProductionId,
     ) -> Result<Option<QualityCheckReport>, Error> {
         let row = sqlx::query(
-            "SELECT p.status, p.step, n.quality_check, n.quality_check_attempts \
+            "SELECT p.status, p.step, p.visual_source, n.quality_check, n.quality_check_attempts \
              FROM productions p JOIN niches n ON n.id = p.niche_id WHERE p.id = $1",
         )
         .bind(id.get())
@@ -169,6 +169,11 @@ impl Studio {
         let Some(row) = row else {
             return Ok(None);
         };
+        // A coded Production's Scenes are checked in their own loop
+        // ([`Studio::coded_scenes`]).
+        if row.try_get::<String, _>("visual_source")? == "coded" {
+            return Ok(None);
+        }
         let step: String = row.try_get("step")?;
         let step = Step::from_slug(&step)
             .ok_or_else(|| Error::Internal(format!("unknown step {step:?}")))?;

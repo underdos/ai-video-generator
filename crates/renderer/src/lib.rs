@@ -169,7 +169,7 @@ impl RenderRequest {
     }
 
     /// The same Scene at 480 px on the short side, with the same aspect ratio.
-    fn preview_size(&self) -> (u32, u32) {
+    pub fn preview_size(&self) -> (u32, u32) {
         let (short, long) = (self.width.min(self.height), self.width.max(self.height));
         let scaled_long =
             (f64::from(long) * f64::from(PREVIEW_SHORT_SIDE) / f64::from(short)).round() as u32;

@@ -133,6 +133,8 @@ pub struct ProductionView {
     pub budget_pause: Option<BudgetPauseView>,
     /// The Quality Check per Scene (S4-03 `yghNi`), from the Visuals step.
     pub quality_check: Option<crate::quality_check::QualityCheckView>,
+    /// Each Coded Scene's state, from the Visuals step of a coded Niche.
+    pub coded_scenes: Vec<CodedSceneView>,
     /// The Production waits at the Coded Scenes gate, which has its own
     /// screen.
     pub coded_gate: bool,
@@ -171,6 +173,28 @@ pub struct RenderSceneView {
     pub label: String,
     /// `done`, `active`, `queued` or `title-card`.
     pub state: String,
+}
+
+/// How many fixes Claude may make to a Coded Scene (`studio`'s limit).
+pub const CODED_MAX_FIXES: u32 = 2;
+
+/// One Coded Scene's row on the Production page (S9-04 `XXDm6` labels): its
+/// state, the Claude calls it took, and the reason it became a Title Card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodedSceneView {
+    pub number: u32,
+    pub title: String,
+    /// `Menunggu`, `Menulis`, `Memeriksa`, `Memperbaiki 1/2`, `Siap`,
+    /// `Title Card`.
+    pub badge: String,
+    pub tone: crate::quality_check::QualityTone,
+    /// The reasons of the failed checks (`#1 ... · #2 ...`), or the reason
+    /// for the Title Card.
+    pub why: Option<String>,
+    /// It was Downgraded to a Title Card.
+    pub title_card: bool,
+    /// `3 panggilan Claude`
+    pub calls: String,
 }
 
 /// The budget decision card (S4-02 `jZt6w`): the numbers and the three
@@ -720,6 +744,13 @@ pub async fn load_production(id: i64) -> Result<Option<ProductionView>, ServerFn
         .await
         .map_err(internal)?
         .map(|report| crate::quality_check::convert::view(id, report));
+    view.coded_scenes = studio
+        .coded_scenes(id.into())
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(convert::coded_scene)
+        .collect();
     Ok(Some(view))
 }
 
@@ -807,11 +838,53 @@ mod convert {
     };
 
     use super::{
-        ActivityView, BudgetPauseView, FailureView, OutOfCreditView, ProductionFieldError,
-        ProductionRowView, ProductionView, RenderSceneView, RenderView, SceneThumbView, StatsView,
-        StepView, ago_label, gate_name, media_url, step_title,
+        ActivityView, BudgetPauseView, CodedSceneView, FailureView, OutOfCreditView,
+        ProductionFieldError, ProductionRowView, ProductionView, RenderSceneView, RenderView,
+        SceneThumbView, StatsView, StepView, ago_label, gate_name, media_url, step_title,
     };
     use crate::niches::duration_label;
+
+    /// A Coded Scene's row: its state as a badge, and why it was fixed or
+    /// became a Title Card.
+    pub fn coded_scene(scene: studio::CodedSceneReport) -> CodedSceneView {
+        use studio::CodedSceneState as State;
+
+        use crate::quality_check::QualityTone as Tone;
+
+        let (badge, tone) = match scene.state {
+            State::Waiting => ("Menunggu".to_owned(), Tone::Neutral),
+            State::Writing => ("Menulis".to_owned(), Tone::Info),
+            State::Checking => ("Memeriksa".to_owned(), Tone::Info),
+            State::Fixing => (
+                format!("Memperbaiki {}/{}", scene.fixes + 1, super::CODED_MAX_FIXES),
+                Tone::Info,
+            ),
+            State::Ready => ("Siap".to_owned(), Tone::Success),
+            State::TitleCard => ("Title Card".to_owned(), Tone::Warning),
+        };
+        let why = match (&scene.note, scene.reasons.is_empty()) {
+            (Some(note), _) => Some(note.clone()),
+            (None, false) => Some(
+                scene
+                    .reasons
+                    .iter()
+                    .enumerate()
+                    .map(|(index, reason)| format!("#{} {reason}", index + 1))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ),
+            (None, true) => None,
+        };
+        CodedSceneView {
+            number: scene.number,
+            title: format!("Scene {} · {}", scene.number, scene.title),
+            badge,
+            tone,
+            why,
+            title_card: scene.state == State::TitleCard,
+            calls: format!("{} panggilan Claude", scene.calls),
+        }
+    }
 
     pub fn field_error(problem: &ProductionProblem) -> ProductionFieldError {
         match problem {
@@ -998,6 +1071,7 @@ mod convert {
             scenes: Vec::new(),
             budget_pause: None,
             quality_check: None,
+            coded_scenes: Vec::new(),
             coded_gate: false,
             render: None,
         }

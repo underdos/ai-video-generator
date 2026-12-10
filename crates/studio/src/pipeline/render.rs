@@ -164,7 +164,7 @@ async fn render_scenes(
                     scene.number
                 ))
                 .await?;
-                downgrade(ctx, scene, &html_key).await?;
+                downgrade(ctx, scene, &html_key, &error.to_string()).await?;
                 downgraded = true;
                 render_once(ctx, renderer, scene, &html_key, (width, height)).await?
             }
@@ -247,6 +247,7 @@ async fn downgrade(
     ctx: &StepContext<'_>,
     scene: &CodedScene,
     html_key: &str,
+    reason: &str,
 ) -> Result<(), StepError> {
     let look = &ctx.production.niche.style.coded_look;
     let mut fill = match &scene.brief {
@@ -265,10 +266,14 @@ async fn downgrade(
     let mut tx = ctx.begin().await?;
     ctx.store_asset(&mut tx, html_key, AssetKind::Working, html.as_bytes())
         .await?;
-    sqlx::query("UPDATE scenes SET title_card = true WHERE id = $1")
-        .bind(scene.id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE scenes SET title_card = true, coded_state = 'title_card', coded_note = $2 \
+         WHERE id = $1",
+    )
+    .bind(scene.id)
+    .bind(format!("Render gagal 2×: {reason}"))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

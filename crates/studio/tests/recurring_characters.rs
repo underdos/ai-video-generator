@@ -525,6 +525,20 @@ impl Writer for CastingWriter {
         self.0.write_scene_briefs(brief)
     }
 
+    fn write_scene_code<'a>(
+        &'a self,
+        brief: &'a providers::writer::SceneCodeBrief,
+    ) -> BoxFuture<'a, Result<Billed<providers::writer::SceneCode>, ProviderError>> {
+        self.0.write_scene_code(brief)
+    }
+
+    fn fix_scene_code<'a>(
+        &'a self,
+        fix: &'a providers::writer::SceneCodeFix,
+    ) -> BoxFuture<'a, Result<Billed<providers::writer::SceneCode>, ProviderError>> {
+        self.0.fix_scene_code(fix)
+    }
+
     fn write_publish_kit<'a>(
         &'a self,
         brief: &'a PublishKitBrief,

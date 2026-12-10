@@ -13,6 +13,7 @@ mod character_references;
 mod claude_settings;
 mod clock;
 mod coded_gate;
+mod coded_scenes;
 mod custom_llm;
 mod dashboard;
 mod final_video;
@@ -68,6 +69,7 @@ pub use coded_gate::{
     CodedGateScene, CodedScenesGate, CodedScenesGateError, SCENE_PREVIEW_LIFETIME,
     ScenePreviewFile, ScenePreviewRefusal,
 };
+pub use coded_scenes::{CodedSceneReport, CodedSceneState};
 pub use compositor::Compositor;
 pub use custom_llm::CustomLlmFields;
 pub use dashboard::{PRODUCTION_UPDATES, ProductionStats, ProductionSummary, ProductionUpdates};

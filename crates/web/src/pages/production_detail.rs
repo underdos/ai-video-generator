@@ -12,9 +12,9 @@ use crate::idea_gate::idea_gate_path;
 use crate::live::on_production_change;
 use crate::niche_style::SETTINGS_PATH;
 use crate::productions::{
-    BudgetAnswer, BudgetChoice, BudgetPauseView, DecideBudget, FailureView, PRODUCTIONS_PATH,
-    ProductionView, RenderSceneView, RenderView, RetryProduction, SceneThumbView, StepView,
-    claude_pause_label, coded_scenes_path, load_production, status_label, step_title,
+    BudgetAnswer, BudgetChoice, BudgetPauseView, CodedSceneView, DecideBudget, FailureView,
+    PRODUCTIONS_PATH, ProductionView, RenderSceneView, RenderView, RetryProduction, SceneThumbView,
+    StepView, claude_pause_label, coded_scenes_path, load_production, status_label, step_title,
     storyboard_path,
 };
 use crate::quality_check::{
@@ -600,6 +600,61 @@ fn quality_row(scene: &SceneQualityView) -> impl IntoView + use<> {
     }
 }
 
+/// One Coded Scene's row: its number, its state, the reason it was fixed or
+/// became a Title Card, and the Claude calls it took (S9-04 `XXDm6` labels).
+fn coded_scene_row(scene: &CodedSceneView) -> impl IntoView + use<> {
+    let why_class = if scene.title_card {
+        "text-[length:var(--text-xs)] text-[color:var(--warning)]"
+    } else {
+        "text-[length:var(--text-xs)] text-[color:var(--text-muted)]"
+    };
+    let why = scene
+        .why
+        .clone()
+        .map(|why| view! { <span class=why_class>{why}</span> });
+    view! {
+        <li
+            data-coded-scene=scene.number
+            class="flex w-full items-center gap-[14px] py-[12px] border-t border-[color:var(--border)]"
+        >
+            <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
+                <span class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                    {scene.title.clone()}
+                </span>
+                {why}
+            </span>
+            <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                {scene.calls.clone()}
+            </span>
+            <Badge tone=quality_tone(scene.tone) label=scene.badge.clone() />
+        </li>
+    }
+}
+
+/// The state of each Coded Scene while Claude writes, checks and fixes it
+/// (US 26). A Scene that failed its checks twice after a fix is a Title
+/// Card, flagged with the reason.
+#[component]
+fn CodedScenesCard(scenes: Vec<CodedSceneView>) -> impl IntoView {
+    let rows = scenes.iter().map(coded_scene_row).collect_view();
+    view! {
+        <section
+            aria-labelledby="coded-scenes-title"
+            class="flex w-full flex-col p-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--accent-border)]"
+        >
+            <div class="flex w-full items-center justify-between gap-[var(--space-3)] pb-[12px]">
+                <h2 id="coded-scenes-title" class="text-[15px] font-medium text-[color:var(--text-primary)]">
+                    "Coded Scene"
+                </h2>
+                <span class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                    "Claude menulis · diperiksa 3 frame · maks 2 perbaikan"
+                </span>
+            </div>
+            <ul class="flex w-full flex-col">{rows}</ul>
+        </section>
+    }
+}
+
 /// S4-03 `yghNi`: the Quality Check of each Scene, then the pause rule
 /// (`S35XT3`). When an Animated Still failed too, the decision block
 /// (`vWDP5`) lets the Operator have the still made again, use it anyway, or
@@ -1027,6 +1082,8 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
         .quality_check
         .clone()
         .map(|quality| view! { <QualityCheckCard id=production.id quality version /> }.into_any());
+    let coded_card = (!production.coded_scenes.is_empty())
+        .then(|| view! { <CodedScenesCard scenes=production.coded_scenes.clone() /> }.into_any());
     let now_card = (production.status != "failed"
         && production.budget_pause.is_none()
         && !quality_paused)
@@ -1091,6 +1148,7 @@ fn Detail(production: ProductionView, version: RwSignal<u32>) -> impl IntoView {
                     <div data-pencil-id="jwsBA" class="flex min-w-0 flex-1 flex-col gap-[var(--space-4)]">
                         {budget_card}
                         {quality_card}
+                        {coded_card}
                         {now_card}
                         <section
                             id="aktivitas"
