@@ -293,7 +293,6 @@ fn VisualSourceCard(
                         </span>
                         {badge
                             .then(|| {
-                                let free = free.clone();
                                 let estimate = estimate.clone();
                                 view! {
                                     <span
@@ -327,7 +326,6 @@ fn VisualSourceCard(
             .into_any()
     };
     let coded_meta = {
-        let free = free.clone();
         Signal::derive(move || {
             if free() {
                 "Langganan Claude · render ±6× durasi video".to_owned()
