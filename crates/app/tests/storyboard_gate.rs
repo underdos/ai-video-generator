@@ -5,7 +5,7 @@
 mod common;
 
 use app::Config;
-use common::{request, signed_in_cookie, start_serve_with};
+use common::{request, request_json, signed_in_cookie, start_serve_with};
 use db::testing::TestDb;
 use std::sync::Arc;
 
@@ -37,13 +37,13 @@ impl Drop for DataDir {
 }
 
 async fn at_gate() -> AtGate {
-    at_gate_with(None).await
+    at_gate_with(None, false).await
 }
 
 /// [`at_gate`], or with `characters` a real Production on stand-in
 /// providers whose Story's Lines are spoken by the Narrator, the Recurring
 /// Character Mbah Sarmi, and the new Character Penumpang.
-async fn at_gate_with(characters: Option<StandInWriter>) -> AtGate {
+async fn at_gate_with(characters: Option<StandInWriter>, coded: bool) -> AtGate {
     let test_db = TestDb::create().await;
     let config = Config::for_tests(&test_db.url);
     let data_dir = config.data_dir.clone();
@@ -70,6 +70,18 @@ async fn at_gate_with(characters: Option<StandInWriter>) -> AtGate {
     };
     settings.format.duration_seconds = 15;
     let niche = studio.create_niche(settings).await.unwrap();
+    if coded {
+        studio
+            .edit_niche_style(
+                niche,
+                studio::NicheStyle {
+                    visual_source: studio::VisualSource::Coded,
+                    ..studio::NicheStyle::default()
+                },
+            )
+            .await
+            .unwrap();
+    }
     if characters.is_some() {
         studio
             .create_recurring_character(
@@ -303,7 +315,7 @@ async fn regenerating_and_approving_from_the_screen_reach_studio() {
 
 #[tokio::test]
 async fn the_character_references_strip_shows_locked_recurring_and_regenerable_new_references() {
-    let gate = at_gate_with(Some(StandInWriter::new())).await;
+    let gate = at_gate_with(Some(StandInWriter::new()), false).await;
     let storyboard = gate.studio.storyboard(gate.id).await.unwrap().unwrap();
     let id = gate.id.get();
 
@@ -357,6 +369,126 @@ async fn the_character_references_strip_shows_locked_recurring_and_regenerable_n
             .characters
             .iter()
             .any(|character| character.name == "Penumpang" && character.regenerating)
+    );
+    gate.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_coded_storyboard_gate_shows_a_brief_card_per_scene_and_the_coded_pipeline_strip() {
+    let gate = at_gate_with(None, true).await;
+    let storyboard = gate.studio.storyboard(gate.id).await.unwrap().unwrap();
+
+    let path = format!("/produksi/{}/storyboard", gate.id.get());
+    let reply = request(&gate.app, "GET", &path, Some(&gate.session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    // S9-02: the screen, its decision bar and one Brief card per Scene.
+    assert!(html.contains(r#"data-pencil-id="Ymg6C""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="jIXsW""#));
+    assert_eq!(
+        html.matches(r#"data-pencil-id="Q300vc""#).count(),
+        storyboard.scenes.len()
+    );
+    assert_eq!(
+        html.matches(r#"data-pencil-id="Vi6YX""#).count(),
+        0,
+        "no stills"
+    );
+    for text in [
+        "Menunggu review Scene Brief",
+        "Tulis ulang semua Brief",
+        "Setujui Storyboard",
+        "Malam Tosca",
+        "Coded Scenes",
+        "Render",
+        "Teks di layar",
+    ] {
+        assert!(html.contains(text), "{text} missing from {html}");
+    }
+    let brief = storyboard.scenes[0].brief.as_ref().unwrap();
+    assert!(html.contains(&brief.idea), "the Brief's idea is shown");
+    gate.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn editing_and_rewriting_briefs_from_the_screen_reach_studio() {
+    let gate = at_gate_with(None, true).await;
+    let scene = gate
+        .studio
+        .storyboard(gate.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .scenes[0]
+        .id;
+    let id = gate.id.get();
+
+    let reply = request_json(
+        &gate.app,
+        "/api/storyboard/brief",
+        &gate.session,
+        &serde_json::json!({
+            "production": id,
+            "scene": scene.get(),
+            "idea": "Kristal biru berputar",
+            "blocks": ["JALAN 10 MENIT", "HASIL BESAR"],
+        }),
+    )
+    .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert!(reply.body.contains("Accepted"), "{}", reply.body);
+    let brief = gate
+        .studio
+        .storyboard(gate.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .scenes[0]
+        .brief
+        .clone()
+        .unwrap();
+    assert_eq!(brief.idea, "Kristal biru berputar");
+    assert_eq!(brief.blocks, ["JALAN 10 MENIT", "HASIL BESAR"]);
+
+    // Seven words in a block break the Scene Kit's limit.
+    let reply = request_json(
+        &gate.app,
+        "/api/storyboard/brief",
+        &gate.session,
+        &serde_json::json!({
+            "production": id,
+            "scene": scene.get(),
+            "idea": "Ide",
+            "blocks": ["satu dua tiga empat lima enam tujuh"],
+        }),
+    )
+    .await;
+    assert!(reply.body.contains("BriefInvalid"), "{}", reply.body);
+
+    let reply = request(
+        &gate.app,
+        "POST",
+        "/api/storyboard/rewrite-briefs",
+        Some(&gate.session),
+        &[("production", &id.to_string())],
+    )
+    .await;
+    assert!(reply.body.contains("Accepted"), "{}", reply.body);
+    assert!(
+        gate.studio
+            .storyboard(gate.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .briefs_rewriting
+    );
+    let path = format!("/produksi/{id}/storyboard");
+    let page = request(&gate.app, "GET", &path, Some(&gate.session), &[]).await;
+    assert!(
+        page.body.contains("Claude menulis ulang semua Brief"),
+        "{}",
+        page.body
     );
     gate.app.shutdown().await;
 }

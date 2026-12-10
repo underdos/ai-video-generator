@@ -22,11 +22,12 @@ use serde_json::{Value, json};
 use crate::keys::{ProviderEndpoints, reason, redact};
 use crate::research::{Evidence, IdeaBrief, IdeaDraft, SignalKind};
 use crate::writer::prompts::{
-    self, Malformed, content_rules, language_name, parse_check, parse_publish_kit, parse_story,
+    self, Malformed, content_rules, language_name, parse_check, parse_publish_kit,
+    parse_scene_briefs, parse_story,
 };
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
-    StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, StoryBrief,
+    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, KeyStore, Provider, ProviderError};
 
@@ -122,6 +123,8 @@ pub struct ClaudeModels {
     pub publish_kit: ModelPrice,
     /// Turns trend research into scored Ideas.
     pub ideas: ModelPrice,
+    /// Plans the Scene Briefs of a coded Production.
+    pub scene_briefs: ModelPrice,
 }
 
 impl Default for ClaudeModels {
@@ -131,6 +134,7 @@ impl Default for ClaudeModels {
             check: ModelPrice::sonnet(),
             publish_kit: ModelPrice::sonnet(),
             ideas: ModelPrice::opus(),
+            scene_briefs: ModelPrice::sonnet(),
         }
     }
 }
@@ -542,6 +546,22 @@ impl Writer for ClaudeWriter {
             let ask = Ask::of(&self.models.publish_kit, "low", prompts::publish_kit(brief));
             let billed = self.ask(ask).await?;
             let value = parse_publish_kit(&billed.value)?;
+            Ok(billed.map(|_| value))
+        })
+    }
+
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        Box::pin(async move {
+            let ask = Ask::of(
+                &self.models.scene_briefs,
+                "medium",
+                prompts::scene_briefs(brief),
+            );
+            let billed = self.ask(ask).await?;
+            let value = parse_scene_briefs(&billed.value, brief)?;
             Ok(billed.map(|_| value))
         })
     }

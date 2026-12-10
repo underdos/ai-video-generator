@@ -693,6 +693,7 @@ pub async fn retry_production(id: i64) -> Result<bool, ServerFnError> {
 pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
     use studio::StepState;
 
+    let coded = production.visual_source.is_coded();
     production
         .steps
         .iter()
@@ -703,7 +704,9 @@ pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, St
                 "recording" => "Rekaman",
                 "voices" => "Suara",
                 "storyboard" => "Storyboard",
+                "visuals" if coded => "Coded Scenes",
                 "visuals" => "Visual",
+                "render" if coded => "Render",
                 "music" => "Musik",
                 "assembly" => "Final Video",
                 _ => return None,

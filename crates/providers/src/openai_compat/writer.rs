@@ -13,10 +13,12 @@ use serde_json::Value;
 use super::{ChatMessage, ChatRequest, JsonSchema, OpenAiCompatModel};
 use crate::language_models::LanguageTask;
 use crate::research::{IdeaBrief, IdeaDraft};
-use crate::writer::prompts::{self, WritingPrompt, parse_check, parse_publish_kit, parse_story};
+use crate::writer::prompts::{
+    self, WritingPrompt, parse_check, parse_publish_kit, parse_scene_briefs, parse_story,
+};
 use crate::writer::{
-    FitBrief, PublishKitBrief, PublishKitDraft, StoryBrief, StoryCheck, StoryCheckBrief,
-    StoryDraft, Writer,
+    FitBrief, PublishKitBrief, PublishKitDraft, SceneBriefDraft, SceneBriefsBrief, StoryBrief,
+    StoryCheck, StoryCheckBrief, StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, ProviderError};
 
@@ -69,6 +71,15 @@ impl Writer for OpenAiCompatModel {
         brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
         Box::pin(self.write(prompts::publish_kit(brief), parse_publish_kit))
+    }
+
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        Box::pin(self.write(prompts::scene_briefs(brief), |json| {
+            parse_scene_briefs(json, brief)
+        }))
     }
 
     /// Riset needs web search and stays on Claude (ADR-0008); the router

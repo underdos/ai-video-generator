@@ -518,6 +518,13 @@ impl Writer for CastingWriter {
         self.0.fit_story(brief)
     }
 
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a providers::writer::SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<providers::writer::SceneBriefDraft>>, ProviderError>> {
+        self.0.write_scene_briefs(brief)
+    }
+
     fn write_publish_kit<'a>(
         &'a self,
         brief: &'a PublishKitBrief,

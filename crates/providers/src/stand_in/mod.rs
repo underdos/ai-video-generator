@@ -36,8 +36,9 @@ use crate::sound_effects::{SoundEffectRequest, SoundEffects};
 use crate::speech::{Speech, SpeechRequest, Voiced, WordTiming};
 use crate::video::{VideoGenerator, VideoRequest};
 use crate::writer::{
-    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
-    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, Writer,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneBriefDraft,
+    SceneBriefsBrief, SceneDraft, SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief,
+    StoryDraft, Writer,
 };
 use crate::{Billed, BoxFuture, Cost, Media, Provider, ProviderError, Tokens};
 
@@ -156,6 +157,7 @@ pub struct StandInWriter {
     claims: Arc<Mutex<Vec<FactualClaim>>>,
     publish_kit_briefs: Arc<Mutex<Vec<PublishKitBrief>>>,
     story_briefs: Arc<Mutex<Vec<StoryBrief>>>,
+    scene_briefs: Arc<Mutex<Vec<SceneBriefsBrief>>>,
     speakers: Arc<Mutex<Vec<Option<String>>>>,
     tasks: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -181,6 +183,15 @@ impl StandInWriter {
     /// order.
     pub fn story_briefs(&self) -> Vec<StoryBrief> {
         self.story_briefs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Every Scene Briefs request it was given (the first writing and each
+    /// rewrite), in order.
+    pub fn scene_briefs_briefs(&self) -> Vec<SceneBriefsBrief> {
+        self.scene_briefs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -300,6 +311,25 @@ impl Writer for StandInWriter {
         Box::pin(std::future::ready(result))
     }
 
+    fn write_scene_briefs<'a>(
+        &'a self,
+        brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
+        self.asked("write_scene_briefs");
+        let version = {
+            let mut asked = self
+                .scene_briefs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            asked.push(brief.clone());
+            asked.len()
+        };
+        let result = self.script.bill(Provider::Anthropic, || {
+            placeholder_scene_briefs(brief, version)
+        });
+        Box::pin(std::future::ready(result))
+    }
+
     fn propose_ideas<'a>(
         &'a self,
         brief: &'a IdeaBrief,
@@ -310,6 +340,54 @@ impl Writer for StandInWriter {
             .bill(Provider::Anthropic, || placeholder_ideas(brief));
         Box::pin(std::future::ready(result))
     }
+}
+
+/// A Brief per Scene: the Story's visual description as the idea (marked
+/// with the `version` of the request from the second one on, so a rewrite
+/// can be told from the first writing), the opening words of the Lines as
+/// the on-screen blocks, and the camera moves and Scene Kit parts in turn.
+fn placeholder_scene_briefs(brief: &SceneBriefsBrief, version: usize) -> Vec<SceneBriefDraft> {
+    brief
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(index, scene)| {
+            let words: Vec<&str> = scene
+                .lines
+                .iter()
+                .flat_map(|(_, text)| text.split_whitespace())
+                .collect();
+            let mut blocks: Vec<String> = words
+                .chunks(brief.max_words.clamp(1, 4))
+                .take(brief.max_blocks.clamp(1, 3))
+                .map(|chunk| chunk.join(" "))
+                .collect();
+            if blocks.is_empty() {
+                blocks.push(format!("Scene {}", index + 1));
+            }
+            let idea = if version > 1 {
+                format!("{} · versi {version}", scene.visual_description)
+            } else {
+                scene.visual_description.clone()
+            };
+            SceneBriefDraft {
+                idea,
+                blocks,
+                camera: brief
+                    .cameras
+                    .get(index % brief.cameras.len().max(1))
+                    .cloned()
+                    .unwrap_or_default(),
+                parts: brief
+                    .parts
+                    .get(index % brief.parts.len().max(1))
+                    .map(|part| part.name.clone())
+                    .into_iter()
+                    .collect(),
+                character: scene.lines.iter().find_map(|(speaker, _)| speaker.clone()),
+            }
+        })
+        .collect()
 }
 
 /// `brief.count` Ideas, one per trend signal in turn (a second angle once
@@ -1244,6 +1322,13 @@ impl Writer for Unavailable {
         &'a self,
         _brief: &'a PublishKitBrief,
     ) -> BoxFuture<'a, Result<Billed<PublishKitDraft>, ProviderError>> {
+        unavailable("writer")
+    }
+
+    fn write_scene_briefs<'a>(
+        &'a self,
+        _brief: &'a SceneBriefsBrief,
+    ) -> BoxFuture<'a, Result<Billed<Vec<SceneBriefDraft>>, ProviderError>> {
         unavailable("writer")
     }
 

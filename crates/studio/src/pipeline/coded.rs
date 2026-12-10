@@ -15,6 +15,7 @@
 //! `coded_preview_asset`, `coded_clip_asset`). Each is made once: a step run
 //! again skips what is recorded. Nothing here calls a paid provider.
 
+use providers::{Billed, Capability};
 use renderer::templates::{Template, scene_html};
 use renderer::{PageReport, RenderRequest, Renderer};
 use sqlx::Row;
@@ -55,42 +56,105 @@ fn internal(message: impl Into<String>) -> StepError {
     StepError::Studio(Error::Internal(message.into()))
 }
 
-/// Storyboard, for a coded Niche: writes the Scene Briefs (a
-/// stand-in built from the Story; Claude writes them from ticket #80 on),
-/// mixes each Scene's voices, and ends at the Storyboard Gate.
-pub(super) async fn storyboard(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
-    let scenes = sqlx::query(
-        "SELECT id, visual_description, brief IS NOT NULL AS written FROM scenes \
+/// The Story as the Brief writers read it: the Story's title and every
+/// Scene in order, with its voiced length.
+async fn story_scenes(
+    ctx: &StepContext<'_>,
+) -> Result<(String, Vec<(i64, StoryScene)>), StepError> {
+    let production = ctx.production.id.get();
+    let title: String = sqlx::query_scalar("SELECT title FROM stories WHERE production_id = $1")
+        .bind(production)
+        .fetch_one(ctx.pool())
+        .await?;
+    let rows = sqlx::query(
+        "SELECT id, title, visual_description, duration_ms FROM scenes \
          WHERE production_id = $1 ORDER BY position",
     )
-    .bind(ctx.production.id.get())
+    .bind(production)
     .fetch_all(ctx.pool())
     .await?;
-    if scenes.iter().any(|scene| !scene.get::<bool, _>("written")) {
-        let mut story = Vec::with_capacity(scenes.len());
-        for scene in &scenes {
-            let lines = sqlx::query(
-                "SELECT character, text FROM lines WHERE scene_id = $1 ORDER BY position",
-            )
-            .bind(scene.try_get::<i64, _>("id")?)
-            .fetch_all(ctx.pool())
-            .await?;
-            story.push(StoryScene {
-                visual_description: scene.try_get("visual_description")?,
+    let mut scenes = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let id: i64 = row.try_get("id")?;
+        let lines =
+            sqlx::query("SELECT character, text FROM lines WHERE scene_id = $1 ORDER BY position")
+                .bind(id)
+                .fetch_all(ctx.pool())
+                .await?;
+        let duration_ms: Option<i32> = row.try_get("duration_ms")?;
+        scenes.push((
+            id,
+            StoryScene {
+                title: row.try_get("title")?,
+                duration_ms: u32::try_from(duration_ms.unwrap_or(0)).unwrap_or(0),
+                visual_description: row.try_get("visual_description")?,
                 lines: lines
                     .iter()
                     .map(|line| Ok((line.try_get("character")?, line.try_get("text")?)))
                     .collect::<Result<_, sqlx::Error>>()?,
-            });
-        }
-        let briefs = scene_brief::dry_run_briefs(&story, &ctx.production.niche.style.coded_look);
+            },
+        ));
+    }
+    Ok((title, scenes))
+}
+
+/// A Brief for every Scene of `story`: from the Story alone in a Dry Run,
+/// else written by the language model Penulisan names, in one call (and so
+/// paid for, to be charged by the caller).
+async fn new_briefs(
+    ctx: &StepContext<'_>,
+    title: &str,
+    story: &[StoryScene],
+) -> Result<(Vec<SceneBrief>, Option<Billed<()>>), StepError> {
+    let look = &ctx.production.niche.style.coded_look;
+    if ctx.production.dry_run {
+        return Ok((scene_brief::dry_run_briefs(story, look), None));
+    }
+    let settings = &ctx.production.niche.settings;
+    let request = scene_brief::briefs_request(
+        &ctx.production.idea,
+        title,
+        settings.language.code(),
+        &settings.avoid_list,
+        story,
+        look,
+        Vec::new(),
+    );
+    let billed = ctx
+        .paid_writer()
+        .await?
+        .writer
+        .write_scene_briefs(&request)
+        .await?;
+    let briefs = scene_brief::from_drafts(&billed.value, look);
+    Ok((briefs, Some(billed.map(|_| ()))))
+}
+
+/// Storyboard, for a coded Niche: writes the Scene Briefs (Claude writes
+/// them all in one call; a Dry Run builds them from the Story), mixes each
+/// Scene's voices, and ends at the Storyboard Gate.
+pub(super) async fn storyboard(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
+    let written: Vec<bool> = sqlx::query_scalar(
+        "SELECT brief IS NOT NULL FROM scenes WHERE production_id = $1 ORDER BY position",
+    )
+    .bind(ctx.production.id.get())
+    .fetch_all(ctx.pool())
+    .await?;
+    if written.iter().any(|written| !written) {
+        let (title, story) = story_scenes(ctx).await?;
+        let scenes: Vec<StoryScene> = story.iter().map(|(_, scene)| scene.clone()).collect();
+        let (briefs, billed) = new_briefs(ctx, &title, &scenes).await?;
         let mut tx = ctx.begin().await?;
-        for (scene, brief) in scenes.iter().zip(&briefs) {
+        for ((id, _), brief) in story.iter().zip(&briefs) {
             // A Brief the Operator edited is never overwritten.
             sqlx::query("UPDATE scenes SET brief = $2 WHERE id = $1 AND brief IS NULL")
-                .bind(scene.try_get::<i64, _>("id")?)
+                .bind(id)
                 .bind(sqlx::types::Json(brief))
                 .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(billed) = &billed {
+            ctx.charge(&mut tx, Capability::Writing, billed, "Scene Brief")
                 .await?;
         }
         tx.commit().await?;
@@ -101,9 +165,68 @@ pub(super) async fn storyboard(ctx: &StepContext<'_>) -> Result<StepOutcome, Ste
     gates::review(
         ctx,
         Gate::Storyboard,
-        format!("{} Scene Brief", scenes.len()),
+        format!("{} Scene Brief", written.len()),
     )
     .await
+}
+
+/// The Operator asked for every Scene Brief to be written again: writes
+/// them all anew, replacing the old ones (the Operator's edits too), and
+/// ends the wait at the Storyboard Gate. Does nothing when the rewrite was
+/// asked for no longer.
+pub(super) async fn rewrite_briefs(ctx: &StepContext<'_>) -> Result<(), StepError> {
+    let asked: bool = sqlx::query_scalar("SELECT briefs_rewriting FROM productions WHERE id = $1")
+        .bind(ctx.production.id.get())
+        .fetch_one(ctx.pool())
+        .await?;
+    if !asked {
+        return Ok(());
+    }
+    let (title, story) = story_scenes(ctx).await?;
+    let scenes: Vec<StoryScene> = story.iter().map(|(_, scene)| scene.clone()).collect();
+    let (briefs, billed) = new_briefs(ctx, &title, &scenes).await?;
+    let mut tx = ctx.begin().await?;
+    for ((id, _), brief) in story.iter().zip(&briefs) {
+        sqlx::query("UPDATE scenes SET brief = $2 WHERE id = $1")
+            .bind(id)
+            .bind(sqlx::types::Json(brief))
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE productions SET briefs_rewriting = false, briefs_error = NULL WHERE id = $1",
+    )
+    .bind(ctx.production.id.get())
+    .execute(&mut *tx)
+    .await?;
+    if let Some(billed) = &billed {
+        ctx.charge(
+            &mut tx,
+            Capability::Writing,
+            billed,
+            "Scene Brief · tulis ulang",
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    ctx.log(format!("{} Scene Brief ditulis ulang", briefs.len()))
+        .await?;
+    Ok(())
+}
+
+/// Gives up writing the Briefs again: the old Briefs stay, and the
+/// Production records why. Returns the activity log note.
+pub(super) async fn give_up_rewrite(
+    tx: &mut sqlx::PgConnection,
+    production: crate::ProductionId,
+    message: &str,
+) -> Result<String, sqlx::Error> {
+    sqlx::query("UPDATE productions SET briefs_rewriting = false, briefs_error = $2 WHERE id = $1")
+        .bind(production.get())
+        .bind(message)
+        .execute(tx)
+        .await?;
+    Ok(format!("Scene Brief gagal ditulis ulang: {message}"))
 }
 
 /// A Scene of a coded Production, as Visuals and Render need it.

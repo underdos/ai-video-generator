@@ -3,10 +3,13 @@
 //! visual idea, the on-screen words (blocks of at most 6 words), the camera
 //! movement, and the Scene Kit parts it uses.
 //!
-//! Today's Briefs come from [`dry_run_briefs`], a stand-in built from the
-//! Story, with no Claude call. The Claude call that writes them (ticket
-//! #80) returns the same [`SceneBrief`]s.
+//! A Dry Run's Briefs come from [`dry_run_briefs`], a stand-in built from
+//! the Story with no Claude call. Otherwise Claude writes all of a
+//! Production's Briefs in one call ([`briefs_request`] asks, [`from_drafts`]
+//! reads the answer); the Operator edits the words of one Brief at the
+//! Storyboard Gate ([`checked_words`]) or has all of them written again.
 
+use providers::writer::{BriefAsset, BriefPart, BriefScene, SceneBriefDraft, SceneBriefsBrief};
 use renderer::look::CodedLook;
 pub use renderer::templates::{CameraMove, KitPart};
 use renderer::templates::{Character, FigureKind, MAX_BLOCKS, MAX_WORDS, SceneFill};
@@ -59,8 +62,157 @@ impl SceneBrief {
     }
 }
 
-/// What the stand-in reads of a Scene of the Story.
+/// Why the Operator's edit of a Brief was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum BriefProblem {
+    #[error("the visual idea is empty")]
+    NoIdea,
+    #[error("a Scene needs at least one block of on-screen words")]
+    NoWords,
+    #[error("a Scene shows at most {MAX_BLOCKS} blocks of words")]
+    TooManyBlocks,
+    #[error("a block has at most {MAX_WORDS} words")]
+    BlockTooLong,
+}
+
+/// An edited Brief's idea and words, tidied (white space collapsed, empty
+/// blocks dropped) and checked against the Scene Kit's limits: an idea, 1 to
+/// [`MAX_BLOCKS`] blocks, each of at most [`MAX_WORDS`] words.
+pub(crate) fn checked_words(
+    idea: &str,
+    blocks: &[String],
+) -> Result<(String, Vec<String>), BriefProblem> {
+    let idea = idea.split_whitespace().collect::<Vec<_>>().join(" ");
+    if idea.is_empty() {
+        return Err(BriefProblem::NoIdea);
+    }
+    let blocks: Vec<String> = blocks
+        .iter()
+        .map(|block| block.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|block| !block.is_empty())
+        .collect();
+    if blocks.is_empty() {
+        return Err(BriefProblem::NoWords);
+    }
+    if blocks.len() > MAX_BLOCKS {
+        return Err(BriefProblem::TooManyBlocks);
+    }
+    if blocks
+        .iter()
+        .any(|block| block.split_whitespace().count() > MAX_WORDS)
+    {
+        return Err(BriefProblem::BlockTooLong);
+    }
+    Ok((idea, blocks))
+}
+
+/// A part of the Scene Kit in words, for the Brief writer.
+fn describe(part: KitPart) -> &'static str {
+    match part {
+        KitPart::Particles => "a field of drifting particles in the Look's colours",
+        KitPart::Shapes => "floating low-poly shapes that rotate slowly",
+        KitPart::Rings => "glowing rings that pulse and expand",
+        KitPart::Figure => "a symbolic low-poly figure of a Character, with the name above it",
+    }
+}
+
+fn slug<T: Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The Look in words, for the Brief writer: colours, font, background style
+/// and camera energy.
+fn look_description(look: &CodedLook) -> String {
+    let palette = &look.palette;
+    format!(
+        "- palette: background {}, primary {}, accent {}, text {}\n- font: {}\n- background: {}\n\
+         - camera energy: {}",
+        palette.background,
+        palette.primary,
+        palette.accent,
+        palette.text,
+        slug(&look.font),
+        slug(&look.background),
+        slug(&look.energy),
+    )
+}
+
+/// What the Brief writer is asked: the Story as it stands (every Scene with
+/// its voiced length), the Look, the Niche's assets, and what the Scene Kit
+/// offers.
+pub(crate) fn briefs_request(
+    idea: &str,
+    story_title: &str,
+    language: &str,
+    avoid: &[String],
+    scenes: &[StoryScene],
+    look: &CodedLook,
+    assets: Vec<BriefAsset>,
+) -> SceneBriefsBrief {
+    SceneBriefsBrief {
+        idea: idea.to_owned(),
+        story_title: story_title.to_owned(),
+        language: language.to_owned(),
+        avoid: avoid.to_vec(),
+        scenes: scenes
+            .iter()
+            .map(|scene| BriefScene {
+                title: scene.title.clone(),
+                visual_description: scene.visual_description.clone(),
+                duration_ms: scene.duration_ms,
+                lines: scene.lines.clone(),
+            })
+            .collect(),
+        look: look_description(look),
+        assets,
+        cameras: CameraMove::ALL.iter().map(slug).collect(),
+        parts: KitPart::ALL
+            .iter()
+            .map(|part| BriefPart {
+                name: slug(part),
+                description: describe(*part).to_owned(),
+            })
+            .collect(),
+        max_blocks: MAX_BLOCKS,
+        max_words: MAX_WORDS,
+    }
+}
+
+/// The Briefs of the writer's answer: its names read as the kit's camera
+/// moves and parts, and a Character it named drawn as a figure in the
+/// Look's primary colour.
+pub(crate) fn from_drafts(drafts: &[SceneBriefDraft], look: &CodedLook) -> Vec<SceneBrief> {
+    fn read<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+        serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
+    }
+    drafts
+        .iter()
+        .map(|draft| {
+            SceneBrief {
+                idea: draft.idea.clone(),
+                blocks: draft.blocks.clone(),
+                camera: read(&draft.camera).unwrap_or(CameraMove::Still),
+                parts: draft.parts.iter().filter_map(|part| read(part)).collect(),
+                character: draft.character.as_ref().map(|name| Character {
+                    kind: FigureKind::Figure,
+                    name: name.clone(),
+                    color: look.palette.primary.clone(),
+                }),
+            }
+            .normalized()
+        })
+        .collect()
+}
+
+/// What the Brief writers read of a Scene of the Story.
+#[derive(Debug, Clone)]
 pub(crate) struct StoryScene {
+    pub title: String,
+    /// The Scene's voiced length.
+    pub duration_ms: u32,
     pub visual_description: String,
     /// Each Line's `(speaker, text)`; the speaker is `None` for the
     /// Narrator.
@@ -147,6 +299,8 @@ mod tests {
 
     fn scene(lines: &[(Option<&str>, &str)]) -> StoryScene {
         StoryScene {
+            title: "Jembatan".into(),
+            duration_ms: 9_000,
             visual_description: "Jembatan di malam hari".into(),
             lines: lines
                 .iter()
@@ -202,6 +356,66 @@ mod tests {
         assert_ne!(briefs[0].camera, briefs[1].camera);
         assert_ne!(briefs[0].parts, briefs[1].parts);
         assert_ne!(briefs[1].parts, briefs[2].parts);
+    }
+
+    #[test]
+    fn the_writers_answer_becomes_briefs_in_the_kits_terms() {
+        let draft = SceneBriefDraft {
+            idea: "Kristal muncul".into(),
+            blocks: vec!["SATU DUA".into()],
+            camera: "orbit".into(),
+            parts: vec!["rings".into(), "figure".into()],
+            character: Some("Budi".into()),
+        };
+
+        let briefs = from_drafts(&[draft], &look());
+
+        assert_eq!(briefs[0].camera, CameraMove::Orbit);
+        assert_eq!(briefs[0].parts, [KitPart::Rings, KitPart::Figure]);
+        let character = briefs[0].character.as_ref().expect("a Character");
+        assert_eq!(character.name, "Budi");
+        assert_eq!(character.color, look().palette.primary);
+    }
+
+    #[test]
+    fn the_request_lists_what_the_kit_offers_and_the_looks_colours() {
+        let scenes = [scene(&[(None, "Dia berhenti.")])];
+
+        let request = briefs_request("Idea", "Judul", "id", &[], &scenes, &look(), Vec::new());
+
+        assert_eq!(request.cameras.len(), CameraMove::ALL.len());
+        assert!(request.cameras.contains(&"orbit".to_owned()));
+        let parts: Vec<&str> = request
+            .parts
+            .iter()
+            .map(|part| part.name.as_str())
+            .collect();
+        assert_eq!(parts, ["particles", "shapes", "rings", "figure"]);
+        assert!(
+            request.look.contains(&look().palette.primary),
+            "{}",
+            request.look
+        );
+        assert_eq!(request.scenes[0].duration_ms, 9_000);
+    }
+
+    #[test]
+    fn edited_words_are_tidied_and_held_to_the_kits_limits() {
+        let blocks = ["  satu   dua ".to_owned(), String::new()];
+        assert_eq!(
+            checked_words(" Ide  baru ", &blocks),
+            Ok(("Ide baru".to_owned(), vec!["satu dua".to_owned()]))
+        );
+        assert_eq!(checked_words(" ", &blocks), Err(BriefProblem::NoIdea));
+        assert_eq!(checked_words("Ide", &[]), Err(BriefProblem::NoWords));
+        assert_eq!(
+            checked_words("Ide", &["a b c d e f g".to_owned()]),
+            Err(BriefProblem::BlockTooLong)
+        );
+        assert_eq!(
+            checked_words("Ide", &vec!["a".to_owned(); 7]),
+            Err(BriefProblem::TooManyBlocks)
+        );
     }
 
     #[test]
