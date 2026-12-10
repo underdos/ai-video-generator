@@ -133,7 +133,7 @@ mod convert {
             id,
             idea: gate.idea,
             at_gate: gate.at_gate,
-            pipeline: crate::productions::coded_pipeline_strip(production),
+            pipeline: crate::productions::pipeline_strip(production),
             aspect_ratio: gate.aspect_ratio.to_string(),
             voiced: clock(gate.voiced),
             scene_summary,

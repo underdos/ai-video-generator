@@ -704,18 +704,6 @@ pub async fn retry_production(id: i64) -> Result<bool, ServerFnError> {
 /// Kit is not shown.
 #[cfg(feature = "ssr")]
 pub(crate) fn pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
-    pipeline_strip_for(production, false)
-}
-
-/// [`pipeline_strip`] of a coded Production, which also shows its Render
-/// step, and calls Visuals *Coded Scenes* (S9-03 `heooS`).
-#[cfg(feature = "ssr")]
-pub(crate) fn coded_pipeline_strip(production: &studio::Production) -> Vec<(String, String)> {
-    pipeline_strip_for(production, true)
-}
-
-#[cfg(feature = "ssr")]
-fn pipeline_strip_for(production: &studio::Production, coded: bool) -> Vec<(String, String)> {
     use studio::StepState;
 
     let coded = production.visual_source.is_coded();
