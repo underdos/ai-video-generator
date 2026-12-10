@@ -60,8 +60,12 @@ pub struct CodedSceneReport {
     pub state: CodedSceneState,
     /// How many times Claude fixed it after a failed check (at most 2).
     pub fixes: u32,
-    /// The Claude calls it took so far: writing, Quality Checks and fixes.
+    /// The Claude calls it took so far: writing, Quality Checks and fixes,
+    /// and the Operator's revisions.
     pub calls: u32,
+    /// Of those, the Operator's (not counted against the Production's
+    /// limit).
+    pub revision_calls: u32,
     /// Why each failed check failed, oldest first.
     pub reasons: Vec<String>,
     /// Why it became a Title Card.
@@ -75,7 +79,7 @@ impl Studio {
     pub async fn coded_scenes(&self, id: ProductionId) -> Result<Vec<CodedSceneReport>, Error> {
         let rows = sqlx::query(
             "SELECT s.id, s.position, s.title, s.coded_state, s.coded_fixes, s.coded_calls, \
-             s.coded_reasons, s.coded_note \
+             s.coded_reasons, s.coded_note, s.coded_manual_calls \
              FROM scenes s JOIN productions p ON p.id = s.production_id \
              WHERE s.production_id = $1 AND p.visual_source = 'coded' ORDER BY s.position",
         )
@@ -91,7 +95,13 @@ impl Studio {
                 title: row.try_get("title")?,
                 state: CodedSceneState::from_slug(state.as_deref()),
                 fixes: u32::try_from(row.try_get::<i32, _>("coded_fixes")?).unwrap_or(0),
-                calls: u32::try_from(row.try_get::<i32, _>("coded_calls")?).unwrap_or(0),
+                calls: u32::try_from(
+                    row.try_get::<i32, _>("coded_calls")?
+                        + row.try_get::<i32, _>("coded_manual_calls")?,
+                )
+                .unwrap_or(0),
+                revision_calls: u32::try_from(row.try_get::<i32, _>("coded_manual_calls")?)
+                    .unwrap_or(0),
                 reasons: row.try_get("coded_reasons")?,
                 note: row.try_get("coded_note")?,
             });

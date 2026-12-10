@@ -15,6 +15,8 @@ use sha2::Sha256;
 use sqlx::Row;
 use time::OffsetDateTime;
 
+use crate::coded_revision::CodedRevision;
+use crate::coded_scenes::CodedSceneState;
 use crate::pipeline::{self, CODED_STYLE_MODULE, Gate};
 use crate::scene_brief::SceneBrief;
 use crate::storyboard_gate::SceneId;
@@ -38,6 +40,13 @@ pub struct CodedScenesGate {
     pub aspect_ratio: AspectRatio,
     /// The voiced length of all Scenes together.
     pub voiced: Duration,
+    /// The automatic Claude calls the Production made for its Scenes so far.
+    pub automatic_calls: u32,
+    /// What it may make: Scenes x 6 (`None` in a Dry Run, which has no
+    /// limit). The Operator's revisions are not counted.
+    pub call_limit: Option<u32>,
+    /// A Scene is being revised, regenerated or made a Title Card.
+    pub revising: bool,
     /// In Story order.
     pub scenes: Vec<CodedGateScene>,
 }
@@ -59,6 +68,18 @@ pub struct CodedGateScene {
     pub words: Vec<String>,
     /// Asset key of the Scene's voiced Lines mixed together.
     pub audio: Option<String>,
+    /// Where the Scene stands (ready, or a Title Card).
+    pub state: CodedSceneState,
+    /// Why it is a Title Card.
+    pub note: Option<String>,
+    /// Every Claude call the Scene took: automatic and the Operator's.
+    pub calls: u32,
+    /// Of those, the Operator's (not counted against the limit).
+    pub revision_calls: u32,
+    /// A change is being made to it now.
+    pub revising: bool,
+    /// The Operator's changes, oldest first.
+    pub revisions: Vec<CodedRevision>,
 }
 
 /// Why the gate did not take an answer.
@@ -68,6 +89,8 @@ pub enum CodedScenesGateError {
     ProductionNotFound,
     #[error("the Production is not waiting at the Coded Scenes Gate")]
     NotAtGate,
+    #[error("a Scene is being revised")]
+    Revising,
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -227,7 +250,8 @@ impl Studio {
             return Ok(None);
         }
         let rows = sqlx::query(
-            "SELECT id, position, duration_ms, brief, coded_asset, title_card, audio_asset \
+            "SELECT id, position, duration_ms, brief, coded_asset, title_card, audio_asset, \
+             coded_state, coded_note, coded_calls, coded_manual_calls \
              FROM scenes WHERE production_id = $1 ORDER BY position",
         )
         .bind(id.get())
@@ -239,8 +263,19 @@ impl Studio {
         .bind(id.get())
         .fetch_one(&self.pool)
         .await?;
+        let history = self.coded_revisions(id).await?;
+        let mut automatic_calls = 0;
         let mut scenes = Vec::with_capacity(rows.len());
         for row in &rows {
+            let scene_id: i64 = row.try_get("id")?;
+            let revisions: Vec<CodedRevision> = history
+                .iter()
+                .filter(|(scene, _)| *scene == scene_id)
+                .map(|(_, revision)| revision.clone())
+                .collect();
+            let automatic = u32::try_from(row.try_get::<i32, _>("coded_calls")?).unwrap_or(0);
+            let manual = u32::try_from(row.try_get::<i32, _>("coded_manual_calls")?).unwrap_or(0);
+            automatic_calls += automatic;
             let number = u32::try_from(row.try_get::<i32, _>("position")? + 1).unwrap_or(0);
             let brief = row
                 .try_get::<Option<sqlx::types::Json<SceneBrief>>, _>("brief")?
@@ -259,9 +294,26 @@ impl Studio {
                 title_card: row.try_get("title_card")?,
                 words: brief.map(|brief| brief.blocks).unwrap_or_default(),
                 audio: row.try_get("audio_asset")?,
+                state: CodedSceneState::from_slug(
+                    row.try_get::<Option<String>, _>("coded_state")?.as_deref(),
+                ),
+                note: row.try_get("coded_note")?,
+                calls: automatic + manual,
+                revision_calls: manual,
+                revising: revisions.iter().any(|revision| revision.outcome.is_none()),
+                revisions,
             });
         }
+        let revising = scenes.iter().any(|scene| scene.revising);
+        let call_limit = (!record.dry_run).then(|| {
+            u32::try_from(scenes.len())
+                .unwrap_or(u32::MAX)
+                .saturating_mul(pipeline::CALLS_PER_SCENE)
+        });
         Ok(Some(CodedScenesGate {
+            automatic_calls,
+            call_limit,
+            revising,
             production: id,
             idea: record.idea,
             at_gate: record.status == ProductionStatus::Waiting
@@ -295,6 +347,17 @@ impl Studio {
             || source != "coded"
         {
             return Err(CodedScenesGateError::NotAtGate);
+        }
+        let revising: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM coded_scene_revisions r \
+             JOIN scenes s ON s.id = r.scene_id \
+             WHERE s.production_id = $1 AND r.outcome IS NULL)",
+        )
+        .bind(production.get())
+        .fetch_one(&mut *tx)
+        .await?;
+        if revising {
+            return Err(CodedScenesGateError::Revising);
         }
         pipeline::pass_gate(
             &mut tx,

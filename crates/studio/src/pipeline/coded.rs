@@ -298,33 +298,95 @@ pub(super) async fn visuals(ctx: &StepContext<'_>) -> Result<StepOutcome, StepEr
     let scenes = coded_scenes(ctx).await?;
     for scene in &scenes {
         ctx.at_scene(scene.number);
-        let html_key = coded_scene::make(ctx, &renderer, scene, (width, height)).await?;
-        if scene.preview.is_some() {
+        // The Operator's change to the Scene, waiting for a reopened
+        // Production's Visuals step (at the gate a job makes it).
+        let revision = coded_scene::pending(ctx, scene.id).await?;
+        match &revision {
+            Some(revision) => {
+                coded_scene::apply_revision(ctx, &renderer, scene, (width, height), revision)
+                    .await?;
+            }
+            None => {
+                coded_scene::make(ctx, &renderer, scene, (width, height)).await?;
+            }
+        }
+        if scene.preview.is_some() && revision.is_none() {
             continue;
         }
-        let key = preview_key(scene.id);
-        let output = ctx.asset_path(&key);
-        ctx.studio.assets.prepare(&output).await?;
-        let request = RenderRequest::new(ctx.asset_path(&html_key), width, height);
-        let made = renderer.preview(&request, &output).await?;
-        let mut tx = ctx.begin().await?;
-        ctx.record_asset(&mut tx, &key, AssetKind::Working).await?;
-        sqlx::query("UPDATE scenes SET coded_preview_asset = $2 WHERE id = $1")
-            .bind(scene.id)
-            .bind(&key)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        log_page_problems(ctx, scene.number, &made.report).await?;
-        ctx.log(format!(
-            "Scene {} · Coded Scene dibuat, pratinjau 480p",
-            scene.number
-        ))
-        .await?;
+        render_preview(ctx, &renderer, scene, (width, height)).await?;
+        if let Some(revision) = &revision {
+            coded_scene::finish(ctx, scene, revision).await?;
+        }
     }
     let detail = format!("{} Coded Scene", scenes.len());
     ctx.log(format!("{detail} siap")).await?;
     gates::review(ctx, Gate::CodedScenes, detail).await
+}
+
+/// Makes the 480p preview of the Scene's Coded Scene (always: the file and
+/// its record are replaced).
+async fn render_preview(
+    ctx: &StepContext<'_>,
+    renderer: &Renderer,
+    scene: &CodedScene,
+    (width, height): (u32, u32),
+) -> Result<(), StepError> {
+    let key = preview_key(scene.id);
+    let output = ctx.asset_path(&key);
+    ctx.studio.assets.prepare(&output).await?;
+    let request = RenderRequest::new(ctx.asset_path(&scene_key(scene.id)), width, height);
+    let made = renderer.preview(&request, &output).await?;
+    let mut tx = ctx.begin().await?;
+    ctx.record_asset(&mut tx, &key, AssetKind::Working).await?;
+    sqlx::query("UPDATE scenes SET coded_preview_asset = $2 WHERE id = $1")
+        .bind(scene.id)
+        .bind(&key)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    log_page_problems(ctx, scene.number, &made.report).await?;
+    ctx.log(format!(
+        "Scene {} · Coded Scene dibuat, pratinjau 480p",
+        scene.number
+    ))
+    .await?;
+    Ok(())
+}
+
+/// The Operator's change to Scene `scene_id` (a job at the Coded Scenes
+/// gate): made, its preview made again, and recorded in the Scene's history.
+/// Does nothing when no change is pending any more.
+pub(super) async fn revise(ctx: &StepContext<'_>, scene_id: i64) -> Result<(), StepError> {
+    let scenes = coded_scenes(ctx).await?;
+    let (Some(scene), Some(revision)) = (
+        scenes.iter().find(|scene| scene.id == scene_id),
+        coded_scene::pending(ctx, scene_id).await?,
+    ) else {
+        return Ok(());
+    };
+    let renderer = ctx.studio.renderer()?;
+    ctx.at_scene(scene.number);
+    let size = ctx.production.format.aspect_ratio.frame_size();
+    coded_scene::apply_revision(ctx, &renderer, scene, size, &revision).await?;
+    render_preview(ctx, &renderer, scene, size).await?;
+    coded_scene::finish(ctx, scene, &revision).await
+}
+
+/// The change cannot be made: the Scene is put back, and its history says
+/// why.
+pub(super) async fn give_up_revision(
+    ctx: &StepContext<'_>,
+    scene_id: i64,
+    message: &str,
+) -> Result<(), StepError> {
+    let scenes = coded_scenes(ctx).await?;
+    if let (Some(scene), Some(revision)) = (
+        scenes.iter().find(|scene| scene.id == scene_id),
+        coded_scene::pending(ctx, scene_id).await?,
+    ) {
+        coded_scene::give_up(ctx, scene, &revision, message).await?;
+    }
+    Ok(())
 }
 
 /// Notes in the activity log what went wrong inside a Scene's page.

@@ -13,6 +13,7 @@ mod character_references;
 mod claude_settings;
 mod clock;
 mod coded_gate;
+mod coded_revision;
 mod coded_scenes;
 mod custom_llm;
 mod dashboard;
@@ -68,6 +69,9 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use coded_gate::{
     CodedGateScene, CodedScenesGate, CodedScenesGateError, SCENE_PREVIEW_LIFETIME,
     ScenePreviewFile, ScenePreviewRefusal,
+};
+pub use coded_revision::{
+    CodedRevision, CodedRevisionKind, CodedRevisionOutcome, CodedSceneChangeError,
 };
 pub use coded_scenes::{CodedSceneReport, CodedSceneState};
 pub use compositor::Compositor;

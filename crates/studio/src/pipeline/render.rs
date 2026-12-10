@@ -13,10 +13,10 @@
 
 use std::sync::Arc;
 
-use renderer::templates::{Template, scene_html};
 use renderer::{RenderError, RenderRequest, Renderer};
 
 use super::coded::{self, CodedScene};
+use super::coded_scene;
 use super::{StepContext, StepError, StepOutcome};
 use crate::AssetKind;
 
@@ -250,19 +250,8 @@ async fn downgrade(
     reason: &str,
 ) -> Result<(), StepError> {
     let look = &ctx.production.niche.style.coded_look;
-    let mut fill = match &scene.brief {
-        Some(brief) => brief.fill(scene.seconds),
-        None => renderer::templates::SceneFill {
-            blocks: vec![format!("Scene {}", scene.number)],
-            camera: renderer::templates::CameraMove::Still,
-            parts: Vec::new(),
-            duration: scene.seconds,
-            character: None,
-        },
-    };
-    fill.parts.clear();
-    fill.character = None;
-    let html = scene_html(Template::TitleCard, &fill, look);
+    let html =
+        coded_scene::title_card_html(look, scene.brief.as_ref(), scene.number, scene.seconds);
     let mut tx = ctx.begin().await?;
     ctx.store_asset(&mut tx, html_key, AssetKind::Working, html.as_bytes())
         .await?;

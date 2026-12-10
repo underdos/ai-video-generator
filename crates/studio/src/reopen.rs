@@ -16,6 +16,7 @@ use providers::voices::VoiceProvider;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
+use crate::coded_revision::{CodedRevisionKind, insert_pending};
 use crate::pipeline::{
     self, FINAL_VIDEO, PlannedScene, Step, THUMBNAIL_PREFIX, VOICE_TRACK, still_request,
 };
@@ -118,11 +119,14 @@ pub struct ReopenChanges {
     pub caption_style: Option<CaptionStyle>,
 }
 
-/// Make a Scene's still (and Motion Clip) again, with feedback.
+/// Make a Scene's still (and Motion Clip) again, with feedback; for a coded
+/// Production, revise the Scene's Coded Scene with an instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneChange {
     pub scene: SceneId,
-    /// May be empty.
+    /// May be empty. For a coded Production it is the Operator's
+    /// instruction to Claude for the Coded Scene ("kamera lebih pelan");
+    /// empty writes the Scene again from its Brief.
     pub feedback: String,
 }
 
@@ -162,6 +166,10 @@ pub enum ReopenError {
     EmptyLine,
     #[error("the Niche burns no Captions in")]
     NoCaptions,
+    #[error(
+        "a coded Production's Lines cannot change: its Coded Scenes are written for their length"
+    )]
+    CodedLines,
     #[error(transparent)]
     Studio(#[from] Error),
 }
@@ -191,6 +199,8 @@ struct Finished {
     niche: Niche,
     format: Format,
     dry_run: bool,
+    /// A coded Production: a Scene change is a revision of its Coded Scene.
+    coded: bool,
 }
 
 /// What a set of changes does.
@@ -261,6 +271,33 @@ impl Studio {
         }
         for change in &changes.scenes {
             let feedback = change.feedback.trim();
+            if finished.coded {
+                // The Visuals step makes the change, renders the Scene's
+                // clip again, and leaves the other Scenes' clips alone.
+                let kind = if feedback.is_empty() {
+                    CodedRevisionKind::Regenerate
+                } else {
+                    CodedRevisionKind::Revise
+                };
+                insert_pending(
+                    &mut tx,
+                    id,
+                    change.scene,
+                    kind,
+                    (!feedback.is_empty()).then_some(feedback),
+                    now,
+                )
+                .await?
+                .ok_or(ReopenError::SceneNotFound)?;
+                sqlx::query(
+                    "UPDATE scenes SET coded_preview_asset = NULL, coded_clip_asset = NULL \
+                     WHERE id = $1",
+                )
+                .bind(change.scene.get())
+                .execute(&mut *tx)
+                .await?;
+                continue;
+            }
             sqlx::query(
                 "UPDATE scenes SET still_regenerating = true, still_feedback = $2, \
                  still_error = NULL, clip_assets = '{}', quality_status = NULL, \
@@ -448,6 +485,9 @@ impl Studio {
             from: Step::PublishKit,
             summary: Vec::new(),
         };
+        if finished.coded && !changes.lines.is_empty() {
+            return Err(ReopenError::CodedLines);
+        }
         for change in &changes.lines {
             let index = options
                 .lines
@@ -480,6 +520,17 @@ impl Studio {
                 .position(|scene| scene.id == change.scene)
                 .ok_or(ReopenError::SceneNotFound)?;
             let scene = &options.scenes[index];
+            if finished.coded {
+                // Claude's calls on the subscription cost nothing; only
+                // this Scene's files are made again.
+                plan.replaced.extend([
+                    format!("coded/scene-{}.preview.mp4", scene.id.get()),
+                    format!("coded/scene-{}.mp4", scene.id.get()),
+                ]);
+                plan.summary.push(format!("revisi Scene {}", scene.number));
+                starts_at(&mut plan, Step::Visuals);
+                continue;
+            }
             plan.cost += if finished.dry_run {
                 Cost::ZERO
             } else {
@@ -698,6 +749,7 @@ impl Studio {
             planned,
             line_assets,
             dry_run,
+            coded: niche.style.visual_source.is_coded(),
             niche,
             format: record.format,
         };
@@ -712,7 +764,7 @@ impl Studio {
                 visual_kind: scene.kind,
                 still: scene.still.clone(),
                 clips: u32::try_from(scene.clips.len()).unwrap_or(u32::MAX),
-                cost: if dry_run {
+                cost: if dry_run || finished.coded {
                     Cost::ZERO
                 } else {
                     self.scene_cost(&finished, scene, None)
