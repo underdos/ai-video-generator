@@ -422,6 +422,8 @@ pub enum NicheStyleFieldError {
     CaptionStyle,
     MusicFolder(MusicFolderProblem),
     QualityCheckAttempts,
+    /// A colour of the Coded Look is not `#rrggbb`.
+    CodedLook,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -688,6 +690,7 @@ pub(crate) mod convert {
             NicheStyleProblem::MusicFolder(problem) => {
                 NicheStyleFieldError::MusicFolder(music_problem(problem))
             }
+            NicheStyleProblem::CodedLook(_) => NicheStyleFieldError::CodedLook,
         }
     }
 }

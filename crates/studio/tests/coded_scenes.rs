@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use common::{short_niche, studio, studio_with};
 use compositor::Compositor;
+use db::testing::TestDb;
 use providers::Providers;
 use providers::stand_in::Unavailable;
 use studio::coded_look::{self, CodedLook};
@@ -374,4 +375,59 @@ async fn a_coded_look_is_stored_with_the_niche_and_refused_when_a_colour_is_bad(
         }
         other => panic!("a bad colour is refused: {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn the_migration_gives_productions_made_before_it_a_render_step() {
+    let (_db, pool) = TestDb::migrated_before("coded scenes").await;
+    let studio = Studio::new(pool.clone());
+    let niche = short_niche(&studio).await;
+    // Rows as the earlier pipeline stored them: no `render` step.
+    let steps = [
+        "idea",
+        "story",
+        "recording",
+        "voices",
+        "storyboard",
+        "visuals",
+        "music",
+        "assembly",
+        "publish_kit",
+    ];
+    let past_visuals = common::insert_old_production(&pool, niche, &steps, true).await;
+    let at_visuals = common::insert_old_production(&pool, niche, &steps, true).await;
+    sqlx::query(
+        "UPDATE production_steps SET state = 'done', finished_at = now() \
+         WHERE production_id = $1 AND step IN ('idea', 'story', 'recording', 'voices', \
+         'storyboard', 'visuals')",
+    )
+    .bind(past_visuals)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    db::migrate(&pool).await.unwrap();
+
+    let state = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT state FROM production_steps WHERE production_id = $1 AND step = 'render'",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(state(past_visuals).await, "done");
+    assert_eq!(state(at_visuals).await, "pending");
+    // Both were made with generated visuals, and the Niche stays generated.
+    let sources: Vec<String> = sqlx::query_scalar("SELECT visual_source FROM productions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sources, ["generated", "generated"]);
+    let niche = studio.niche(niche).await.unwrap().expect("exists");
+    assert_eq!(niche.style.visual_source, VisualSource::Generated);
 }
