@@ -218,3 +218,51 @@ async fn progress_reports_each_frame_and_a_render_that_has_to_wait() {
         "{first:?} / {second:?}"
     );
 }
+
+/// A solid green PNG, made by ffmpeg like the rest of the test media.
+fn green_png(file: &std::path::Path) {
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x00ff00:s=16x16",
+        ])
+        .args(["-frames:v", "1", "-c:v", "png", "-f", "image2"])
+        .arg(file)
+        .status()
+        .expect("ffmpeg on PATH");
+    assert!(status.success());
+}
+
+#[tokio::test]
+async fn a_scene_gets_the_niche_assets_it_names_and_a_request_for_another_is_aborted() {
+    let scratch = Scratch::new();
+    let html = scratch.path("scene.html");
+    std::fs::copy(fixture("asset.html"), &html).unwrap();
+    // Stored under the library's own file names, served under the asset name.
+    std::fs::create_dir_all(scratch.path("niche")).unwrap();
+    green_png(&scratch.path("niche/17.bin"));
+    let request = RenderRequest::new(html, 160, 90).with_assets(vec![renderer::SceneAsset::new(
+        "logo.png",
+        scratch.path("niche/17.bin"),
+    )]);
+
+    let samples = renderer().samples(&request).await.unwrap();
+
+    // The named asset is there: the frame is green, not black.
+    let [r, g, b] = middle_pixel(&samples.frames[0].jpeg);
+    assert!(g > 200 && r < 60 && b < 60, "rgb({r},{g},{b})");
+    let blocked = &samples.report.blocked_requests;
+    assert!(
+        blocked.iter().any(|url| url.ends_with("/assets/other.png")),
+        "{blocked:?}"
+    );
+    assert!(
+        !blocked.iter().any(|url| url.contains("logo.png")),
+        "{blocked:?}"
+    );
+}

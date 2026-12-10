@@ -52,7 +52,7 @@ use tokio::time::timeout_at;
 
 use cdp::{Cdp, CdpError, Event};
 use chrome::Chrome;
-pub use serve::AllowedDir;
+pub use serve::{ASSETS_PREFIX, AllowedDir, SceneAsset};
 use serve::{Files, ORIGIN, Served};
 
 /// Frames per second of every render.
@@ -113,6 +113,9 @@ pub struct RenderRequest {
     pub fps: u32,
     /// More folders the Scene may read, such as the Scene Kit.
     pub allowed: Vec<AllowedDir>,
+    /// The Niche's assets the Scene names, served at `/assets/<name>`. A
+    /// request for any other asset is aborted.
+    pub assets: Vec<SceneAsset>,
     /// Overrides [`timeout_for`] (tests use a short one).
     pub timeout: Option<Duration>,
     /// Told how a video render goes (see [`RenderEvent`]).
@@ -156,9 +159,17 @@ impl RenderRequest {
             height,
             fps: FPS,
             allowed: Vec::new(),
+            assets: Vec::new(),
             timeout: None,
             progress: None,
         }
+    }
+
+    /// Lets the Scene load `assets` (and no other Niche asset).
+    #[must_use]
+    pub fn with_assets(mut self, assets: Vec<SceneAsset>) -> Self {
+        self.assets = assets;
+        self
     }
 
     /// Reports the render's progress to `listener`.
@@ -479,7 +490,7 @@ impl Session {
             .ok_or_else(|| RenderError::SceneNotReady("the Scene path has no file name".into()))?
             .to_string_lossy()
             .into_owned();
-        let files = Files::new(scene_dir, &request.allowed)?;
+        let files = Files::new(scene_dir, &request.allowed, &request.assets)?;
 
         // Until the Scene says how long it is, the budget is the fixed 30 s.
         let started = tokio::time::Instant::now();
