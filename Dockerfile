@@ -38,14 +38,35 @@ RUN curl -fsSL -o /usr/local/bin/claude \
  && echo "${CLAUDE_CODE_SHA256}  /usr/local/bin/claude" | sha256sum -c - \
  && chmod 0755 /usr/local/bin/claude
 
+# chrome-headless-shell for the Coded Scene renderer (ADR-0009), pinned to one
+# Chrome for Testing version and checked against its SHA-256 (of
+# https://storage.googleapis.com/chrome-for-testing-public/<version>/linux64/chrome-headless-shell-linux64.zip).
+# To bump it, change both ARGs together: download the zip, run `sha256sum`,
+# and run the renderer tests against the new binary first (docs/agents/spec-1/ENV.md).
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS chrome
+ARG CHROME_HEADLESS_SHELL_VERSION=159.0.8154.6
+ARG CHROME_HEADLESS_SHELL_SHA256=77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && curl -fsSL -o /tmp/chrome-headless-shell.zip \
+      "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
+ && echo "${CHROME_HEADLESS_SHELL_SHA256}  /tmp/chrome-headless-shell.zip" | sha256sum -c - \
+ && unzip -q /tmp/chrome-headless-shell.zip -d /opt \
+ && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
+ && chmod 0755 /opt/chrome-headless-shell/chrome-headless-shell
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 # ffmpeg is a runtime dependency of the worker (ADR-0001), with DejaVu Sans for
-# burned-in Captions; curl serves the
-# container health check. `upgrade` pulls in Debian security fixes released
-# after the base image was built (Trivy fails the build on fixable HIGH/CRITICAL).
+# burned-in Captions; curl serves the container health check. The lib* packages
+# are the shared libraries chrome-headless-shell links against (its own
+# deb.deps, minus what the slim image already has); Scenes use bundled fonts.
+# `upgrade` pulls in Debian security fixes released after the base image was built (Trivy fails the build on fixable HIGH/CRITICAL).
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-dejavu-core \
+      libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 \
+      libexpat1 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 \
+      libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /app app \
  && install -d -o app -g app /app/data
@@ -53,6 +74,7 @@ WORKDIR /app
 COPY --from=build /out/ai-video-generator /usr/local/bin/ai-video-generator
 COPY --from=build /out/site /app/site
 COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude
+COPY --from=chrome /opt/chrome-headless-shell /opt/chrome-headless-shell
 
 ENV LEPTOS_OUTPUT_NAME=ai-video-generator \
     LEPTOS_SITE_ROOT=/app/site \
@@ -61,6 +83,7 @@ ENV LEPTOS_OUTPUT_NAME=ai-video-generator \
     LEPTOS_ENV=PROD \
     DATA_DIR=/app/data \
     CLAUDE_BIN=/usr/local/bin/claude \
+    CHROME_BIN=/opt/chrome-headless-shell/chrome-headless-shell \
     RUST_LOG=info
 
 USER app

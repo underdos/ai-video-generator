@@ -62,3 +62,17 @@ With only 4 cores and 7 GB RAM, keep `CARGO_BUILD_JOBS=4` and never run two buil
 - Run only ONE agent at a time (implementer or merger). Builds are disk-I/O bound, and on the first server parallel builds hit ~70% iowait.
 - Right after a ticket branch is merged, remove its worktree (`git worktree remove --force --force`) and delete its branch.
 - Builds and tests are slow: a full `cargo test --workspace` can take up to an hour. Run long commands in the background and wait for them. Never report before the checks finish.
+
+## Chromium for Coded Scenes (from spec #75, #76)
+The renderer crate tests drive a real `chrome-headless-shell`, like the compositor tests drive ffmpeg. Set `CHROME_BIN` to the binary (the tests fail with a message when it is unset). The version and SHA-256 are pinned once, in the `Dockerfile` (`CHROME_HEADLESS_SHELL_VERSION`, `..._SHA256`); CI reads them from there. On a build server:
+```bash
+apt-get install -y --no-install-recommends unzip libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+  libdbus-1-3 libdrm2 libexpat1 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 \
+  libxext6 libxfixes3 libxkbcommon0 libxrandr2
+v=159.0.8154.6   # same as the Dockerfile; check the zip against CHROME_HEADLESS_SHELL_SHA256 there
+curl -fsSL -o /tmp/chs.zip https://storage.googleapis.com/chrome-for-testing-public/$v/linux64/chrome-headless-shell-linux64.zip
+echo "<sha256 from the Dockerfile>  /tmp/chs.zip" | sha256sum -c - && unzip -q /tmp/chs.zip -d /opt
+export CHROME_BIN=/opt/chrome-headless-shell-linux64/chrome-headless-shell   # also put it in the shell profile
+```
+- It is about 280 MB on disk. A render needs no GPU (SwiftShader). Only one Chromium render runs at a time per process (a static semaphore), so run renderer test suites one after the other.
+- `crates/renderer` tests take about 15 s on 4 cores.
