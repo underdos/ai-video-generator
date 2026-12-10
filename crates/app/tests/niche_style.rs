@@ -12,9 +12,10 @@ use common::{request, request_json, signed_in_cookie, start_serve, start_serve_w
 use db::testing::TestDb;
 use providers::keys::{ProviderEndpoints, StandInKeyValidator};
 use serde_json::json;
+use studio::coded_look;
 use studio::{
-    CaptionStyle, NicheId, NicheSettings, NicheStyle, Provider, QualityCheckSettings, Studio,
-    VisualStyle,
+    CaptionStyle, MusicMode, MusicSettings, NarratorVoice, NicheId, NicheSettings, NicheStyle,
+    Provider, QualityCheckSettings, Studio, VisualSource, VisualStyle,
 };
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -567,6 +568,8 @@ async fn saving_the_style_tab_reaches_studio() {
         "video_model": "fal:fal-ai/minimax/hailuo-02/standard/image-to-video",
         "quality_check": false,
         "quality_check_attempts": 2,
+        "visual_source": "generated",
+        "coded_look": preset_look(1),
     });
 
     let saved = save(&app, &session, id, &style).await;
@@ -613,4 +616,238 @@ async fn save(
         &json!({ "id": id.get(), "style": style }),
     )
     .await
+}
+
+/// A preset's Look as the form carries it.
+fn preset_look(index: usize) -> serde_json::Value {
+    let look = coded_look::presets().remove(index).look;
+    json!({
+        "background": look.palette.background,
+        "primary": look.palette.primary,
+        "accent": look.palette.accent,
+        "text": look.palette.text,
+        "font": serde_json::to_value(look.font).unwrap(),
+        "background_style": serde_json::to_value(look.background).unwrap(),
+        "energy": serde_json::to_value(look.energy).unwrap(),
+    })
+}
+
+/// The `<select` tags of `html` with this field name, if any.
+fn has_select(html: &str, name: &str) -> bool {
+    html.split("<select").any(|tag| {
+        tag.split('>')
+            .next()
+            .is_some_and(|t| t.contains(&format!(r#"name="{name}""#)))
+    })
+}
+
+#[tokio::test]
+async fn a_generated_niche_offers_both_sources_and_its_model_pickers_but_no_coded_look() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let id = horror(&studio).await;
+
+    let reply = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    // S9-01 `dVV4A`: the choice between generated visuals and Coded (Claude).
+    assert!(html.contains(r#"data-pencil-id="dVV4A""#), "{html}");
+    assert!(html.contains("Sumber visual"));
+    assert!(html.contains("Gambar &amp; video AI") || html.contains("Gambar & video AI"));
+    assert!(html.contains("Coded (Claude)"));
+    assert!(has_select(&html, "image_model"));
+    assert!(has_select(&html, "video_model"));
+    assert!(
+        !html.contains(r#"data-pencil-id="FU0L5""#),
+        "no Coded Look yet"
+    );
+    assert!(!html.contains("<iframe"));
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_coded_niche_hides_its_model_pickers_and_shows_the_coded_look_with_a_sandboxed_sample() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let id = horror(&studio).await;
+    let look = coded_look::presets().remove(1);
+    studio
+        .edit_niche_style(
+            id,
+            NicheStyle {
+                visual_source: VisualSource::Coded,
+                coded_look: look.look.clone(),
+                ..NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let reply = request(&app, "GET", &style_path(id), Some(&session), &[]).await;
+
+    assert_eq!(reply.status, 200);
+    let html = reply.body;
+    assert!(!has_select(&html, "image_model"), "{html}");
+    assert!(!has_select(&html, "video_model"), "{html}");
+    assert!(
+        !html.contains(r#"data-pencil-id="HDEvw""#),
+        "no generated style card"
+    );
+    // The note: motion graphics, symbolic Characters.
+    assert!(html.contains(r#"data-pencil-id="vrmCi""#), "{html}");
+    assert!(html.contains("Coded Scene adalah motion graphics"));
+    assert!(html.contains("tanpa lip-sync"));
+    assert!(html.contains("tanpa Character Reference"));
+    // S9-01 `FU0L5`: the presets (by name), the settings and the sample.
+    assert!(html.contains(r#"data-pencil-id="FU0L5""#), "{html}");
+    assert!(html.contains(r#"data-pencil-id="YmkeP""#));
+    assert!(html.contains(r#"data-pencil-id="eT7kz""#));
+    for preset in coded_look::presets() {
+        assert!(html.contains(preset.name), "{}", preset.name);
+    }
+    for label in [
+        "Gradien", "Grid", "Partikel", "Kabut", "Polos", "Tenang", "Sedang", "Dinamis",
+    ] {
+        assert!(html.contains(label), "{label}");
+    }
+    assert!(
+        html.contains(&look.look.palette.primary),
+        "the palette's hex"
+    );
+    // The live sample: the public Look sample route in a sandboxed frame.
+    let frame = html
+        .split("<iframe")
+        .nth(1)
+        .and_then(|rest| rest.split('>').next())
+        .expect("a sample frame");
+    assert!(frame.contains(r#"sandbox="allow-scripts""#), "{frame}");
+    assert!(!frame.contains("allow-same-origin"), "{frame}");
+    assert!(frame.contains("src=\"/look-sample?"), "{frame}");
+    assert!(frame.contains("background=%23"), "{frame}");
+    assert!(
+        frame.contains(&format!("primary=%23{}", &look.look.palette.primary[1..])),
+        "{frame}"
+    );
+    assert!(frame.contains("font=montserrat"), "{frame}");
+    assert!(frame.contains("style=grid"), "{frame}");
+    assert!(frame.contains("energy=dinamis"), "{frame}");
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_coded_niche_with_free_voices_and_music_shows_zero_dollars_per_video() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let id = horror(&studio).await;
+    let library = Library::new();
+    studio
+        .edit_niche_style(
+            id,
+            NicheStyle {
+                visual_source: VisualSource::Coded,
+                narrator_voice: Some(NarratorVoice {
+                    id: "azure:id-ID-ArdiNeural".into(),
+                    name: "Ardi".into(),
+                }),
+                music_folder: Some(library.0.clone()),
+                ..NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+    studio
+        .edit_music_settings(
+            id,
+            MusicSettings {
+                source: MusicMode::Library,
+                ..MusicSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let html = request(&app, "GET", &style_path(id), Some(&session), &[])
+        .await
+        .body;
+    assert!(html.contains("$0 per video"), "{html}");
+
+    // With generated music the estimate is no longer free.
+    studio
+        .edit_music_settings(
+            id,
+            MusicSettings {
+                source: MusicMode::Generated,
+                ..MusicSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    let html = request(&app, "GET", &style_path(id), Some(&session), &[])
+        .await
+        .body;
+    assert!(!html.contains("$0 per video"), "{html}");
+    assert!(html.contains("$0.15 per video"), "{html}");
+    app.shutdown().await;
+}
+
+#[tokio::test]
+async fn saving_a_coded_niche_needs_no_image_model_and_keeps_the_look() {
+    let test_db = TestDb::create().await;
+    let app = start_serve(&test_db.url).await;
+    let session = signed_in_cookie(&test_db.url).await;
+    let studio = studio(&test_db.url).await;
+    let id = horror(&studio).await;
+    let mut look = preset_look(2);
+    look["primary"] = json!("#112233");
+    let style = json!({
+        "visual_style": "documentary",
+        "image_model": "",
+        "narrator_voice": null,
+        "captions": true,
+        "caption_style": "bold-pop",
+        "music_folder": "",
+        "video_model": "",
+        "quality_check": true,
+        "quality_check_attempts": 3,
+        "visual_source": "coded",
+        "coded_look": look,
+    });
+
+    let saved = save(&app, &session, id, &style).await;
+    assert_eq!(saved.status, 200, "{saved:?}");
+    assert!(saved.body.contains("Saved"), "{saved:?}");
+    let stored = studio.niche(id).await.unwrap().unwrap().style;
+    assert_eq!(stored.visual_source, VisualSource::Coded);
+    assert_eq!(stored.coded_look.palette.primary, "#112233");
+    assert_eq!(stored.coded_look.font, coded_look::presets()[2].look.font);
+    assert_eq!(
+        stored.coded_look.energy,
+        coded_look::presets()[2].look.energy
+    );
+
+    // A colour that is not #rrggbb is marked, and nothing is saved.
+    let mut bad = style.clone();
+    bad["coded_look"]["accent"] = json!("merah");
+    let refused = save(&app, &session, id, &bad).await;
+    assert!(refused.body.contains("CodedLook"), "{refused:?}");
+
+    // Back to generated: the Look stays, the models are needed again.
+    let mut back = style.clone();
+    back["visual_source"] = json!("generated");
+    let refused = save(&app, &session, id, &back).await;
+    assert!(refused.body.contains("ImageModel"), "{refused:?}");
+    back["image_model"] = json!("fal:fal-ai/flux/dev");
+    let saved = save(&app, &session, id, &back).await;
+    assert!(saved.body.contains("Saved"), "{saved:?}");
+    let stored = studio.niche(id).await.unwrap().unwrap().style;
+    assert_eq!(stored.visual_source, VisualSource::Generated);
+    assert_eq!(stored.coded_look.palette.primary, "#112233");
+    app.shutdown().await;
 }

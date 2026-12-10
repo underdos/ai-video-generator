@@ -42,6 +42,98 @@ pub struct NicheStyleForm {
     /// Motion Clip attempts before a Downgrade, 1–5.
     #[serde(default = "default_quality_check_attempts")]
     pub quality_check_attempts: u8,
+    /// `generated` or `coded` (S9-01 *Sumber visual*).
+    pub visual_source: String,
+    /// The Niche's Coded Look; kept while the Niche is generated.
+    pub coded_look: CodedLookForm,
+}
+
+/// A Coded Look as the form edits it (S9-01 `FU0L5`): colours as `#rrggbb`
+/// text, the rest by slug (`font` `inter`..`jetbrains-mono`,
+/// `background_style` `gradient`..`solid`, `energy` `tenang`..`dinamis`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodedLookForm {
+    pub background: String,
+    pub primary: String,
+    pub accent: String,
+    pub text: String,
+    pub font: String,
+    pub background_style: String,
+    pub energy: String,
+}
+
+impl CodedLookForm {
+    /// Whether the four colours are `#rrggbb`, so the sample can show them.
+    pub fn colours_valid(&self) -> bool {
+        [&self.background, &self.primary, &self.accent, &self.text]
+            .into_iter()
+            .all(|colour| is_hex_colour(colour))
+    }
+
+    /// The public Look sample page for this Look (`/look-sample?...`), or
+    /// `None` while a colour is not yet a valid `#rrggbb`.
+    pub fn sample_url(&self) -> Option<String> {
+        self.colours_valid().then(|| {
+            let colour = |hex: &str| hex.replace('#', "%23");
+            format!(
+                "/look-sample?background={}&primary={}&accent={}&text={}&font={}&style={}&energy={}",
+                colour(&self.background),
+                colour(&self.primary),
+                colour(&self.accent),
+                colour(&self.text),
+                self.font,
+                self.background_style,
+                self.energy,
+            )
+        })
+    }
+}
+
+/// `#rrggbb`.
+pub fn is_hex_colour(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// What the Coded Look card and the estimate need to open (S9-01).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodedEditorData {
+    /// `(name, Look)` of every preset; the first is the default.
+    pub presets: Vec<(String, CodedLookForm)>,
+    /// `(slug, name)` of the bundled fonts.
+    pub fonts: Vec<(String, String)>,
+    /// `(slug, label)` of the background styles.
+    pub backgrounds: Vec<(String, String)>,
+    /// `(slug, label)` of the camera energies.
+    pub energies: Vec<(String, String)>,
+    /// What an ElevenLabs narration of one video costs, in micro-dollars
+    /// (Azure F0 and the Operator's own voice cost nothing).
+    pub paid_voice_micros: i64,
+    /// What the Niche's Background Music costs per video as saved.
+    pub music_micros: i64,
+}
+
+impl CodedEditorData {
+    /// The estimate under *Coded (Claude)*: `$0` for free voices and
+    /// music, else `$0.31`.
+    pub fn estimate(&self, voice_paid: bool) -> String {
+        let micros = self.music_micros
+            + if voice_paid {
+                self.paid_voice_micros
+            } else {
+                0
+            };
+        dollars(micros)
+    }
+}
+
+/// `$0` for nothing, else whole cents: `$0.15`.
+pub fn dollars(micros: i64) -> String {
+    let cents = (micros + 5_000) / 10_000;
+    if micros <= 0 {
+        "$0".to_owned()
+    } else {
+        format!("${}.{:02}", cents / 100, cents % 100)
+    }
 }
 
 fn quality_check_on() -> bool {
@@ -81,6 +173,8 @@ pub struct NicheStyleEditorData {
     pub quality_check_attempt_choices: Vec<u8>,
     /// What the pickers' estimates count.
     pub estimate_basis: EstimateBasis,
+    /// The Coded Look card's options and the coded estimate.
+    pub coded: CodedEditorData,
 }
 
 /// What the model pickers' estimates count, from Studio's constants
@@ -424,6 +518,8 @@ pub enum NicheStyleFieldError {
     QualityCheckAttempts,
     /// A colour of the Coded Look is not `#rrggbb`.
     CodedLook,
+    /// An unknown visual source (only a hand-made request).
+    VisualSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -446,6 +542,7 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
     let Some(niche) = studio.niche(id.into()).await.map_err(internal)? else {
         return Ok(None);
     };
+    let coded = convert::coded_editor_data(&niche);
     let choices = studio.media_model_choices().await.map_err(internal)?;
     let music_library = match &niche.style.music_folder {
         Some(folder) => Some(convert::music_check(studio.music_library(folder).await)),
@@ -472,6 +569,7 @@ pub async fn load_niche_style(id: i64) -> Result<Option<NicheStyleEditorData>, S
             character_stills: CHARACTER_STILLS_PER_VIDEO,
             clip_seconds: ESTIMATE_CLIP.as_secs(),
         },
+        coded,
     }))
 }
 
@@ -538,16 +636,6 @@ pub async fn save_niche_style(
         Ok(style) => style,
         Err(errors) => return Ok(SaveNicheStyleOutcome::Invalid(errors)),
     };
-    // The form does not carry the visual source or the Coded Look yet: the
-    // Niche keeps its own.
-    let Some(niche) = studio()?.niche(id.into()).await.map_err(internal)? else {
-        return Ok(SaveNicheStyleOutcome::NotFound);
-    };
-    let style = studio::NicheStyle {
-        visual_source: niche.style.visual_source,
-        coded_look: niche.style.coded_look,
-        ..style
-    };
     match studio()?.edit_niche_style(id.into(), style).await {
         Ok(()) => Ok(SaveNicheStyleOutcome::Saved),
         Err(SaveNicheStyleError::NotFound) => Ok(SaveNicheStyleOutcome::NotFound),
@@ -563,14 +651,15 @@ pub async fn save_niche_style(
 pub(crate) mod convert {
     use std::path::PathBuf;
 
+    use studio::coded_look::{self, BackgroundStyle, CameraEnergy, CodedLook, Font, Palette};
     use studio::{
-        CaptionStyle, MusicLibrary, MusicLibraryProblem, NarratorVoice, NicheStyle,
-        NicheStyleProblem, QualityCheckSettings, VisualStyle,
+        CaptionStyle, CodedEstimate, MusicLibrary, MusicLibraryProblem, NarratorVoice, Niche,
+        NicheStyle, NicheStyleProblem, QualityCheckSettings, VisualSource, VisualStyle,
     };
 
     use super::{
-        ModelGroupView, ModelOptionView, MusicFolderCheck, MusicFolderProblem, NarratorVoiceForm,
-        NicheStyleFieldError, NicheStyleForm,
+        CodedEditorData, CodedLookForm, ModelGroupView, ModelOptionView, MusicFolderCheck,
+        MusicFolderProblem, NarratorVoiceForm, NicheStyleFieldError, NicheStyleForm,
     };
 
     pub fn model_groups(groups: Vec<studio::ModelGroup>) -> Vec<ModelGroupView> {
@@ -612,6 +701,78 @@ pub(crate) mod convert {
             video_model: style.video_model.unwrap_or_default(),
             quality_check: style.quality_check.enabled,
             quality_check_attempts: style.quality_check.max_attempts,
+            visual_source: style.visual_source.slug().to_owned(),
+            coded_look: look_form(&style.coded_look),
+        }
+    }
+
+    fn slug<T: serde::Serialize>(value: &T) -> String {
+        serde_json::to_value(value)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    pub fn look_form(look: &CodedLook) -> CodedLookForm {
+        CodedLookForm {
+            background: look.palette.background.clone(),
+            primary: look.palette.primary.clone(),
+            accent: look.palette.accent.clone(),
+            text: look.palette.text.clone(),
+            font: slug(&look.font),
+            background_style: slug(&look.background),
+            energy: slug(&look.energy),
+        }
+    }
+
+    /// The Look of the form, or `None` for a slug that names no font,
+    /// background or energy (only a hand-made request). Colours are
+    /// checked by Studio.
+    fn look_from_form(form: CodedLookForm) -> Option<CodedLook> {
+        let parse = |slug: &str| serde_json::Value::String(slug.to_owned());
+        Some(CodedLook {
+            palette: Palette {
+                background: form.background,
+                primary: form.primary,
+                accent: form.accent,
+                text: form.text,
+            },
+            font: serde_json::from_value(parse(&form.font)).ok()?,
+            background: serde_json::from_value(parse(&form.background_style)).ok()?,
+            energy: serde_json::from_value(parse(&form.energy)).ok()?,
+        })
+    }
+
+    pub fn coded_editor_data(niche: &Niche) -> CodedEditorData {
+        let backgrounds = ["Gradien", "Grid", "Partikel", "Kabut", "Polos"];
+        let energies = ["Tenang", "Sedang", "Dinamis"];
+        let estimate = CodedEstimate::new(
+            None,
+            niche.music.source,
+            niche.settings.format,
+            niche.settings.language,
+        );
+        CodedEditorData {
+            presets: coded_look::presets()
+                .into_iter()
+                .map(|preset| (preset.name.to_owned(), look_form(&preset.look)))
+                .collect(),
+            fonts: Font::ALL
+                .into_iter()
+                .map(|font| (slug(&font), font.family().to_owned()))
+                .collect(),
+            backgrounds: BackgroundStyle::ALL
+                .into_iter()
+                .zip(backgrounds)
+                .map(|(style, label)| (slug(&style), label.to_owned()))
+                .collect(),
+            energies: CameraEnergy::ALL
+                .into_iter()
+                .zip(energies)
+                .map(|(energy, label)| (slug(&energy), label.to_owned()))
+                .collect(),
+            paid_voice_micros: estimate.voices.micros(),
+            music_micros: estimate.music.micros(),
         }
     }
 
@@ -620,8 +781,18 @@ pub(crate) mod convert {
     pub fn from_form(form: NicheStyleForm) -> Result<NicheStyle, Vec<NicheStyleFieldError>> {
         let visual_style = VisualStyle::from_slug(&form.visual_style);
         let caption_style = CaptionStyle::from_slug(&form.caption_style);
-        let (Some(visual_style), Some(caption_style)) = (visual_style, caption_style) else {
+        let visual_source = VisualSource::from_slug(&form.visual_source);
+        let coded_look = look_from_form(form.coded_look.clone());
+        let (Some(visual_style), Some(caption_style), Some(visual_source), Some(coded_look)) =
+            (visual_style, caption_style, visual_source, coded_look)
+        else {
             let mut errors = Vec::new();
+            if visual_source.is_none() {
+                errors.push(NicheStyleFieldError::VisualSource);
+            }
+            if look_from_form(form.coded_look).is_none() {
+                errors.push(NicheStyleFieldError::CodedLook);
+            }
             if visual_style.is_none() {
                 errors.push(NicheStyleFieldError::VisualStyle);
             }
@@ -650,9 +821,8 @@ pub(crate) mod convert {
                 enabled: form.quality_check,
                 max_attempts: form.quality_check_attempts,
             },
-            // Not in the form yet (the Niche editor's coded card comes with
-            // its own ticket): `save_niche_style` keeps the Niche's own.
-            ..NicheStyle::default()
+            visual_source,
+            coded_look,
         })
     }
 
