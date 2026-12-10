@@ -63,10 +63,14 @@ pub enum Capability {
     Quality,
     /// Word timings for Recorded Lines' takes.
     Alignment,
+    /// Claude's work on Coded Scenes (spec #75): writing a Scene's code,
+    /// fixing it and its Quality Check. Charged apart from Writing and
+    /// Quality so the Operator sees what the Coded Scenes cost.
+    CodedScene,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 9] = [
+    pub const ALL: [Capability; 10] = [
         Capability::Writing,
         Capability::Speech,
         Capability::Image,
@@ -76,6 +80,7 @@ impl Capability {
         Capability::SoundEffects,
         Capability::Quality,
         Capability::Alignment,
+        Capability::CodedScene,
     ];
 
     /// Stable identifier, used in the database.
@@ -90,6 +95,7 @@ impl Capability {
             Capability::SoundEffects => "sound_effects",
             Capability::Quality => "quality",
             Capability::Alignment => "alignment",
+            Capability::CodedScene => "coded_scene",
         }
     }
 

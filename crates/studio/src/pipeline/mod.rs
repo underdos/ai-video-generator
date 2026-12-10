@@ -17,6 +17,7 @@
 mod assembly;
 mod coded;
 mod coded_scene;
+mod coded_slot;
 mod gates;
 mod idea;
 mod music;
@@ -155,9 +156,12 @@ impl Step {
     /// on the Operator's subscription (US 10): it calls only Claude, and
     /// YouTube, which costs no money. Such a step is never held by the
     /// Monthly Spending Limit then; a step that adds another paid call must
-    /// drop out of this list.
-    pub fn free_on_claude_subscription(self) -> bool {
+    /// drop out of this list. For a coded Niche (`coded`) Visuals and
+    /// Render join it: Claude writes the Coded Scenes and the rest is
+    /// rendered on this machine (spec #75, US 44).
+    pub fn free_on_claude_subscription(self, coded: bool) -> bool {
         matches!(self, Step::Idea | Step::Story | Step::PublishKit)
+            || (coded && matches!(self, Step::Visuals | Step::Render))
     }
 
     /// Whether every paid call the step makes is Penulisan, so it is free
@@ -415,21 +419,51 @@ impl Studio {
     /// or, with Penulisan on LLM Custom, the steps that only write
     /// ([`Step::only_writes`]).
     pub(crate) async fn unheld_jobs(&self) -> Result<Option<queue::Unheld>, Error> {
-        let free: fn(Step) -> bool = if self.claude_backend().await? == ClaudeBackend::Subscription
+        let (free, coded): (fn(Step) -> bool, bool) = if self.claude_backend().await?
+            == ClaudeBackend::Subscription
         {
-            Step::free_on_claude_subscription
+            (|step| step.free_on_claude_subscription(false), true)
         } else if self.language_model(LanguageTask::Writing).await? == LanguageModel::CustomLlm {
-            Step::only_writes
+            (Step::only_writes, false)
         } else {
             return Ok(None);
         };
+        let mut payloads: Vec<serde_json::Value> = Step::ALL
+            .into_iter()
+            .filter(|step| free(*step))
+            .map(|step| serde_json::json!({ "step": step.slug() }))
+            .collect();
+        if coded {
+            // Visuals and Render of a coded Production are free too, but
+            // those of a generated one are not, so they are named by
+            // Production.
+            let steps: Vec<Step> = Step::ALL
+                .into_iter()
+                .filter(|step| step.free_on_claude_subscription(true))
+                .filter(|step| !step.free_on_claude_subscription(false))
+                .collect();
+            let ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM productions WHERE visual_source = 'coded' AND step = ANY($1)",
+            )
+            .bind(
+                steps
+                    .iter()
+                    .map(|step| step.slug().to_owned())
+                    .collect::<Vec<_>>(),
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            for id in ids {
+                payloads.extend(
+                    steps
+                        .iter()
+                        .map(|step| serde_json::json!({ "production": id, "step": step.slug() })),
+                );
+            }
+        }
         Ok(Some(queue::Unheld {
             kind: ADVANCE.to_owned(),
-            payloads: Step::ALL
-                .into_iter()
-                .filter(|step| free(*step))
-                .map(|step| serde_json::json!({ "step": step.slug() }))
-                .collect(),
+            payloads,
         }))
     }
 }
@@ -748,10 +782,26 @@ impl Studio {
         }
 
         let now = self.clock.now();
-        let mut conn = self.pool.acquire().await?;
-        set_step_state(&mut conn, production, step, StepState::Running, None, now).await?;
-        resume_after_claude_limit(&mut conn, production, step).await?;
-        drop(conn);
+        let mut tx = self.pool.begin().await?;
+        if record.niche.style.visual_source.is_coded()
+            && coded_slot::takes_slot(step)
+            && !coded_slot::take(&mut tx, production).await?
+        {
+            return self.wait_for_coded_slot(job, tx, production, step).await;
+        }
+        set_step_state(&mut tx, production, step, StepState::Running, None, now).await?;
+        resume_after_claude_limit(&mut tx, production, step).await?;
+        // A turn that was waited for is no longer waited for.
+        sqlx::query(
+            "UPDATE production_steps SET detail = NULL \
+             WHERE production_id = $1 AND step = $2 AND detail = $3",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .bind(coded_slot::WAITING)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
 
         let dry_run = record.dry_run;
         let ctx = StepContext::new(
@@ -779,6 +829,45 @@ impl Studio {
                 self.step_failed(job, production, step, error, scene).await
             }
         }
+    }
+
+    /// Another coded Production is in Visuals or Render: the step waits for
+    /// its turn, and its job comes back in a moment without using an
+    /// attempt.
+    async fn wait_for_coded_slot(
+        &self,
+        job: &Job,
+        mut tx: Transaction<'static, Postgres>,
+        production: ProductionId,
+        step: Step,
+    ) -> Result<(), Error> {
+        let now = self.clock.now();
+        let noted: bool = sqlx::query_scalar(
+            "SELECT COALESCE(detail = $3, false) FROM production_steps \
+             WHERE production_id = $1 AND step = $2",
+        )
+        .bind(production.get())
+        .bind(step.slug())
+        .bind(coded_slot::WAITING)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !noted {
+            set_step_state(
+                &mut tx,
+                production,
+                step,
+                StepState::Pending,
+                Some(coded_slot::WAITING),
+                now,
+            )
+            .await?;
+            log_event(&mut tx, production, step, coded_slot::WAITING, now).await?;
+        }
+        let again = now + time::Duration::try_from(coded_slot::RECHECK).unwrap_or_default();
+        if Queue::defer(&mut tx, job, again, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     /// Stops `step` where the Claude subscription hit its usage limit
