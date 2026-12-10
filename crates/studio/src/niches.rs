@@ -71,6 +71,17 @@ impl AspectRatio {
             AspectRatio::Horizontal => (1920, 1080),
         }
     }
+
+    /// As [`frame_size`](Self::frame_size), but `short_side` px on the short
+    /// side (720 for a lighter render), the long side rounded to an even
+    /// number.
+    pub fn frame_size_at(self, short_side: u32) -> (u32, u32) {
+        let long = (short_side * 16 / 9) & !1;
+        match self {
+            AspectRatio::Vertical => (short_side, long),
+            AspectRatio::Horizontal => (long, short_side),
+        }
+    }
 }
 
 impl Language {

@@ -33,6 +33,7 @@ mod provider_slots;
 mod quality_check;
 mod recording_gate;
 mod recurring_characters;
+mod render_status;
 mod reopen;
 mod retry;
 mod review_gates;
@@ -105,6 +106,7 @@ pub use operator_access::{
     PasswordChanged, PasswordReset, SESSION_LIFETIME, SessionToken, SetupState, SignInError,
 };
 pub use out_of_credit::OutOfCredit;
+pub use pipeline::SLOW_RENDER_RATIO;
 pub use pipeline::{AI_LABEL_REMINDER, Gate, MAX_RUNNING_PRODUCTIONS, Step};
 pub use productions::{
     Activity, Production, ProductionId, ProductionProblem, ProductionStatus, StartProduction,
@@ -135,6 +137,7 @@ pub use recurring_characters::{
     CharacterUsage, CharacterVoice, MAX_CHARACTER_NAME, MAX_REFERENCE_UPLOAD_BYTES,
     RecurringCharacter, ReferenceSource,
 };
+pub use render_status::{RenderSceneState, RenderSceneStatus, RenderStatus};
 /// The Coded Look and its presets (`renderer::look`).
 pub use renderer::look as coded_look;
 pub use reopen::{
@@ -225,6 +228,8 @@ pub struct Studio {
     /// Signs the URLs a Coded Scene is played from at the Coded Scenes gate
     /// (the master key's, once set; random until then).
     preview_key: [u8; 32],
+    /// What a coded Production's Render step is doing right now.
+    render_live: Arc<render_status::RenderLive>,
 }
 
 impl Studio {
@@ -256,6 +261,7 @@ impl Studio {
             provider_slots: provider_slots::ProviderSlots::new(ProviderConcurrency::default()),
             claude_token_checker: Arc::new(providers::stand_in::NoTokenChecker),
             preview_key: MasterKey::generate().derive(coded_gate::PREVIEW_KEY_PURPOSE),
+            render_live: Arc::default(),
         }
     }
 

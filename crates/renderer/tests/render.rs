@@ -173,3 +173,48 @@ async fn a_second_render_waits_for_the_first() {
         first.elapsed
     );
 }
+
+#[tokio::test]
+async fn progress_reports_each_frame_and_a_render_that_has_to_wait() {
+    use std::sync::{Arc, Mutex};
+
+    use renderer::RenderEvent;
+
+    let renderer = renderer();
+    let scratch = Scratch::new();
+    let events = |log: Arc<Mutex<Vec<RenderEvent>>>| {
+        request("color.html", 160, 90).with_progress(move |event| log.lock().unwrap().push(event))
+    };
+    let (first, second) = (Arc::default(), Arc::default());
+    let (request_a, request_b) = (events(Arc::clone(&first)), events(Arc::clone(&second)));
+    let (out_a, out_b) = (scratch.path("a.mp4"), scratch.path("b.mp4"));
+    let (a, b) = tokio::join!(
+        renderer.render(&request_a, &out_a),
+        renderer.render(&request_b, &out_b),
+    );
+    a.unwrap();
+    b.unwrap();
+
+    let (first, second) = (first.lock().unwrap(), second.lock().unwrap());
+    // 2 s at 30 fps: every frame is reported, in order, ending at the last.
+    for log in [&*first, &*second] {
+        assert!(
+            log.contains(&RenderEvent::Started { frames: 60 }),
+            "{log:?}"
+        );
+        let frames: Vec<u32> = log
+            .iter()
+            .filter_map(|event| match event {
+                RenderEvent::Frame { done, frames: 60 } => Some(*done),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(frames, (1..=60).collect::<Vec<_>>());
+    }
+    // One of the two had to queue for the slot, and said so before starting.
+    let waiting = |log: &Vec<RenderEvent>| log.first() == Some(&RenderEvent::Waiting);
+    assert!(
+        waiting(&first) || waiting(&second),
+        "{first:?} / {second:?}"
+    );
+}

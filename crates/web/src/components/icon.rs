@@ -52,6 +52,7 @@ pub enum IconName {
     Sparkles,
     Text,
     Timer,
+    Type,
     TrendingUp,
     Wallet,
     WandSparkles,
@@ -272,6 +273,12 @@ pub fn Icon(
             <path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
             <path d="M6.453 15h11.094" />
             <path d="M8.5 2h7" />
+        }
+        .into_any(),
+        IconName::Type => view! {
+            <polyline points="4 7 4 4 20 4 20 7" />
+            <line x1="9" x2="15" y1="20" y2="20" />
+            <line x1="12" x2="12" y1="4" y2="20" />
         }
         .into_any(),
         IconName::Hourglass => view! {
