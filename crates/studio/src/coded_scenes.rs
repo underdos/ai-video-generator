@@ -55,6 +55,8 @@ pub struct CodedSceneReport {
     pub scene: SceneId,
     /// 1-based, in Story order.
     pub number: u32,
+    /// The Scene's title in the Story.
+    pub title: String,
     pub state: CodedSceneState,
     /// How many times Claude fixed it after a failed check (at most 2).
     pub fixes: u32,
@@ -72,7 +74,7 @@ impl Studio {
     /// not started.
     pub async fn coded_scenes(&self, id: ProductionId) -> Result<Vec<CodedSceneReport>, Error> {
         let rows = sqlx::query(
-            "SELECT s.id, s.position, s.coded_state, s.coded_fixes, s.coded_calls, \
+            "SELECT s.id, s.position, s.title, s.coded_state, s.coded_fixes, s.coded_calls, \
              s.coded_reasons, s.coded_note \
              FROM scenes s JOIN productions p ON p.id = s.production_id \
              WHERE s.production_id = $1 AND p.visual_source = 'coded' ORDER BY s.position",
@@ -86,6 +88,7 @@ impl Studio {
             scenes.push(CodedSceneReport {
                 scene: SceneId::from(row.try_get::<i64, _>("id")?),
                 number: u32::try_from(row.try_get::<i32, _>("position")? + 1).unwrap_or(0),
+                title: row.try_get("title")?,
                 state: CodedSceneState::from_slug(state.as_deref()),
                 fixes: u32::try_from(row.try_get::<i32, _>("coded_fixes")?).unwrap_or(0),
                 calls: u32::try_from(row.try_get::<i32, _>("coded_calls")?).unwrap_or(0),
