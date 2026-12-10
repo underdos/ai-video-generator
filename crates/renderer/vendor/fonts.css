@@ -1,0 +1,9 @@
+/* Bundled fonts (SIL OFL 1.1, licences in ./fonts/). A Scene links this file
+   with <link rel="stylesheet" href="./vendor/fonts.css"> and names a family. */
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: block; src: url("./fonts/inter.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-weight: 100 900; font-display: block; src: url("./fonts/montserrat.woff2") format("woff2"); }
+@font-face { font-family: "Playfair Display"; font-weight: 400 900; font-display: block; src: url("./fonts/playfair-display.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; font-display: block; src: url("./fonts/jetbrains-mono.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 400; font-display: block; src: url("./fonts/poppins-400.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 600; font-display: block; src: url("./fonts/poppins-600.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 700; font-display: block; src: url("./fonts/poppins-700.woff2") format("woff2"); }
