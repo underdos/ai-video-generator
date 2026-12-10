@@ -11,6 +11,7 @@ aes-gcm.workspace = true
 argon2.workspace = true
 compositor.workspace = true
 db.workspace = true
+hmac.workspace = true
 ledger.workspace = true
 providers.workspace = true
 queue.workspace = true

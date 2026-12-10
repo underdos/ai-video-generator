@@ -313,6 +313,9 @@ mod paths {
     pub fn storyboard_gate(id: i64) -> String {
         format!("/produksi/{id}/storyboard")
     }
+    pub fn coded_scenes_gate(id: i64) -> String {
+        format!("/produksi/{id}/coded")
+    }
     pub fn recording_gate(id: i64) -> String {
         format!("/produksi/{id}/rekaman")
     }
@@ -861,6 +864,30 @@ impl Studio {
                         }
                         Message {
                             title: "🎙️ Story siap direkam".into(),
+                            lines,
+                            buttons: open.map(|b| vec![b]).into_iter().collect(),
+                        }
+                    }
+                    Gate::CodedScenes => {
+                        let Some(gate) = self.coded_scenes_gate(id).await? else {
+                            return Ok(None);
+                        };
+                        let mut lines = vec![format!(
+                            "{niche} · “{title}” · {} Coded Scene · ≈{}",
+                            gate.scenes.len(),
+                            clock_time(i64::try_from(gate.voiced.as_millis()).unwrap_or(i64::MAX))
+                        )];
+                        let title_cards =
+                            gate.scenes.iter().filter(|scene| scene.title_card).count();
+                        if title_cards > 0 {
+                            lines.push(format!("{title_cards} Scene jadi Title Card"));
+                        }
+                        let open = link("Putar Scene di web ↗", paths::coded_scenes_gate(id.get()));
+                        if open.is_none() {
+                            lines.push("Buka Coded Scenes Gate di web UI untuk memutarnya.".into());
+                        }
+                        Message {
+                            title: "🎬 Coded Scenes Gate menunggu".into(),
                             lines,
                             buttons: open.map(|b| vec![b]).into_iter().collect(),
                         }

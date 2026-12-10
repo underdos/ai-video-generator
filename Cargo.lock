@@ -3221,6 +3221,7 @@ dependencies = [
  "argon2",
  "compositor",
  "db",
+ "hmac",
  "ledger",
  "providers",
  "queue",

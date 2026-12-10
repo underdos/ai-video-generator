@@ -211,7 +211,7 @@ pub(super) async fn visuals(ctx: &StepContext<'_>) -> Result<StepOutcome, StepEr
     }
     let detail = format!("{} Coded Scene", scenes.len());
     ctx.log(format!("{detail} siap")).await?;
-    Ok(StepOutcome::Advance { detail })
+    gates::review(ctx, Gate::CodedScenes, detail).await
 }
 
 /// Render, for a coded Niche: each Scene at the Format's full

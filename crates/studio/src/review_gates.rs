@@ -34,6 +34,9 @@ pub struct ReviewGateSettings {
     pub idea: GateMode,
     pub story: GateMode,
     pub storyboard: GateMode,
+    /// The gate after Visuals of a coded Niche's Productions; a generated
+    /// Niche never reaches it.
+    pub coded_scenes: GateMode,
     /// Days an unchosen researched Idea stays in the Idea Backlog.
     pub idea_backlog_days: u16,
     /// Researched Ideas with a lower Novelty score (0–100) are discarded.
@@ -47,6 +50,7 @@ impl Default for ReviewGateSettings {
             idea: GateMode::Manual,
             story: GateMode::Manual,
             storyboard: GateMode::Manual,
+            coded_scenes: GateMode::Manual,
             idea_backlog_days: DEFAULT_IDEA_BACKLOG_DAYS,
             novelty_threshold: DEFAULT_NOVELTY_THRESHOLD,
         }
@@ -62,6 +66,7 @@ impl ReviewGateSettings {
             // Autopilot cannot record the Operator's voice.
             Gate::Recording => GateMode::Manual,
             Gate::Storyboard => self.storyboard,
+            Gate::CodedScenes => self.coded_scenes,
         }
     }
 
@@ -82,7 +87,8 @@ impl ReviewGateSettings {
 
 /// The `niches` columns [`review_gates_from_row`] reads.
 pub(crate) const REVIEW_GATE_COLUMNS: &str = "idea_gate_autopilot, story_gate_autopilot, \
-     storyboard_gate_autopilot, idea_backlog_days, novelty_threshold";
+     storyboard_gate_autopilot, coded_scenes_gate_autopilot, idea_backlog_days, \
+     novelty_threshold";
 
 impl Studio {
     /// Replaces the *Review Gate* settings of the Niche `id`. Productions
@@ -99,13 +105,14 @@ impl Studio {
         let autopilot = |mode: GateMode| mode == GateMode::Autopilot;
         let updated = sqlx::query(
             "UPDATE niches SET idea_gate_autopilot = $2, story_gate_autopilot = $3, \
-             storyboard_gate_autopilot = $4, idea_backlog_days = $5, novelty_threshold = $6, \
-             updated_at = $7 WHERE id = $1",
+             storyboard_gate_autopilot = $4, coded_scenes_gate_autopilot = $5, \
+             idea_backlog_days = $6, novelty_threshold = $7, updated_at = $8 WHERE id = $1",
         )
         .bind(id.get())
         .bind(autopilot(settings.idea))
         .bind(autopilot(settings.story))
         .bind(autopilot(settings.storyboard))
+        .bind(autopilot(settings.coded_scenes))
         .bind(i16::try_from(settings.idea_backlog_days).unwrap_or(i16::MAX))
         .bind(i16::from(settings.novelty_threshold))
         .bind(self.clock.now())
@@ -131,6 +138,7 @@ pub(crate) fn review_gates_from_row(row: &PgRow) -> Result<ReviewGateSettings, E
         idea: mode("idea_gate_autopilot")?,
         story: mode("story_gate_autopilot")?,
         storyboard: mode("storyboard_gate_autopilot")?,
+        coded_scenes: mode("coded_scenes_gate_autopilot")?,
         idea_backlog_days: u16::try_from(row.try_get::<i16, _>("idea_backlog_days")?)
             .unwrap_or(DEFAULT_IDEA_BACKLOG_DAYS),
         novelty_threshold: u8::try_from(row.try_get::<i16, _>("novelty_threshold")?)

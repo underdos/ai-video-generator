@@ -2,7 +2,8 @@
 //!
 //! [`review`] ends a step at its gate: the Idea (for researched Ideas),
 //! Story, and Storyboard Gates wait for the Operator, unless the Niche has
-//! the gate on Autopilot (US 16, 41). On Autopilot the gate approves itself
+//! the gate on Autopilot (US 16, 41). The Coded Scenes Gate ends Visuals of a
+//! coded Niche's Production (spec #75). On Autopilot the gate approves itself
 //! (the top-scored Idea, a Story that passes the Content Rules, the
 //! Storyboard as made) and the activity log records it; a Story that breaks
 //! the Content Rules still waits. A Storyboard with Downgraded Scenes passes
@@ -27,10 +28,19 @@ pub enum Gate {
     /// Where the Operator records the Recorded Lines. Never on Autopilot.
     Recording,
     Storyboard,
+    /// After Visuals of a coded Niche's Production: the Operator plays every
+    /// Coded Scene and approves the set before it is rendered.
+    CodedScenes,
 }
 
 impl Gate {
-    pub const ALL: [Gate; 4] = [Gate::Idea, Gate::Story, Gate::Recording, Gate::Storyboard];
+    pub const ALL: [Gate; 5] = [
+        Gate::Idea,
+        Gate::Story,
+        Gate::Recording,
+        Gate::Storyboard,
+        Gate::CodedScenes,
+    ];
 
     /// Stable identifier (its step's slug), stored with notifications.
     pub fn slug(self) -> &'static str {
@@ -48,6 +58,7 @@ impl Gate {
             Gate::Story => "Story Gate",
             Gate::Recording => "Recording Gate",
             Gate::Storyboard => "Storyboard Gate",
+            Gate::CodedScenes => "Coded Scenes Gate",
         }
     }
 
@@ -58,6 +69,7 @@ impl Gate {
             Gate::Story => Step::Story,
             Gate::Recording => Step::Recording,
             Gate::Storyboard => Step::Storyboard,
+            Gate::CodedScenes => Step::Visuals,
         }
     }
 }
@@ -97,6 +109,11 @@ pub(super) async fn review(
                 ),
             };
             ctx.log(message).await?;
+            true
+        }
+        Gate::CodedScenes => {
+            ctx.log(format!("{} lolos otomatis (Autopilot)", gate.label()))
+                .await?;
             true
         }
     };
