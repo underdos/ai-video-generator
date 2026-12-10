@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::vendor;
+use crate::{kit, vendor};
 
 /// The fake origin the Scene is loaded from. Nothing resolves it; requests to
 /// it are answered by [`Files::resolve`].
@@ -65,6 +65,15 @@ impl Files {
         }
         if let Some(name) = path.strip_prefix("/vendor/") {
             return match vendor::get(name) {
+                Some(asset) => Served::Body {
+                    body: asset.bytes.to_vec(),
+                    content_type: asset.content_type,
+                },
+                None => Served::Missing,
+            };
+        }
+        if let Some(name) = path.strip_prefix("/kit/") {
+            return match kit::get(name) {
                 Some(asset) => Served::Body {
                     body: asset.bytes.to_vec(),
                     content_type: asset.content_type,

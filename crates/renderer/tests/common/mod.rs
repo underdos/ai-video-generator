@@ -89,3 +89,26 @@ pub fn middle_pixel(jpeg: &[u8]) -> [u8; 3] {
     assert_eq!(out.stdout.len(), 3, "ffmpeg should output one rgb pixel");
     [out.stdout[0], out.stdout[1], out.stdout[2]]
 }
+
+/// The brightest luma (0-255) in the bottom `fraction` of a JPEG (or, with
+/// `top`, in the rest), decoded by `ffmpeg`.
+pub fn max_luma(jpeg: &[u8], bottom_fraction: f64, bottom: bool) -> u8 {
+    use std::io::Write;
+    use std::process::Stdio;
+    let crop = if bottom {
+        format!("crop=iw:ih*{bottom_fraction}:0:ih*(1-{bottom_fraction})")
+    } else {
+        format!("crop=iw:ih*(1-{bottom_fraction}):0:0")
+    };
+    let mut child = Command::new("ffmpeg")
+        .args(["-v", "error", "-i", "-", "-vf"])
+        .arg(format!("{crop},format=gray"))
+        .args(["-f", "rawvideo", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("ffmpeg on PATH");
+    child.stdin.take().unwrap().write_all(jpeg).unwrap();
+    let out = child.wait_with_output().unwrap();
+    *out.stdout.iter().max().expect("ffmpeg decoded some pixels")
+}

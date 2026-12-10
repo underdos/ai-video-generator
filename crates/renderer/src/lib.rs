@@ -31,8 +31,11 @@
 
 mod cdp;
 mod chrome;
+pub mod kit;
 pub mod lint;
+pub mod look;
 mod serve;
+pub mod templates;
 pub mod vendor;
 
 use std::path::{Path, PathBuf};

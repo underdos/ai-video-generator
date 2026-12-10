@@ -52,12 +52,13 @@ async fn redirect_for(
 }
 
 /// Reachable without a session: health checks, the browser bundle and
-/// static assets, and the two server functions that create a session
-/// (Studio guards those itself).
+/// static assets, the Scene assets (vendor, Scene Kit, Look sample), and the
+/// two server functions that create a session (Studio guards those itself).
 fn is_public(path: &str) -> bool {
     path == "/health"
         || path == "/favicon.svg"
         || path.starts_with("/pkg/")
+        || crate::scene_assets::is_public(path)
         || path == <SignIn as ServerFn>::PATH
         || path == <CreatePassword as ServerFn>::PATH
 }

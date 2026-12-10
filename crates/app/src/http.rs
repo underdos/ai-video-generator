@@ -22,6 +22,7 @@ use web::recurring_characters::{CHARACTER_REFERENCE_ROUTE, UPLOAD_FIELD, UploadO
 
 use crate::access;
 use crate::live::{self, Live};
+use crate::scene_assets;
 
 #[derive(Clone)]
 struct AppState {
@@ -80,6 +81,7 @@ pub fn router(pool: PgPool, studio: Studio, live: Live, leptos: LeptosOptions) -
         )
         .route(web::niche_style::VOICE_PREVIEW_ROUTE, get(voice_preview))
         .route(web::live::LIVE_PATH, get(live::events))
+        .merge(scene_assets::routes())
         .leptos_routes_with_context(&state, routes, provide_studio, move || {
             web::shell(leptos.clone())
         })

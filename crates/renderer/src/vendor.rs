@@ -11,8 +11,8 @@
 //! The renderer serves these from memory; the app's public vendor routes
 //! (live preview in the browser) serve the same bytes through [`get`].
 
-/// Bumped whenever the bundle's contents change, so caches can be keyed on it.
-pub const BUNDLE_VERSION: &str = "1";
+/// Bumped whenever the bundle's contents (or the Scene Kit's, see [`crate::kit`]) change, so caches can be keyed on it.
+pub const BUNDLE_VERSION: &str = "2";
 /// Three.js, as in the prototype.
 pub const THREE_VERSION: &str = "0.170.0";
 /// GSAP (free under GreenSock's standard licence), as in the prototype.
