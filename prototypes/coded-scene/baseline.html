@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#0b1020;overflow:hidden}canvas{display:block}
+#t{position:fixed;left:0;right:0;top:14%;text-align:center;color:#fff;font:800 120px/1.05 'DejaVu Sans',sans-serif;letter-spacing:-2px}
+#t span{display:inline-block}#s{position:fixed;left:0;right:0;top:30%;text-align:center;color:#9fb4ff;font:500 48px 'DejaVu Sans',sans-serif}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script src="./vendor/gsap.min.js"></script></head>
+<body><div id="t"></div><div id="s">Satu menit, satu ide</div>
+<script type="module">
+import * as THREE from 'three';
+const W=innerWidth,H=innerHeight; window.DURATION=10;
+const r=new THREE.WebGLRenderer({antialias:true});r.setSize(W,H);r.setPixelRatio(1);document.body.prepend(r.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0b1020);scene.fog=new THREE.Fog(0x0b1020,8,26);
+const cam=new THREE.PerspectiveCamera(50,W/H,.1,100);
+scene.add(new THREE.AmbientLight(0x6677aa,.8));const d=new THREE.DirectionalLight(0xffffff,2.2);d.position.set(4,6,5);scene.add(d);
+const pl=new THREE.PointLight(0xff4fa3,40,20);pl.position.set(-3,-1,3);scene.add(pl);
+const knot=new THREE.Mesh(new THREE.TorusKnotGeometry(1.2,.38,220,32),new THREE.MeshStandardMaterial({color:0x6c8cff,metalness:.6,roughness:.25}));scene.add(knot);
+const N=400,inst=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.12,1),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.4}),N);scene.add(inst);
+const seed=[];let s=1;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+for(let i=0;i<N;i++)seed.push({a:rnd()*6.28,rad:2+rnd()*4,y:(rnd()-.5)*8,sp:.2+rnd()*.6,sc:.5+rnd()*1.5});
+const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),p=new THREE.Vector3(),sc=new THREE.Vector3();
+const words='IDE KECIL DAMPAK BESAR'.split(' ');const tEl=document.getElementById('t');
+tEl.innerHTML=words.map(w=>`<div><span>${w}</span></div>`).join('');
+const tl=gsap.timeline({paused:true});
+tl.from('#t span',{yPercent:120,opacity:0,rotationX:-60,duration:.7,stagger:.35,ease:'back.out(1.7)'},.4).from('#s',{opacity:0,y:30,duration:.6},1.8).to('#t,#s',{opacity:0,duration:.5},9.5);
+window.seek=(t)=>{
+  tl.time(t);
+  const k=t/10;cam.position.set(Math.sin(k*3.1)*7,Math.sin(k*2)*1.5,Math.cos(k*3.1)*7+2);cam.lookAt(0,0,0);
+  knot.rotation.set(t*.6,t*.4,0);
+  for(let i=0;i<N;i++){const o=seed[i],a=o.a+t*o.sp;p.set(Math.cos(a)*o.rad,o.y+Math.sin(t*o.sp*2)*.4,Math.sin(a)*o.rad);e.set(t*o.sp,t,0);q.setFromEuler(e);sc.setScalar(o.sc);m.compose(p,q,sc);inst.setMatrixAt(i,m);inst.setColorAt(i,new THREE.Color().setHSL((o.a/6.28+t*.05)%1,.7,.6));}
+  inst.instanceMatrix.needsUpdate=true;inst.instanceColor.needsUpdate=true;
+  r.render(scene,cam);
+};
+seek(0);
+</script></body></html>

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+html,body{margin:0;padding:0;overflow:hidden;background:#0a1020;width:1080px;height:1920px}
+canvas{display:block}
+.t{position:absolute;left:0;width:1080px;text-align:center;font-family:'DejaVu Sans';font-weight:bold;color:#fff;opacity:0;line-height:1.15;text-shadow:0 0 30px rgba(45,212,191,.8),0 4px 10px rgba(0,0,0,.6);white-space:nowrap}
+#title{top:230px;font-size:110px}
+.k{top:1180px;font-size:96px}
+#hb{top:1130px;font-size:120px;color:#fed7aa;text-shadow:0 0 40px rgba(251,146,60,.95),0 4px 10px rgba(0,0,0,.6)}
+#ov{position:absolute;left:0;top:0;width:1080px;height:1920px;background:#0a1020;opacity:1;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script src="./vendor/gsap.min.js"></script>
+</head><body>
+<div id="title" class="t">3 KEBIASAAN<br>KECIL</div>
+<div id="k1" class="t k">BANGUN PAGI</div>
+<div id="k2" class="t k">JALAN 10 MENIT</div>
+<div id="k3" class="t k">CATAT</div>
+<div id="hb" class="t">HASIL BESAR</div>
+<div id="ov"></div>
+<script type="module">
+import * as THREE from 'three';
+window.DURATION=10;
+const W=innerWidth,H=innerHeight;
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(1);renderer.setSize(W,H);
+document.body.insertBefore(renderer.domElement,document.body.firstChild);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0a1020);
+scene.fog=new THREE.Fog(0x0a1020,6,19);
+const cam=new THREE.PerspectiveCamera(50,W/H,0.1,50);
+scene.add(new THREE.AmbientLight(0x4a5a8a,0.8));
+const lt=new THREE.PointLight(0x2dd4bf,40,20);lt.position.set(-3,4,3);scene.add(lt);
+const lo=new THREE.PointLight(0xfb923c,40,20);lo.position.set(3,3,-2);scene.add(lo);
+const center=new THREE.PointLight(0xffffff,0,12);center.position.set(0,1.6,0);scene.add(center);
+// floor
+const floor=new THREE.Mesh(new THREE.CircleGeometry(12,48),new THREE.MeshStandardMaterial({color:0x0d1530,roughness:.6,metalness:.4}));
+floor.rotation.x=-Math.PI/2;scene.add(floor);
+const grid=new THREE.Mesh(new THREE.RingGeometry(2.2,2.26,64),new THREE.MeshBasicMaterial({color:0x2dd4bf,transparent:true,opacity:.35}));
+grid.rotation.x=-Math.PI/2;grid.position.y=0.01;scene.add(grid);
+// seeded prng
+let s=12345;const rnd=()=>{s=(s*1664525+1013904223)%4294967296;return s/4294967296;};
+const N=220,pp=new Float32Array(N*3),base=[];
+for(let i=0;i<N;i++){const a=rnd()*6.283,r=1+rnd()*7;base.push([Math.cos(a)*r,rnd()*6,Math.sin(a)*r,rnd()*6.283]);}
+const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));
+scene.add(new THREE.Points(pg,new THREE.PointsMaterial({color:0x7ff0e0,size:.06,transparent:true,opacity:.7})));
+// crystals
+const cols=[0x2dd4bf,0x2dd4bf,0xfb923c];
+const starts=[2.0,4.5,7.0];
+const crys=[],rings=[];
+function mk(col,geo){
+ const g=new THREE.Group();
+ const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.6,flatShading:true,roughness:.25,metalness:.3}));
+ const e=new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.6}));
+ g.add(m);g.add(e);g.userData.m=m;return g;
+}
+for(let i=0;i<3;i++){
+ const geo=new THREE.OctahedronGeometry(1,0);geo.scale(.7,1.5,.7);
+ const g=mk(cols[i],geo);scene.add(g);crys.push(g);
+ const rg=new THREE.Mesh(new THREE.RingGeometry(.8,.9,32),new THREE.MeshBasicMaterial({color:cols[i],transparent:true,opacity:0}));
+ rg.rotation.x=-Math.PI/2;rg.position.y=.02;scene.add(rg);rings.push(rg);
+}
+const bigGeo=new THREE.IcosahedronGeometry(1,0);bigGeo.scale(1,1.3,1);
+const big=mk(0xfb923c,bigGeo);scene.add(big);
+const bigW=new THREE.Mesh(new THREE.IcosahedronGeometry(1.35,0),new THREE.MeshBasicMaterial({color:0x2dd4bf,wireframe:true,transparent:true,opacity:.5}));
+big.add(bigW);
+const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const eo=x=>1-Math.pow(1-x,3);
+const eb=x=>{const c=1.4,d=c+1;return 1+d*Math.pow(x-1,3)+c*Math.pow(x-1,2);};
+const eio=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const tl=gsap.timeline({paused:true});
+tl.to('#ov',{opacity:0,duration:.7,ease:'power2.out'},0);
+tl.to('#ov',{opacity:1,duration:.5,ease:'power2.in'},9.5);
+function txt(id,a,b){tl.fromTo(id,{opacity:0,y:40,scale:.92},{opacity:1,y:0,scale:1,duration:.5,ease:'power3.out'},a).to(id,{opacity:0,y:-20,duration:.3,ease:'power2.in'},b);}
+txt('#title',.3,2.7);txt('#k1',2.5,4.8);txt('#k2',5,7.2);txt('#k3',7.4,8.3);
+tl.fromTo('#hb',{opacity:0,scale:.8},{opacity:1,scale:1,duration:.6,ease:'back.out(1.7)'},8.5);
+tl.to('#hb',{opacity:0,duration:.3},9.4);
+const pos=[[0,1.6],[ -1.5,1.6],[1.5,1.6]];
+const ang=[Math.PI/2,Math.PI/2+2.094,Math.PI/2+4.188];
+window.seek=(t)=>{
+ tl.time(t);
+ const mg=eio(cl((t-7.9)/.9));
+ for(let i=0;i<3;i++){
+  const p=cl((t-starts[i])/.9);
+  const r=1.7*(1-mg*.9);
+  const x=Math.cos(ang[i])*r,z=Math.sin(ang[i])*r;
+  const y=-2.5+(1.4+2.5)*eb(p)+Math.sin(t*1.5+i)*.08*(1-mg);
+  const sc=(p>0?1:0)*(1-mg*.85)*(0.001+eb(p));
+  const c=crys[i];c.position.set(x,y+mg*.3,z);
+  c.scale.setScalar(Math.max(.001,sc));
+  c.rotation.y=t*.9+i*2;
+  c.userData.m.material.emissiveIntensity=.5+.4*Math.sin(t*3+i)+(p>0&&p<1?.8*(1-p):0);
+  c.visible=p>0&&mg<.98;
+  rings[i].material.opacity=p>0?.7*(1-eo(cl((t-starts[i])/1.4)))+.15:0;
+  rings[i].scale.setScalar(1+eo(cl((t-starts[i])/1.4))*2.5);
+  rings[i].position.set(0,.02,0);
+  rings[i].position.x=Math.cos(ang[i])*1.7;rings[i].position.z=Math.sin(ang[i])*1.7;
+ }
+ const bp=cl((t-8.5)/.6);
+ const bs=eb(bp)*1.5*(1-.02*Math.sin(t*2));
+ big.scale.setScalar(Math.max(.001,bs));big.visible=bp>0;
+ big.position.set(0,1.9+Math.sin(t*1.6)*.1,0);
+ big.rotation.y=t*1.2;big.rotation.x=Math.sin(t)*.15;
+ bigW.rotation.y=-t*2;
+ big.userData.m.material.emissiveIntensity=.6+.3*Math.sin(t*4);
+ center.intensity=bp>0?25*Math.max(.3,1-(t-8.5)*.5):0;
+ grid.scale.setScalar(1+mg*.3);
+ for(let i=0;i<N;i++){const b=base[i];pp[i*3]=b[0]+Math.sin(t*.5+b[3])*.3;pp[i*3+1]=(b[1]+t*.25)%6;pp[i*3+2]=b[2]+Math.cos(t*.4+b[3])*.3;}
+ pg.attributes.position.needsUpdate=true;
+ const k=t/10;
+ const orb=-.5+k*1.0+Math.sin(t*.5)*.1;
+ const d=10.5-3.8*eio(k);
+ cam.position.set(Math.sin(orb)*d,3.2-.6*k,Math.cos(orb)*d);
+ cam.lookAt(0,1.5,0);
+ renderer.render(scene,cam);
+};
+seek(0);
+</script>
+</body></html>
