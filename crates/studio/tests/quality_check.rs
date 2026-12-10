@@ -212,7 +212,7 @@ async fn a_motion_clip_that_keeps_failing_is_downgraded_to_an_animated_still_aft
         .requests()
         .iter()
         .take(3)
-        .map(|request| request.subject)
+        .map(|request| request.subject.clone())
         .collect();
     assert_eq!(
         subjects,
