@@ -22,7 +22,7 @@ pub(crate) const VOICE_TRACK: &str = "storyboard/voices.m4a";
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     if ctx.production.niche.style.visual_source.is_coded() {
-        return super::coded::storyboard(ctx).await;
+        return Box::pin(super::coded::storyboard(ctx)).await;
     }
     let scenes = sqlx::query(
         "SELECT id, position, visual_description, still_asset IS NOT NULL AS drawn, \

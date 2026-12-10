@@ -224,7 +224,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
     let html = reply.body;
     assert!(html.contains(r#"data-pencil-id="O1sOtF""#), "{html}");
     assert!(html.contains("Rumah kosong di Menteng"));
-    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 9);
+    assert_eq!(html.matches(r#"data-pencil-id="s9yvTh""#).count(), 10);
     for title in [
         "Idea",
         "Story",
@@ -232,6 +232,7 @@ async fn the_detail_page_shows_every_pipeline_step_and_the_status() {
         "Suara",
         "Storyboard",
         "Visual Scene",
+        "Render",
         "Background Music",
         "Penggabungan",
         "Publish Kit",

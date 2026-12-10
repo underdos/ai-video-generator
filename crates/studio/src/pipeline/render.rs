@@ -6,7 +6,8 @@ use super::{StepContext, StepError, StepOutcome, coded};
 
 pub(super) async fn run(ctx: &StepContext<'_>) -> Result<StepOutcome, StepError> {
     if ctx.production.niche.style.visual_source.is_coded() {
-        coded::render(ctx).await
+        // Boxed, like Visuals: a Chromium render's future is large.
+        Box::pin(coded::render(ctx)).await
     } else {
         Ok(StepOutcome::Advance {
             detail: "Tanpa render · visual hasil generate".into(),
