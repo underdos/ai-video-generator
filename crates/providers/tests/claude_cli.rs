@@ -691,7 +691,8 @@ fn briefs_answer(change: impl FnOnce(&mut Value)) -> String {
 
 #[tokio::test]
 async fn briefs_that_break_the_limits_are_retryable() {
-    let cases: [(&str, Box<dyn FnOnce(&mut Value)>); 6] = [
+    type Change = Box<dyn FnOnce(&mut Value)>;
+    let cases: [(&str, Change); 6] = [
         (
             "a block of 7 words",
             Box::new(|briefs| {
