@@ -4,20 +4,29 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map};
 
+use std::time::Duration;
+
 use crate::coded_scenes::{
-    ApproveCodedScenes, CodedAnswer, CodedSceneView, CodedScenesView, load_coded_scenes,
+    ApproveCodedScenes, CodedAnswer, CodedSceneView, CodedScenesView, MakeCodedTitleCard,
+    RegenerateCodedScene, ResultTone, ReviseCodedScene, load_coded_scenes,
 };
 use crate::components::{
-    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, Icon, IconName, PipelineStrip, TopBar,
+    Alert, AlertTone, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon, IconName,
+    PipelineStrip, Textarea, TopBar,
 };
 use crate::productions::{PRODUCTIONS_PATH, production_path};
+
+/// How often the page checks back while a Scene is being changed.
+const POLL: Duration = Duration::from_secs(2);
 
 const SERVER_ERROR: &str = "Terjadi kesalahan di server. Coba lagi sebentar lagi.";
 
 /// `/produksi/:id/coded` · S9-03 Coded Scenes Gate · Live Preview (`dS7zm`):
 /// every Coded Scene plays live in a sandboxed frame next to its voices, the
 /// Scene list shows each Scene's state, and one button approves the set
-/// (US 29–30, 35–36, 38). The Revision Panel (`nvr1N`) comes with #87.
+/// (US 29–30, 35–36, 38). The Revision Panel (`nvr1N`) revises one Scene,
+/// writes it again from its Brief or makes it a Title Card, with the
+/// Scene's history (US 31–34).
 #[component]
 pub fn CodedScenesGate() -> impl IntoView {
     let params = use_params_map();
@@ -28,6 +37,16 @@ pub fn CodedScenesGate() -> impl IntoView {
             None => Ok(None),
         }
     });
+    // The Scene on show survives a refresh.
+    let selected = RwSignal::new(None::<usize>);
+    // Check back while Claude revises a Scene, so its new preview shows.
+    Effect::new(move |_| {
+        let busy = gate.with(|loaded| matches!(loaded, Some(Ok(Some(view))) if view.revising));
+        if busy {
+            set_timeout(move || gate.refetch(), POLL);
+        }
+    });
+    let refresh = Callback::new(move |()| gate.refetch());
     view! {
         <Title text="Coded Scenes Gate · AI Video Studio" />
         <Transition fallback=|| {
@@ -35,7 +54,7 @@ pub fn CodedScenesGate() -> impl IntoView {
         }>
             {move || Suspend::new(async move {
                 match gate.await {
-                    Ok(Some(view)) => view! { <Gate view /> }.into_any(),
+                    Ok(Some(view)) => view! { <Gate view selected refresh /> }.into_any(),
                     Ok(None) => view! { <NotFound /> }.into_any(),
                     Err(_) => {
                         view! {
@@ -217,8 +236,14 @@ impl Player {
 }
 
 #[component]
-fn Gate(view: CodedScenesView) -> impl IntoView {
+fn Gate(
+    view: CodedScenesView,
+    selected: RwSignal<Option<usize>>,
+    refresh: Callback<()>,
+) -> impl IntoView {
     let id = view.id;
+    let revising = view.revising;
+    let call_limit = view.call_limit;
     let at_gate = view.at_gate;
     let all_ready = view.scenes.iter().all(|scene| scene.ready);
     // The Scenes outlive the page's frame callbacks.
@@ -228,13 +253,19 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
     let player = Player {
         frame: NodeRef::new(),
         voices: NodeRef::new(),
-        current: RwSignal::new(first_ready),
+        current: RwSignal::new(
+            selected
+                .get_untracked()
+                .filter(|index| *index < scenes.len())
+                .unwrap_or(first_ready),
+        ),
         time: RwSignal::new(0.0),
         playing: RwSignal::new(false),
         all: RwSignal::new(false),
         autoplay: RwSignal::new(false),
         run: RwSignal::new((0.0, 0.0)),
     };
+    Effect::new(move |_| selected.set(Some(player.current.get())));
     let scene = move || scenes.get(player.current.get());
     let seconds = move || scene().map_or(0.0, |scene| scene.seconds);
 
@@ -306,13 +337,26 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
                 }
             };
             let words = row.words.join("\n");
-            let (tone, label) = if row.title_card {
+            let (tone, label) = if row.revising {
+                (BadgeTone::Info, "Dikerjakan…")
+            } else if row.title_card {
                 (BadgeTone::Warning, "Title Card")
+            } else if row.revised {
+                (BadgeTone::Success, "Siap · direvisi")
             } else if row.ready {
                 (BadgeTone::Success, "Siap")
             } else {
                 (BadgeTone::Neutral, "Belum dibuat")
             };
+            let note = row.note.clone().map(|note| {
+                let class = if row.title_card {
+                    "truncate text-[length:var(--text-xs)] text-[color:var(--warning)]"
+                } else {
+                    "truncate text-[length:var(--text-xs)] text-[color:var(--text-secondary)]"
+                };
+                view! { <span class=class>{note}</span> }
+            });
+            let calls = format!("{} panggilan", row.calls);
             view! {
                 <li>
                     <button
@@ -325,17 +369,21 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
                         <span class="flex h-[70px] w-[40px] shrink-0 items-center justify-center overflow-hidden whitespace-pre-line rounded-[var(--radius-xs)] bg-[var(--surface-3)] text-center text-[7px] font-semibold leading-[1.1] text-[color:var(--text-secondary)]">
                             {words}
                         </span>
-                        <span class="flex min-w-0 flex-1 items-center gap-[8px]">
-                            <span class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                                {format!("S{}", row.number)}
+                        <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                            <span class="flex min-w-0 items-center gap-[8px]">
+                                <span class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                                    {format!("S{}", row.number)}
+                                </span>
+                                <span class="truncate text-[length:var(--text-body)] text-[color:var(--text-primary)]">
+                                    {row.title.clone()}
+                                </span>
+                                <span class="font-[family-name:var(--font-mono)] text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                                    {row.duration.clone()}
+                                </span>
                             </span>
-                            <span class="truncate text-[length:var(--text-body)] text-[color:var(--text-primary)]">
-                                {row.title.clone()}
-                            </span>
-                            <span class="font-[family-name:var(--font-mono)] text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
-                                {row.duration.clone()}
-                            </span>
+                            {note}
                         </span>
+                        <span class="shrink-0 text-[length:11px] text-[color:var(--text-muted)]">{calls}</span>
                         <Badge tone label />
                     </button>
                 </li>
@@ -359,6 +407,7 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
                 <div data-pencil-id="YVIO5" class="flex items-center gap-[28px]">
                     <Number key="Durasi" value=view.voiced.clone() />
                     <Number key="Scene" value=view.scene_summary.clone() />
+                    <Number key="Panggilan Claude" value=view.calls_summary.clone() />
                     <Number key="Biaya" value="$0".to_owned() />
                 </div>
                 <button
@@ -393,7 +442,9 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
                         kind=ButtonKind::Primary
                         button_type="submit"
                         icon=IconName::Check
-                        disabled=Signal::derive(move || !all_ready || approve.pending().get())
+                        disabled=Signal::derive(move || {
+                            !all_ready || revising || approve.pending().get()
+                        })
                     >
                         "Setujui semua & render"
                     </Button>
@@ -550,6 +601,17 @@ fn Gate(view: CodedScenesView) -> impl IntoView {
                         >
                             {rows}
                         </ul>
+                        {view! {
+                        <RevisionPanel
+                            production=id
+                            scenes
+                            current=player.current
+                            can_change=at_gate && !revising
+                            call_limit
+                            refresh
+                        />
+                        }
+                            .into_any()}
                     </section>
                 </div>
             </main>
@@ -566,5 +628,200 @@ fn Number(key: &'static str, value: String) -> impl IntoView {
                 {value}
             </span>
         </div>
+    }
+}
+
+/// S9-03 `nvr1N` · *Revisi Scene*: an instruction for Claude, writing the
+/// Scene again from its Brief, making it a Title Card, and the Scene's
+/// history of changes. Claude changes only this Scene, and the result is
+/// checked again before it is shown.
+#[component]
+fn RevisionPanel(
+    production: i64,
+    scenes: &'static [CodedSceneView],
+    current: RwSignal<usize>,
+    /// The Production waits at the gate and no change is on its way.
+    can_change: bool,
+    call_limit: Option<u32>,
+    refresh: Callback<()>,
+) -> impl IntoView {
+    let instruction = RwSignal::new(String::new());
+    let refusal = RwSignal::new(None::<&'static str>);
+    let revise = ServerAction::<ReviseCodedScene>::new();
+    let regenerate = ServerAction::<RegenerateCodedScene>::new();
+    let title_card = ServerAction::<MakeCodedTitleCard>::new();
+    let taken = move |value: Option<Result<CodedAnswer, ServerFnError>>, clear: bool| match value {
+        Some(Ok(CodedAnswer::Accepted)) => {
+            refusal.set(None);
+            if clear {
+                instruction.set(String::new());
+            }
+            refresh.run(());
+        }
+        Some(Ok(answer)) => refusal.set(answer.message()),
+        Some(Err(_)) => refusal.set(Some(SERVER_ERROR)),
+        None => {}
+    };
+    Effect::new(move |_| taken(revise.value().get(), true));
+    Effect::new(move |_| taken(regenerate.value().get(), false));
+    Effect::new(move |_| taken(title_card.value().get(), false));
+    let scene = move || scenes.get(current.get());
+    let idle = Signal::derive(move || {
+        !can_change
+            || revise.pending().get()
+            || regenerate.pending().get()
+            || title_card.pending().get()
+            || scene().is_none_or(|scene| !scene.ready)
+    });
+    let hint = match call_limit {
+        Some(limit) => format!("Revisi Anda tidak dihitung ke batas {limit} panggilan otomatis"),
+        None => "Revisi Anda tidak dihitung ke batas panggilan otomatis".to_owned(),
+    };
+    let history = move || {
+        let rows = scene()
+            .map(|scene| scene.history.clone())
+            .unwrap_or_default();
+        (!rows.is_empty()).then(|| {
+            let rows = rows
+                .into_iter()
+                .map(|row| {
+                    let tone = match row.tone {
+                        ResultTone::Success => "text-[color:var(--success)]",
+                        ResultTone::Warning => "text-[color:var(--warning)]",
+                        ResultTone::Danger => "text-[color:var(--danger)]",
+                        ResultTone::Muted => "text-[color:var(--text-muted)]",
+                    };
+                    view! {
+                        <li class="flex w-full items-baseline gap-[10px]">
+                            <span class="shrink-0 font-[family-name:var(--font-mono)] text-[11px] text-[color:var(--text-muted)]">
+                                {row.time}
+                            </span>
+                            <span class="min-w-0 flex-1 text-[12px] text-[color:var(--text-secondary)]">
+                                {row.what}
+                            </span>
+                            <span class=format!("shrink-0 text-[11px] font-medium {tone}")>
+                                {row.result}
+                            </span>
+                        </li>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div data-pencil-id="RkHjJ" class="flex w-full flex-col gap-[6px] pt-[12px]">
+                    <span class="text-[11px] font-medium text-[color:var(--text-muted)]">"Riwayat"</span>
+                    <ul class="flex w-full flex-col gap-[6px]">{rows}</ul>
+                </div>
+            }
+                .into_any()
+        })
+    };
+    view! {
+        <section
+            data-pencil-id="nvr1N"
+            aria-label="Revisi Scene"
+            class="flex w-full flex-col gap-[14px] px-[20px] py-[20px] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            <div data-pencil-id="h6So1" class="flex w-full flex-col gap-[4px]">
+                <h2 class="text-[length:var(--text-body)] font-medium text-[color:var(--text-primary)]">
+                    {move || scene().map_or_else(|| "Revisi Scene".to_owned(), |s| format!("Revisi Scene {}", s.number))}
+                </h2>
+                <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                    "Claude hanya mengubah Scene ini. Hasilnya diperiksa Quality Check lagi sebelum tampil."
+                </p>
+            </div>
+            <div class="flex w-full flex-col gap-[14px]">
+                <Textarea
+                    label="Instruksi revisi"
+                    name="instruksi-revisi"
+                    value=instruction
+                    placeholder="Mis. kamera lebih pelan, warna latar biru"
+                />
+                {view! {
+                <div data-pencil-id="B0NyZe" class="flex w-full flex-wrap items-center gap-[8px]">
+                    <form on:submit=move |ev| {
+                        ev.prevent_default();
+                        if let Some(scene) = scene() {
+                            revise
+                                .dispatch(ReviseCodedScene {
+                                    production,
+                                    scene: scene.scene_id,
+                                    instruction: instruction.get_untracked(),
+                                });
+                        }
+                    }>
+                        <Button
+                            kind=ButtonKind::Primary
+                            size=ButtonSize::Sm
+                            button_type="submit"
+                            icon=IconName::Send
+                            disabled=Signal::derive(move || {
+                                idle.get() || instruction.with(|text| text.trim().is_empty())
+                            })
+                        >
+                            "Kirim revisi"
+                        </Button>
+                    </form>
+                    <form on:submit=move |ev| {
+                        ev.prevent_default();
+                        if let Some(scene) = scene() {
+                            regenerate
+                                .dispatch(RegenerateCodedScene {
+                                    production,
+                                    scene: scene.scene_id,
+                                });
+                        }
+                    }>
+                        <Button
+                            kind=ButtonKind::Secondary
+                            size=ButtonSize::Sm
+                            button_type="submit"
+                            icon=IconName::RefreshCw
+                            disabled=idle
+                        >
+                            "Tulis ulang dari Brief"
+                        </Button>
+                    </form>
+                    <form on:submit=move |ev| {
+                        ev.prevent_default();
+                        if let Some(scene) = scene() {
+                            title_card
+                                .dispatch(MakeCodedTitleCard {
+                                    production,
+                                    scene: scene.scene_id,
+                                });
+                        }
+                    }>
+                        <Button
+                            kind=ButtonKind::Ghost
+                            size=ButtonSize::Sm
+                            button_type="submit"
+                            icon=IconName::Type
+                            disabled=idle
+                        >
+                            "Jadikan Title Card"
+                        </Button>
+                    </form>
+                </div>
+                }
+                    .into_any()}
+            </div>
+            <p data-pencil-id="ufPd1" class="text-[length:var(--text-xs)] text-[color:var(--text-muted)]">
+                {hint}
+            </p>
+            {move || {
+                refusal
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <Alert
+                                tone=AlertTone::Warning
+                                title="Perubahan belum diterima"
+                                description=message
+                            />
+                        }
+                    })
+            }}
+            {history}
+        </section>
     }
 }

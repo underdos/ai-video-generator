@@ -24,7 +24,8 @@ studio. Artinya ada di [Daftar istilah](#daftar-istilah) di akhir panduan.
 14. [Google Gemini](#14-google-gemini)
 15. [Runware](#15-runware)
 16. [LLM Custom: model bahasa Anda sendiri](#16-llm-custom-model-bahasa-anda-sendiri)
-17. [Daftar istilah](#daftar-istilah)
+17. [Coded Scenes: visual tanpa biaya dari Claude](#17-coded-scenes-visual-tanpa-biaya-dari-claude)
+18. [Daftar istilah](#daftar-istilah)
 
 ---
 
@@ -710,7 +711,7 @@ Untuk perbaikan kecil, Anda tidak perlu membuat Production baru. Klik **Buka ula
 | Perubahan | Isi |
 |---|---|
 | **Ganti Background Music** | Musik baru dibuat (atau diambil dari library, sesuai pengaturan Niche). |
-| **Ulangi visual Scene** | Pilih **Scene**, isi **Arahan**. Visual Scene itu dibuat ulang. |
+| **Ulangi visual Scene** | Pilih **Scene**, isi **Arahan**. Visual Scene itu dibuat ulang. Untuk Production Coded, **Arahan** adalah instruksi revisi untuk Claude ([bagian 17.6](#176-membuka-ulang-production-coded)). |
 | **Edit satu Line** | Pilih **Line**, isi **Teks baru**. Line itu disuarakan ulang, dan durasi Scene menyesuaikan suara baru. Line bersuara **Suara saya** tidak disuarakan TTS: Production kembali ke Recording Gate dan Anda merekam ulang Line itu saja, tanpa biaya suara. Line bersuara Azure juga gratis. |
 | **Ubah gaya Captions** | Pilih **Gaya Captions**. Gratis. Tidak tersedia kalau Niche tidak memakai Captions. |
 
@@ -1905,6 +1906,133 @@ Kuota langganan Claude yang habis tidak menjeda langkah yang dikerjakan LLM Cust
 
 ---
 
+## 17. Coded Scenes: visual tanpa biaya dari Claude
+
+Biasanya setiap Scene butuh gambar dan video berbayar. Dengan **Coded Scenes**, Claude menulis setiap Scene sebagai
+animasi 3D (teks bergerak, partikel, gerak kamera), dan studio merender sendiri menjadi video di server. Anda hanya
+butuh langganan Claude: kalau suara memakai Azure Speech (gratis) dan musik dari library lokal, satu video berbiaya
+**$0**. Tidak ada panggilan ke model gambar, model video, atau ElevenLabs.
+
+### 17.1 Memilih Coded untuk sebuah Niche
+
+Di editor Niche, bagian **Sumber visual** punya dua pilihan: **Gambar & video AI** (gambar dan video dari model, seperti biasa)
+dan **Coded (Claude)**. Satu Niche memakai salah satunya untuk semua Scene; keduanya tidak bisa dicampur dalam satu
+Production.
+
+- Pilihan model gambar dan video disembunyikan untuk Niche Coded.
+- Perkiraan biaya per video tampil **$0** kalau suara dan musiknya gratis.
+- Character tetap ada, tapi tampil sebagai bentuk sederhana (figur low-poly, siluet, ikon, atau nama dengan warna).
+  Tidak ada Character Reference yang dibuat.
+- Mengganti sumber visual hanya berlaku untuk Production yang dimulai sesudahnya. Production yang sedang berjalan tidak
+  berubah.
+
+### 17.2 Coded Look dan aset
+
+**Coded Look** adalah gaya yang dipakai semua Scene satu Niche, supaya video terlihat konsisten: palet (latar, utama,
+aksen, teks), font dari set yang tersedia, gaya latar (gradient, grid, particles, fog, solid), dan energi kamera
+(**Tenang**, **Sedang**, **Dinamis**). Mulai dari salah satu preset, ubah sesuka Anda, dan lihat contoh langsungnya di
+editor sebelum membuat video.
+
+**Aset Niche** adalah logo, gambar, atau model 3D (`.glb`) milik Anda, masing-masing dengan deskripsi singkat, yang boleh
+dipakai Claude di Scene. Format yang diterima: PNG, JPG, SVG, dan GLB, maksimal 20 MB per file.
+
+### 17.3 Scene Brief di Storyboard Gate
+
+Untuk Niche Coded, Storyboard Gate menampilkan satu **Scene Brief** per Scene, bukan gambar. Brief berisi ide visual,
+kata di layar (paling banyak 6 kata per blok), gerak kamera, dan bagian Scene Kit yang dipakai. Semua Brief ditulis
+Claude sekaligus supaya antar-Scene mengalir.
+
+- **Simpan Brief** setelah mengedit teks Brief: tanpa panggilan Claude.
+- **Tulis ulang semua Brief** meminta Claude mengulang semuanya (edit Anda ikut diganti).
+- Brief yang Anda setujui adalah bahan Claude menulis kode tiap Scene.
+
+### 17.4 Claude menulis dan memeriksa tiap Scene
+
+Setelah Storyboard disetujui, langkah **Coded Scenes** (Visuals) berjalan: Claude menulis kode tiap Scene dari Brief-nya,
+sepanjang suara Scene itu, satu Scene per giliran. Halaman Produksi menunjukkan keadaan tiap Scene: **Menulis**,
+**Memeriksa**, **Memperbaiki 1/2**, **Siap**, atau **Title Card**.
+
+Setiap Scene diperiksa otomatis pada 3 gambar cuplikan: bingkai kosong, teks terpotong atau bertumpuk, galat render, dan
+kecocokan dengan Brief. Kalau gagal, Scene dikembalikan ke Claude beserta alasannya, **paling banyak dua kali**. Kalau
+masih gagal, Scene menjadi **Title Card** (kata kunci Scene di atas latar bergerak, tanpa Claude) dan diberi tanda,
+sehingga video tetap selesai dan Anda tahu Scene mana yang perlu dilihat.
+
+### 17.5 Coded Scenes Gate (`/produksi/<nomor>/coded`)
+
+Setelah semua Scene siap, Production berhenti di **Coded Scenes Gate**. Setiap Scene diputar langsung di browser, lengkap
+dengan suaranya, dalam bingkai tertutup (sandbox) yang tidak bisa menjangkau sesi atau jaringan Anda.
+
+- Klik sebuah Scene di daftar untuk memutarnya; geser penggeser waktu untuk memeriksa satu momen. **Putar semua**
+  memutar semua Scene berurutan.
+- Di daftar, tiap Scene menampilkan jumlah panggilan Claude-nya (mis. `5 panggilan`) dan keadaannya (**Siap**,
+  **Siap · direvisi**, **Title Card**). Di bar atas, **Panggilan Claude** menunjukkan panggilan otomatis Production
+  terhadap batasnya, mis. `15 / 30`.
+- **Setujui semua & render** meneruskan Production ke langkah Render. MP4 final baru dibuat sesudah itu.
+- Autopilot untuk gate ini diatur per Niche, di tab **Review Gate**.
+- Dari Telegram, tiap Scene dikirim sebagai pratinjau 480p dengan tombol **Setujui semua** dan **Revisi di web**.
+
+**Revisi satu Scene.** Pilih Scene, lalu di panel **Revisi Scene**:
+
+| Tindakan | Hasilnya |
+|---|---|
+| Tulis **Instruksi revisi** (mis. "kamera lebih pelan", "warna latar biru"), klik **Kirim revisi** | Claude mengubah Scene itu saja, dari kode yang sekarang ditambah instruksi Anda. |
+| **Tulis ulang dari Brief** | Claude menulis Scene itu dari nol berdasarkan Brief-nya. |
+| **Jadikan Title Card** | Scene menjadi Title Card dari kata di Brief-nya, tanpa Claude. Jalan keluar untuk Scene yang buruk. |
+
+Revisi berjalan di latar belakang; gate tetap menunggu dan baru bisa disetujui setelah revisinya selesai (halaman
+memperbarui diri). Scene hasil revisi diperiksa lagi seperti biasa (lint, Quality Check, dan perbaikan paling banyak dua
+kali) sebelum ditampilkan; kalau tetap gagal, ia menjadi Title Card bertanda. Scene lain tidak disentuh. Kalau revisi tidak
+bisa dilakukan (mis. Claude gagal), Scene kembali seperti semula dan alasannya tercatat.
+
+**Riwayat** di panel mencatat tiap perubahan Scene itu: jam, instruksi, dan hasilnya (**Lolos QC**, **Title Card**, atau
+**Gagal**).
+
+### 17.6 Membuka ulang Production Coded
+
+Production Coded yang sudah selesai bisa dibuka ulang (lihat [bagian 6.3](#63-membuka-ulang-final-video-produksinomorbuka-ulang))
+untuk memperbaiki satu Scene: pilih **Ulangi visual Scene**, pilih **Scene**, dan isi **Arahan** sebagai instruksi revisi
+(kosong berarti ditulis ulang dari Brief). Hanya Scene itu yang ditulis ulang oleh Claude dan dirender ulang; Scene lain
+dipakai apa adanya, lalu Final Video digabung ulang. Gate dilewati sendiri. Biayanya tetap $0 di langganan. Line tidak
+bisa diedit di Production Coded, karena Scene-nya ditulis untuk panjang suara yang ada.
+
+### 17.7 Render
+
+Langkah **Render** membuat MP4 tiap Scene pada resolusi penuh (1080 px di sisi pendek, 30 fps), di latar belakang, **satu
+render sekaligus**. Kalau render Production Coded sebelumnya lebih lambat dari 10 kali durasi videonya, render turun ke
+720 px; kecepatan yang terukur tampil di halaman Produksi. Scene yang gagal atau kehabisan waktu dicoba sekali lagi; kalau
+tetap gagal ia menjadi Title Card bertanda. Hanya satu Production Coded yang berada di langkah Coded Scenes atau Render
+pada satu waktu; yang lain mengantre.
+
+Di server 4 core tanpa GPU, render 10 detik video 1080 × 1920 memakan sekitar 1 menit, dan satu video 60 detik (6 Scene)
+sekitar 4 menit panggilan Claude ditambah 6–8 menit render.
+
+### 17.8 Batas dan biaya
+
+- **Batas panggilan:** satu Production membuat paling banyak **Scene × 6** panggilan Claude otomatis untuk Coded Scene
+  (menulis, memeriksa, memperbaiki). Kalau batas tercapai, Scene yang tersisa menjadi Title Card dengan catatan
+  "batas panggilan Claude", supaya satu video buruk tidak menghabiskan kuota langganan.
+- **Revisi Anda tidak dihitung** ke batas itu. Jumlah panggilannya tetap ditampilkan per Scene supaya Anda tahu kuota
+  yang terpakai.
+- **Langganan Claude:** panggilan dicatat **$0** (dengan perkiraan dari CLI sebagai informasi) dan berada di luar Monthly
+  Spending Limit. Kalau kuota langganan habis, Production berhenti sebentar dan lanjut sendiri sesudah reset
+  ([bagian 10.3](#103-saat-kuota-langganan-habis)).
+- **API key Claude:** panggilan ditagih sebesar biaya nyatanya dan ikut ditahan Monthly Spending Limit.
+- **Dry Run** Niche Coded memakai template Scene Kit tetap, tanpa Claude, tetapi tetap dirender lewat Chromium: cara gratis
+  untuk menguji seluruh jalur.
+
+### 17.9 Yang tidak bisa dilakukan Coded Scenes
+
+- Visual **fotografis atau realistis**: hasilnya motion graphics 3D, bukan foto atau video nyata.
+- **Lip-sync**: Character muncul sebagai bentuk sederhana dan tidak mengikuti ucapan.
+- Gambar yang dibuat model di dalam Scene, dan Character Reference.
+- Mencampur Coded Scenes dengan still atau Motion Clip dalam satu Production.
+- Sound Effect pada Niche Coded.
+- Menulis atau memperbaiki kode Scene lewat LLM Custom: kode Scene selalu ditulis Claude.
+- Mengedit kode Scene dengan tangan: perubahan lewat instruksi revisi ke Claude. Mengetik instruksi revisi di Telegram
+  juga belum bisa.
+
+---
+
 ## Daftar istilah
 
 | Istilah | Arti |
@@ -1946,6 +2074,11 @@ Kuota langganan Claude yang habis tidak menjeda langkah yang dikerjakan LLM Cust
 | **Final Video** | File video jadi, dengan visual, suara, dan Background Music yang sudah digabung. |
 | **Publish Kit** | Judul, deskripsi, hashtag, dan thumbnail yang menyertai Final Video, siap di-upload sendiri oleh Operator. |
 | **LLM Custom** | Model bahasa milik Operator sendiri di endpoint yang kompatibel dengan OpenAI (vLLM, Ollama, llama.cpp, LM Studio), disimpan sebagai Provider Account. Bisa mengerjakan Penulisan atau Quality Check; riset tren selalu Claude. |
+| **Coded Scene** | Visual Scene yang ditulis Claude sebagai kode animasi 3D dan dirender sendiri oleh studio, tanpa biaya model gambar atau video. Satu Niche memakai Coded Scene untuk semua Scene-nya atau visual hasil generate. |
+| **Scene Brief** | Rencana tertulis satu Coded Scene: ide visual, kata di layar, gerak kamera, dan bagian Scene Kit yang dipakai. Menggantikan still di Storyboard. |
+| **Scene Kit** | Kumpulan bagian animasi siap pakai milik studio (gerak kamera, teks, material, partikel, masuk dan keluar) yang menjadi bahan Coded Scene. |
+| **Coded Look** | Gaya visual Coded Scene sebuah Niche: palet, font, gaya latar, dan energi kamera. |
+| **Title Card** | Visual Scene berisi kata kunci Scene di atas latar bergerak, dari Scene Kit tanpa Claude. Ke sinilah Coded Scene di-Downgrade kalau gagal atau Anda memintanya. |
 | **Review Gate** | Titik jeda tempat Operator menyetujui, mengedit, atau menolak Idea, Story, atau Storyboard. Recording Gate juga ditampilkan bersama Review Gate, tetapi tidak bisa di-Autopilot. |
 | **Autopilot** | Pengaturan per Review Gate, per Niche, yang membuat gate menyetujui sendiri tanpa menunggu Operator. |
 | **Provider Account** | Satu set kredensial bernama yang tersimpan untuk satu provider (key, dan region kalau perlu), misalnya akun fal.ai "Kantor" atau token langganan Claude. Satu provider bisa punya beberapa; tepat satu yang aktif dan dipakai semua panggilan, dan hanya Operator yang memindahkannya. |

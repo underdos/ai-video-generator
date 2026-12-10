@@ -49,6 +49,7 @@ use crate::{
 };
 
 pub(crate) use coded::STYLE_MODULE as CODED_STYLE_MODULE;
+pub(crate) use coded_scene::CALLS_PER_SCENE;
 pub use gates::Gate;
 pub(crate) use gates::pass as pass_gate;
 pub(crate) use idea::{STAGE_COMPOSING, STAGE_DONE, STAGE_SCORING, begin_research, total_score};
@@ -73,6 +74,10 @@ pub(crate) const REGENERATE_STILL: &str = "storyboard.regenerate_still";
 /// The job kind that writes every Scene Brief of a Production again at the
 /// Storyboard Gate.
 pub(crate) const REWRITE_BRIEFS: &str = "storyboard.rewrite_briefs";
+
+/// The job that makes the Operator's change to one Coded Scene (revise,
+/// regenerate, make a Title Card) while the Coded Scenes gate waits.
+pub(crate) const REVISE_SCENE: &str = "visuals.revise_scene";
 
 /// What a regeneration job at the Storyboard Gate makes again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,7 +467,7 @@ impl Studio {
             }
         }
         Ok(Some(queue::Unheld {
-            kind: ADVANCE.to_owned(),
+            kinds: vec![ADVANCE.to_owned(), REVISE_SCENE.to_owned()],
             payloads,
         }))
     }
@@ -720,6 +725,27 @@ pub(crate) fn regenerate_still_job(
     NewJob::new(
         REGENERATE_STILL,
         serde_json::json!({ "production": production.get(), "scene": scene }),
+        now,
+    )
+    .spending(!dry_run)
+}
+
+/// The job that makes the pending change to Coded Scene `scene`. The
+/// payload names the Visuals step, so a coded Production's job runs on the
+/// Claude subscription even while spending is held (like its step).
+pub(crate) fn revise_scene_job(
+    production: ProductionId,
+    scene: i64,
+    dry_run: bool,
+    now: OffsetDateTime,
+) -> NewJob {
+    NewJob::new(
+        REVISE_SCENE,
+        serde_json::json!({
+            "production": production.get(),
+            "scene": scene,
+            "step": Step::Visuals.slug(),
+        }),
         now,
     )
     .spending(!dry_run)
@@ -1200,6 +1226,88 @@ impl Studio {
                 &mut tx,
                 production,
                 NotificationEvent::RegenerationOutOfCredit(note),
+                now,
+            )
+            .await?;
+        }
+        if Queue::fail(&mut tx, job, &message, now).await? {
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the job of an Operator's change to a Coded Scene: the Scene is
+    /// revised, written again or made a Title Card, and its 480p preview is
+    /// made again. The Production keeps waiting at the Coded Scenes gate. A
+    /// usage limit waits for the reset; a failure worth retrying retries;
+    /// one that will not go away puts the Scene back as it was and says why
+    /// in its history.
+    pub(crate) async fn revise_scene_now(&self, job: &Job) -> Result<(), Error> {
+        let production = job.payload["production"].as_i64().map(ProductionId::from);
+        let scene = job.payload["scene"].as_i64();
+        let (Some(production), Some(scene)) = (production, scene) else {
+            return self
+                .fail_job(job, "invalid visuals.revise_scene payload")
+                .await;
+        };
+        let Some(record) = self.production_record(production).await? else {
+            return self.complete_job(job).await;
+        };
+        let ctx = StepContext::new(
+            self,
+            record,
+            Step::Visuals,
+            self.retry_policy.retry_at(job, self.clock.now()).is_none(),
+        );
+        let error = match Box::pin(coded::revise(&ctx, scene)).await {
+            Ok(()) => return self.complete_job(job).await,
+            Err(StepError::SpendingLimit) => {
+                let mut conn = self.pool.acquire().await?;
+                Queue::release(&mut conn, job, self.clock.now()).await?;
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        let now = self.clock.now();
+        if let StepError::Provider(ProviderError {
+            usage_limit_until: Some(until),
+            account,
+            ..
+        }) = &error
+        {
+            let mut tx = self.pool.begin().await?;
+            crate::claude_settings::record_limit(&mut tx, *until, *account).await?;
+            let note = format!(
+                "Revisi Scene dijeda: kuota langganan Claude habis, lanjut otomatis pukul {} WIB",
+                crate::wib_clock(*until)
+            );
+            log_event(&mut tx, production, Step::Visuals, &note, now).await?;
+            if Queue::defer(&mut tx, job, *until, now).await? {
+                tx.commit().await?;
+            }
+            return Ok(());
+        }
+        let out_of_credit = self.step_credit_stop(&error, None).await?;
+        let message = match &out_of_credit {
+            Some(stop) => stop.reason(),
+            None => error.to_string(),
+        };
+        if let Some(run_at) = self.retry_at(job, &error, now) {
+            tracing::warn!(production = production.get(), scene, %message, "Coded Scene change failed; retrying");
+            let mut conn = self.pool.acquire().await?;
+            Queue::retry(&mut conn, job, &message, run_at, now).await?;
+            return Ok(());
+        }
+        tracing::error!(production = production.get(), scene, %message, "Coded Scene change failed");
+        if let Err(error) = coded::give_up_revision(&ctx, scene, &message).await {
+            tracing::error!(production = production.get(), scene, %error, "could not put the Scene back");
+        }
+        let mut tx = self.pool.begin().await?;
+        if out_of_credit.is_some() {
+            notify(
+                &mut tx,
+                production,
+                NotificationEvent::RegenerationOutOfCredit(message.clone()),
                 now,
             )
             .await?;
