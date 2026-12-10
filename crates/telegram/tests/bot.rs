@@ -10,8 +10,8 @@ use std::time::Duration;
 use db::testing::TestDb;
 use providers::telegram::{Chat, StandInTelegram, UpdateEvent};
 use studio::{
-    IdeaGateState, ManualClock, NicheId, NicheSettings, ProductionId, ProductionStatus,
-    StartProduction, StartResearch, Step, StoryGateState, Studio, TelegramAction,
+    IdeaGateState, ManualClock, NicheId, NicheSettings, NicheStyle, ProductionId, ProductionStatus,
+    StartProduction, StartResearch, Step, StoryGateState, Studio, TelegramAction, VisualSource,
 };
 use telegram::Bot;
 
@@ -19,6 +19,7 @@ struct Harness {
     studio: Studio,
     telegram: StandInTelegram,
     bot: Bot,
+    pool: db::PgPool,
     offset: Option<i64>,
     _db: TestDb,
 }
@@ -27,7 +28,7 @@ impl Harness {
     async fn new() -> Self {
         let (db, pool) = TestDb::migrated().await;
         let telegram = StandInTelegram::new();
-        let studio = Studio::new(pool)
+        let studio = Studio::new(pool.clone())
             .with_clock(ManualClock::starting_now())
             .with_providers(providers::Providers::stand_ins())
             .with_telegram(Arc::new(telegram.clone()));
@@ -36,6 +37,7 @@ impl Harness {
             studio,
             telegram,
             bot,
+            pool,
             offset: None,
             _db: db,
         }
@@ -127,6 +129,41 @@ impl Harness {
             .await
             .unwrap();
         self.studio.work_until_idle().await.unwrap();
+        id
+    }
+
+    /// A coded Production waiting at the Coded Scenes Gate (set up in the
+    /// database: reaching it for real renders in Chromium, which the Studio
+    /// tests do).
+    async fn at_coded_scenes_gate(&self) -> ProductionId {
+        let niche = self.niche().await;
+        self.studio
+            .edit_niche_style(
+                niche,
+                NicheStyle {
+                    visual_source: VisualSource::Coded,
+                    ..NicheStyle::default()
+                },
+            )
+            .await
+            .unwrap();
+        let id = self
+            .studio
+            .start_production(StartProduction {
+                niche,
+                idea: "Bus hantu jurusan Bekasi".into(),
+                format: None,
+                video_budget: None,
+                dry_run: true,
+                narrator_voice: None,
+            })
+            .await
+            .unwrap();
+        sqlx::query("UPDATE productions SET status = 'waiting', step = 'visuals' WHERE id = $1")
+            .bind(id.get())
+            .execute(&self.pool)
+            .await
+            .unwrap();
         id
     }
 
@@ -331,4 +368,34 @@ async fn reject_all_ends_the_production_at_the_idea_gate() {
 
     let gate = harness.studio.idea_gate(id).await.unwrap().unwrap();
     assert_eq!(gate.state, IdeaGateState::Rejected);
+}
+
+#[tokio::test]
+async fn setujui_semua_passes_the_coded_scenes_gate_and_retires_the_buttons() {
+    let mut harness = Harness::linked().await;
+    let id = harness.at_coded_scenes_gate().await;
+
+    harness
+        .press(&operator(), TelegramAction::ApproveCodedScenes(id))
+        .await;
+
+    let production = harness.studio.production(id).await.unwrap().unwrap();
+    assert_eq!(production.step, Step::Render, "{production:?}");
+    assert_ne!(production.status, ProductionStatus::Waiting);
+    assert_eq!(harness.telegram.answers(), ["Coded Scenes disetujui"]);
+    assert_eq!(harness.telegram.removed_buttons(), [(operator().id, 77)]);
+    assert_eq!(
+        harness.replies().last().unwrap(),
+        "✅ Coded Scenes disetujui"
+    );
+
+    // Pressing it again (or after the web answered) only says so.
+    harness
+        .press(&operator(), TelegramAction::ApproveCodedScenes(id))
+        .await;
+    assert_eq!(
+        harness.telegram.answers().last().unwrap(),
+        "Coded Scenes Gate ini sudah dijawab."
+    );
+    assert_eq!(harness.replies().len(), 2, "linked + approved, no more");
 }

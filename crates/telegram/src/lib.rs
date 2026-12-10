@@ -1,4 +1,5 @@
-//! Telegram bot: notifications and Idea/Story Review Gate actions (US 87–90).
+//! Telegram bot: notifications and Idea/Story/Coded Scenes Review Gate
+//! actions (US 87–90, US 37).
 //!
 //! Calls Studio only. [`run`] is the `serve` role's part: it long-polls the
 //! bot's updates while a bot token is saved and hands each to
@@ -13,10 +14,10 @@
 use std::time::Duration;
 
 use studio::{
-    ChatLink, FeedbackRequest, Gate, IdeaGateError, IdeaGateState, ProductionId, Provider,
-    ProviderError, RetryProductionError, StoryGateError, StoryGateState, Studio, TelegramAction,
-    TelegramChat as Chat, TelegramEvent as UpdateEvent, TelegramMessage as Message,
-    TelegramUpdate as Update,
+    ChatLink, CodedScenesGateError, FeedbackRequest, Gate, IdeaGateError, IdeaGateState,
+    ProductionId, Provider, ProviderError, RetryProductionError, StoryGateError, StoryGateState,
+    Studio, TelegramAction, TelegramChat as Chat, TelegramEvent as UpdateEvent,
+    TelegramMessage as Message, TelegramUpdate as Update,
 };
 use tokio::sync::watch;
 
@@ -310,6 +311,26 @@ impl Bot {
                 Err(IdeaGateError::Studio(error)) => return Err(error),
                 Err(_) => Answer::stale("Idea Gate ini sudah dijawab."),
             },
+            TelegramAction::ApproveCodedScenes(id) => {
+                match self.studio.approve_coded_scenes(id).await {
+                    Ok(()) => {
+                        let scenes = self
+                            .studio
+                            .coded_scenes_gate(id)
+                            .await?
+                            .map_or(0, |gate| gate.scenes.len());
+                        Answer::done(
+                            "Coded Scenes disetujui",
+                            "✅ Coded Scenes disetujui",
+                            format!(
+                                "Render dimulai · {scenes} Scene. Satu render berjalan sekaligus."
+                            ),
+                        )
+                    }
+                    Err(CodedScenesGateError::Studio(error)) => return Err(error),
+                    Err(_) => Answer::stale("Coded Scenes Gate ini sudah dijawab."),
+                }
+            }
             TelegramAction::RetryProduction(id) => match self.studio.retry_production(id).await {
                 Ok(()) => {
                     let step = self

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use common::{short_niche, studio, work_through_gates, work_through_gates_until};
 use providers::telegram::{Button, Chat, StandInTelegram};
+use studio::TelegramAction;
 use studio::{
     ChatLink, CodedScenesGateError, GateMode, NicheId, NicheStyle, ProductionId, ProductionStatus,
     ReviewGateSettings, StartProduction, Step, StepState, Studio, VisualSource,
@@ -210,8 +211,9 @@ async fn the_coded_scenes_gate_mode_is_saved_with_the_niche() {
     );
 }
 
-#[tokio::test]
-async fn telegram_tells_the_operator_a_coded_production_waits_with_a_link_to_the_gate() {
+/// A Studio wired to a stand-in Telegram, with the Operator's chat linked
+/// and the web address known.
+async fn with_telegram() -> (common::Harness, StandInTelegram) {
     let mut harness = studio().await;
     let telegram = StandInTelegram::new();
     harness.studio = harness
@@ -233,21 +235,173 @@ async fn telegram_tells_the_operator_a_coded_production_waits_with_a_link_to_the
         .set_telegram_web_url("https://studio.example.com")
         .await
         .unwrap();
+    (harness, telegram)
+}
+
+#[tokio::test]
+async fn telegram_sends_a_480p_preview_per_scene_then_the_message_with_both_buttons() {
+    let (harness, telegram) = with_telegram().await;
+    let studio = &harness.studio;
     let niche = coded_niche(studio).await;
     let id = studio.start_production(dry_run(niche)).await.unwrap();
 
     work_through_gates_until(studio, id, Some(Step::Visuals)).await;
     studio.deliver_notifications().await.unwrap();
 
-    let message = telegram.sent().pop().expect("a message was sent").message;
-    assert_eq!(message.title, "🎬 Coded Scenes Gate menunggu");
-    assert!(message.lines[0].contains("Coded Scene"), "{message:?}");
-    assert_eq!(message.buttons.len(), 1, "{message:?}");
+    let gate = studio.coded_scenes_gate(id).await.unwrap().unwrap();
+    let videos = telegram.sent_videos();
+    assert_eq!(videos.len(), gate.scenes.len(), "one sendVideo per Scene");
+    for (video, scene) in videos.iter().zip(&gate.scenes) {
+        assert!(
+            video
+                .video
+                .caption
+                .starts_with(&format!("S{} · ", scene.number)),
+            "{:?}",
+            video.video.caption
+        );
+        assert!(
+            video.video.caption.ends_with(" · 480p"),
+            "{:?}",
+            video.video
+        );
+        assert_eq!(
+            video.video.width.min(video.video.height),
+            480,
+            "a 480p preview"
+        );
+        assert!(
+            video
+                .video
+                .path
+                .ends_with(format!("coded/scene-{}.preview.mp4", scene.id.get()))
+        );
+        assert!(
+            video.video.path.is_file(),
+            "the preview is uploaded from disk"
+        );
+        assert!(video.video.duration_secs > 0);
+    }
+    let messages = telegram.sent();
+    let message = messages.last().expect("the gate message follows");
+    assert!(
+        videos.iter().all(|video| video.id < message.id),
+        "the previews come first"
+    );
+    assert_eq!(message.message.title, "🎬 Coded Scenes menunggu");
     assert_eq!(
-        message.buttons[0],
-        vec![Button::Link {
-            label: "Putar Scene di web ↗".into(),
+        message.message.buttons,
+        vec![vec![
+            Button::Action {
+                label: "✓ Setujui semua".into(),
+                data: TelegramAction::ApproveCodedScenes(id).data(),
+            },
+            Button::Link {
+                label: "Revisi di web ↗".into(),
+                url: format!("https://studio.example.com/produksi/{}/coded", id.get()),
+            },
+        ]],
+        "{:?}",
+        message.message
+    );
+    assert!(
+        message
+            .message
+            .lines
+            .iter()
+            .any(|line| line.contains("Revisi per Scene hanya bisa di web")),
+        "{:?}",
+        message.message
+    );
+
+    // A preview over Telegram's size limit goes as a link to the gate page.
+    telegram.set_video_limit(1);
+    sqlx::query(
+        "INSERT INTO telegram_notifications (kind, production_id, detail, created_at, due_at) \
+         VALUES ('gate', $1, 'visuals', now(), now())",
+    )
+    .bind(id.get())
+    .execute(&harness.pool)
+    .await
+    .unwrap();
+    studio.deliver_notifications().await.unwrap();
+
+    assert_eq!(
+        telegram.sent_videos().len(),
+        gate.scenes.len(),
+        "no more uploads"
+    );
+    let after: Vec<_> = telegram.sent().into_iter().skip(messages.len()).collect();
+    assert_eq!(after.len(), gate.scenes.len() + 1, "{after:?}");
+    for (sent, scene) in after.iter().zip(&gate.scenes) {
+        assert!(
+            sent.message
+                .title
+                .starts_with(&format!("S{} · ", scene.number)),
+            "{:?}",
+            sent.message
+        );
+        assert!(
+            sent.message.lines[0].contains("melebihi batas video Telegram"),
+            "{:?}",
+            sent.message
+        );
+        assert_eq!(
+            sent.message.buttons,
+            vec![vec![Button::Link {
+                label: format!("Putar S{} di web ↗", scene.number),
+                url: format!("https://studio.example.com/produksi/{}/coded", id.get()),
+            }]]
+        );
+    }
+    assert_eq!(
+        after.last().unwrap().message.title,
+        "🎬 Coded Scenes menunggu"
+    );
+}
+
+#[tokio::test]
+async fn telegram_warns_when_autopilot_passes_a_gate_with_a_title_card() {
+    let (harness, telegram) = with_telegram().await;
+    let studio = &harness.studio;
+    let niche = coded_niche(studio).await;
+    studio
+        .edit_review_gates(
+            niche,
+            ReviewGateSettings {
+                coded_scenes: GateMode::Autopilot,
+                ..ReviewGateSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    let id = studio.start_production(dry_run(niche)).await.unwrap();
+
+    work_through_gates(studio, id).await;
+    // The message is built when it goes out: flag Scene 2 as a Title Card.
+    sqlx::query("UPDATE scenes SET title_card = true WHERE production_id = $1 AND position = 1")
+        .bind(id.get())
+        .execute(&harness.pool)
+        .await
+        .unwrap();
+    studio.deliver_notifications().await.unwrap();
+
+    let sent = telegram.sent();
+    let warning = sent
+        .iter()
+        .find(|sent| sent.message.title == "⚡ Autopilot menyetujui Coded Scenes")
+        .unwrap_or_else(|| panic!("{sent:?}"));
+    let text = warning.message.text();
+    assert!(text.contains("S2 jadi Title Card"), "{text}");
+    assert_eq!(
+        warning.message.buttons,
+        vec![vec![Button::Link {
+            label: "Lihat S2 di web ↗".into(),
             url: format!("https://studio.example.com/produksi/{}/coded", id.get()),
-        }]
+        }]]
+    );
+    assert!(
+        telegram.sent_videos().is_empty(),
+        "nothing waits to be played"
     );
 }

@@ -121,6 +121,10 @@ pub(super) async fn review(
         let mut conn = ctx.pool().acquire().await?;
         let event = crate::telegram::NotificationEvent::AutopilotPassed(gate);
         crate::telegram::notify(&mut conn, ctx.production.id, event, ctx.now()).await?;
+        if gate == Gate::CodedScenes {
+            let event = crate::telegram::NotificationEvent::CodedAutopilot;
+            crate::telegram::notify(&mut conn, ctx.production.id, event, ctx.now()).await?;
+        }
     }
     Ok(if passed {
         StepOutcome::Advance { detail }
