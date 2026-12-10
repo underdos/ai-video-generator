@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use common::{short_niche, studio, work_through_gates, work_through_gates_until};
 use providers::telegram::{Button, Chat, StandInTelegram};
-use studio::TelegramAction;
 use studio::{
     ChatLink, CodedScenesGateError, GateMode, NicheId, NicheStyle, ProductionId, ProductionStatus,
     ReviewGateSettings, StartProduction, Step, StepState, Studio, VisualSource,
 };
+use studio::{Clock, TelegramAction};
 
 fn dry_run(niche: NicheId) -> StartProduction {
     StartProduction {
@@ -318,9 +318,10 @@ async fn telegram_sends_a_480p_preview_per_scene_then_the_message_with_both_butt
     telegram.set_video_limit(1);
     sqlx::query(
         "INSERT INTO telegram_notifications (kind, production_id, detail, created_at, due_at) \
-         VALUES ('gate', $1, 'visuals', now(), now())",
+         VALUES ('gate', $1, 'visuals', $2, $2)",
     )
     .bind(id.get())
+    .bind(harness.clock.now())
     .execute(&harness.pool)
     .await
     .unwrap();
