@@ -362,7 +362,7 @@ async fn reopening_a_finished_coded_production_re_renders_only_the_revised_scene
     let (harness, writer, _quality) = scripted().await;
     let studio = &harness.studio;
     let niche = coded_niche(studio).await;
-    let id = studio.start_production(start(niche, true)).await.unwrap();
+    let id = studio.start_production(start(niche, false)).await.unwrap();
     work_through_gates(studio, id).await;
     let production = studio.production(id).await.unwrap().unwrap();
     assert_eq!(production.status, ProductionStatus::Done, "{production:?}");
@@ -422,11 +422,11 @@ async fn reopening_a_finished_coded_production_re_renders_only_the_revised_scene
         fixes[0].feedback,
         SceneFeedback::Instruction("teks lebih besar".into())
     );
-    let renders: Vec<String> = studio
-        .production_activity(id)
-        .await
-        .unwrap()
+    // The activity log is newest first.
+    let log = studio.production_activity(id).await.unwrap();
+    let renders: Vec<String> = log
         .into_iter()
+        .rev()
         .skip(activity_before)
         .map(|entry| entry.message)
         .filter(|message| message.contains("render") && message.contains("selesai"))
