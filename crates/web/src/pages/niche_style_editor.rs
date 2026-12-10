@@ -7,15 +7,15 @@ use leptos_router::hooks::use_params_map;
 use super::niche_editor::{Card, NicheNotFound, NicheTab, NicheTabs};
 use crate::components::{
     Alert, AlertTone, AudioPlayer, Badge, BadgeTone, Button, ButtonKind, ButtonSize, Icon,
-    IconName, Input, Select, ToggleRow, TopBar,
+    IconName, Input, Segment, SegmentedControl, Select, ToggleRow, TopBar,
 };
 use crate::niche_style::{
-    CheckMusicFolder, EstimateBasis, IMAGE_MENU_PENCIL_ID, IMAGE_SELECT_PENCIL_ID, ModelGroupView,
-    MusicFolderCheck, NarratorVoiceForm, NicheStyleEditorData, NicheStyleFieldError,
-    NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH, SaveNicheStyle, SaveNicheStyleOutcome,
-    VIDEO_SELECT_PENCIL_ID, VoiceGroupState, VoiceGroupView, VoiceOption, VoiceProviderKind,
-    image_option_groups, list_voice_choices, load_niche_style, made_on_demand, model_note,
-    model_option_groups, voice_provider_title,
+    CheckMusicFolder, CodedEditorData, CodedLookForm, EstimateBasis, IMAGE_MENU_PENCIL_ID,
+    IMAGE_SELECT_PENCIL_ID, ModelGroupView, MusicFolderCheck, NarratorVoiceForm,
+    NicheStyleEditorData, NicheStyleFieldError, NicheStyleForm, OPERATOR_VOICE, SETTINGS_PATH,
+    SaveNicheStyle, SaveNicheStyleOutcome, VIDEO_SELECT_PENCIL_ID, VoiceGroupState, VoiceGroupView,
+    VoiceOption, VoiceProviderKind, image_option_groups, is_hex_colour, list_voice_choices,
+    load_niche_style, made_on_demand, model_note, model_option_groups, voice_provider_title,
 };
 use crate::niches::language_name;
 
@@ -71,6 +71,7 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         music_library,
         quality_check_attempt_choices,
         estimate_basis,
+        coded,
     } = data;
 
     let visual_style = RwSignal::new(style.visual_style);
@@ -82,6 +83,8 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
     let music_folder = RwSignal::new(style.music_folder);
     let music_check = RwSignal::new(music_library);
     let quality_check = RwSignal::new(style.quality_check);
+    let visual_source = RwSignal::new(style.visual_source);
+    let coded_look = RwSignal::new(style.coded_look);
     let saved_attempts = style.quality_check_attempts;
     let quality_attempts = RwSignal::new(saved_attempts.to_string());
 
@@ -95,6 +98,8 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
         video_model: video_model.get(),
         quality_check: quality_check.get(),
         quality_check_attempts: quality_attempts.get().parse().unwrap_or(saved_attempts),
+        visual_source: visual_source.get(),
+        coded_look: coded_look.get(),
     };
 
     let save = ServerAction::<SaveNicheStyle>::new();
@@ -151,6 +156,11 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
             .with(|e| e.contains(&NicheStyleFieldError::VideoModel))
             .then(|| "Pilih salah satu model video yang tersedia.".to_owned())
     });
+    let look_error = Signal::derive(move || {
+        errors
+            .with(|e| e.contains(&NicheStyleFieldError::CodedLook))
+            .then(|| "Setiap warna harus berbentuk #rrggbb, mis. #0b1026.".to_owned())
+    });
     let music_error = Signal::derive(move || {
         errors.with(|errors| {
             errors.iter().find_map(|error| match error {
@@ -178,17 +188,31 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
             >
                 <NicheTabs id=Some(id) active=NicheTab::Style />
                 {status}
-                <VisualStyleCard
-                    visual_style
-                    visual_styles
-                    image_model
-                    image_models
-                    image_model_error
-                    video_model
-                    video_models
-                    video_model_error
-                    estimate_basis
-                />
+                <VisualSourceCard visual_source voice coded=coded.clone() />
+                {move || {
+                    if visual_source.with(|source| source == "coded") {
+                        view! {
+                            <CodedNote />
+                            <CodedLookCard look=coded_look coded=coded.clone() error=look_error />
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <VisualStyleCard
+                                visual_style
+                                visual_styles=visual_styles.clone()
+                                image_model
+                                image_models=image_models.clone()
+                                image_model_error
+                                video_model
+                                video_models=video_models.clone()
+                                video_model_error
+                                estimate_basis
+                            />
+                        }
+                            .into_any()
+                    }
+                }}
                 <div data-pencil-id="jHdhM" class="flex w-full flex-wrap gap-[var(--space-5)]">
                     <NarratorCard language voice />
                     <CaptionsCard captions caption_style caption_styles />
@@ -201,6 +225,434 @@ fn StyleForm(id: i64, data: NicheStyleEditorData) -> impl IntoView {
                 <MusicCard music_folder music_check save_error=music_error />
             </main>
         </form>
+    }
+}
+
+/// S9-01 `dVV4A` · Sumber visual: generated images and video, or Coded
+/// (Claude) Scenes. Applies to Productions started after the save.
+#[component]
+fn VisualSourceCard(
+    visual_source: RwSignal<String>,
+    voice: RwSignal<Option<NarratorVoiceForm>>,
+    coded: CodedEditorData,
+) -> impl IntoView {
+    // `$0` while the Narrator voice (Azure F0, the Operator's own) and the
+    // Background Music (library only) are free; an ElevenLabs voice or
+    // generated music is what is left to pay.
+    let voice_paid = move || {
+        voice.with(|voice| {
+            voice.as_ref().is_none_or(|voice| {
+                voice_provider_title(&voice.id) == VoiceProviderKind::ElevenLabs.title()
+            })
+        })
+    };
+    let estimate = {
+        let coded = coded.clone();
+        move || coded.estimate(voice_paid())
+    };
+    let free = {
+        let coded = coded.clone();
+        move || coded.music_micros == 0 && !voice_paid()
+    };
+    let option = move |slug: &'static str,
+                       pencil_id: &'static str,
+                       name: &'static str,
+                       description: &'static str,
+                       meta: Signal<String>,
+                       badge: bool| {
+        let selected = Memo::new(move |_| visual_source.with(|v| v == slug));
+        let row_class = move || {
+            if selected.get() {
+                "flex w-full cursor-pointer gap-[14px] p-[16px] rounded-[var(--radius-md)] bg-[var(--accent-soft)] border border-[color:var(--accent-border)]"
+            } else {
+                "flex w-full cursor-pointer gap-[14px] p-[16px] rounded-[var(--radius-md)] bg-[var(--bg-raised)] border border-[color:var(--border)] hover:border-[color:var(--border-strong)]"
+            }
+        };
+        let radio_class = move || {
+            if selected.get() {
+                "mt-[1px] size-[18px] shrink-0 rounded-[var(--radius-pill)] bg-[var(--on-accent)] border-[5px] border-[color:var(--accent)]"
+            } else {
+                "mt-[1px] size-[18px] shrink-0 rounded-[var(--radius-pill)] bg-[var(--surface)] border border-[color:var(--border-strong)]"
+            }
+        };
+        view! {
+            <label data-pencil-id=pencil_id class=row_class>
+                <input
+                    type="radio"
+                    name="visual_source"
+                    value=slug
+                    class="sr-only"
+                    prop:checked=move || selected.get()
+                    on:change=move |_| visual_source.set(slug.to_owned())
+                />
+                <span aria-hidden="true" class=radio_class></span>
+                <span class="flex min-w-0 flex-1 flex-col gap-[6px]">
+                    <span class="flex flex-wrap items-center gap-[var(--space-2)]">
+                        <span class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                            {name}
+                        </span>
+                        {badge
+                            .then(|| {
+                                let estimate = estimate.clone();
+                                view! {
+                                    <span
+                                        data-estimate=move || free().to_string()
+                                        class=move || {
+                                            if free() {
+                                                "inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-[var(--radius-pill)] bg-[var(--success-soft)] text-[length:var(--text-sm)] font-medium text-[color:var(--success)]"
+                                            } else {
+                                                "inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-[var(--radius-pill)] bg-[var(--warning-soft)] text-[length:var(--text-sm)] font-medium text-[color:var(--warning)]"
+                                            }
+                                        }
+                                    >
+                                        <span
+                                            aria-hidden="true"
+                                            class="size-[6px] rounded-[var(--radius-pill)] bg-current"
+                                        ></span>
+                                        {move || format!("{} per video", estimate())}
+                                    </span>
+                                }
+                            })}
+                    </span>
+                    <span class="text-[length:var(--text-xs)] leading-[1.4] text-[color:var(--text-secondary)]">
+                        {description}
+                    </span>
+                    <span class="font-mono text-[11px] text-[color:var(--text-muted)]">
+                        {move || meta.get()}
+                    </span>
+                </span>
+            </label>
+        }
+            .into_any()
+    };
+    let coded_meta = {
+        Signal::derive(move || {
+            if free() {
+                "Langganan Claude · render ±6× durasi video".to_owned()
+            } else {
+                "Langganan Claude · render ±6× durasi video · suara/musik berbayar tetap dihitung"
+                    .to_owned()
+            }
+        })
+    };
+    view! {
+        <Card
+            pencil_id="dVV4A"
+            title="Sumber visual"
+            description="Pilih dari mana visual setiap Scene dibuat. Berlaku untuk Produksi yang dimulai setelah disimpan."
+        >
+            <div
+                data-pencil-id="PlaEP"
+                role="radiogroup"
+                aria-label="Sumber visual"
+                class="flex w-full flex-wrap gap-[var(--space-4)]"
+            >
+                <div class="flex min-w-[280px] flex-1">
+                    {option(
+                        "generated",
+                        "qxDlI",
+                        "Gambar & video AI",
+                        "Still Storyboard dan Motion Clip dari fal.ai, Google, atau Runware. Fotografis, bisa Character Reference.",
+                        Signal::stored("≈ $0,25–0,60 per video · butuh saldo penyedia".to_owned()),
+                        false,
+                    )}
+                </div>
+                <div class="flex min-w-[280px] flex-1">
+                    {option(
+                        "coded",
+                        "MwukW",
+                        "Coded (Claude)",
+                        "Claude menulis animasi 3D (Three.js) per Scene, server merendernya. Teks kinetik, bentuk 3D, partikel, kamera bergerak.",
+                        coded_meta,
+                        true,
+                    )}
+                </div>
+            </div>
+        </Card>
+    }
+}
+
+/// S9-01 `vrmCi` · Coded Note: what a coded Niche is and is not.
+#[component]
+fn CodedNote() -> impl IntoView {
+    view! {
+        <div
+            data-pencil-id="vrmCi"
+            role="note"
+            class="flex w-full items-start gap-[var(--space-3)] px-[var(--space-4)] py-[12px] rounded-[var(--radius-sm)] bg-[var(--info-soft)] border-l-2 border-[color:var(--info)]"
+        >
+            <span class="mt-[1px] shrink-0 text-[color:var(--info)]">
+                <Icon name=IconName::Sparkles size=18 />
+            </span>
+            <div class="flex flex-col gap-[2px]">
+                <p class="text-[14px] font-medium text-[color:var(--text-primary)]">
+                    "Coded Scene adalah motion graphics"
+                </p>
+                <p class="text-[length:var(--text-sm)] leading-[1.45] text-[color:var(--text-secondary)]">
+                    "Teks kinetik, bentuk 3D, partikel, dan gerak kamera. Tidak fotorealistis dan tanpa lip-sync. Character tampil simbolik (figur low-poly, siluet, atau ikon) tanpa Character Reference."
+                </p>
+            </div>
+        </div>
+    }
+}
+
+/// S9-01 `FU0L5` · Coded Look: presets, palette, font, background style and
+/// camera energy, with a live sample (`eT7kz`) that runs the public Look
+/// sample page in a sandboxed frame.
+#[component]
+fn CodedLookCard(
+    look: RwSignal<CodedLookForm>,
+    coded: CodedEditorData,
+    error: Signal<Option<String>>,
+) -> impl IntoView {
+    let CodedEditorData {
+        presets,
+        fonts,
+        backgrounds,
+        energies,
+        ..
+    } = coded;
+    // The sample follows the Look while every colour is valid; while a hex
+    // is half typed it keeps the last good one.
+    let sample_src = RwSignal::new(look.get_untracked().sample_url().unwrap_or_default());
+    Effect::new(move |_| {
+        if let Some(url) = look.with(CodedLookForm::sample_url) {
+            sample_src.set(url);
+        }
+    });
+    let font = RwSignal::new(look.get_untracked().font);
+    Effect::new(move |_| {
+        let chosen = font.get();
+        look.update(|look| {
+            if look.font != chosen {
+                look.font = chosen;
+            }
+        });
+    });
+    Effect::new(move |_| {
+        let current = look.with(|look| look.font.clone());
+        if font.get_untracked() != current {
+            font.set(current);
+        }
+    });
+    let preset = move |(name, preset_look): (String, CodedLookForm)| {
+        let selected = {
+            let preset_look = preset_look.clone();
+            Memo::new(move |_| look.with(|look| *look == preset_look))
+        };
+        let preview = preset_look.clone();
+        let preview_style = format!(
+            "background:linear-gradient(180deg,{},{});",
+            preview.background, preview.background
+        );
+        let class = move || {
+            if selected.get() {
+                "relative flex h-[112px] w-full overflow-hidden rounded-[var(--radius-md)] border-2 border-[color:var(--accent)]"
+            } else {
+                "relative flex h-[112px] w-full overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--border)] group-hover:border-[color:var(--border-strong)]"
+            }
+        };
+        let name_class = move || {
+            if selected.get() {
+                "text-[length:var(--text-sm)] font-medium text-[color:var(--text-primary)]"
+            } else {
+                "text-[length:var(--text-sm)] text-[color:var(--text-secondary)]"
+            }
+        };
+        view! {
+            <button
+                type="button"
+                aria-pressed=move || selected.get().to_string()
+                on:click=move |_| look.set(preset_look.clone())
+                class="group flex min-w-[120px] flex-1 cursor-pointer flex-col gap-[8px] text-left"
+            >
+                <span class=class style=preview_style>
+                    <span
+                        aria-hidden="true"
+                        class="absolute left-[70px] top-[20px] size-[90px] rounded-full opacity-35"
+                        style=format!("background:{};", preview.accent)
+                    ></span>
+                    <span
+                        aria-hidden="true"
+                        class="absolute left-[92px] top-[34px] h-[58px] w-[52px]"
+                        style=format!(
+                            "background:{};clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);",
+                            preview.primary,
+                        )
+                    ></span>
+                    <span
+                        aria-hidden="true"
+                        class="absolute left-[14px] top-[16px] text-[15px] font-extrabold"
+                        style=format!("color:{};", preview.text)
+                    >
+                        "HASIL BESAR"
+                    </span>
+                </span>
+                <span class=name_class>{name}</span>
+            </button>
+        }
+    };
+    let swatch = move |name: &'static str, field: fn(&mut CodedLookForm) -> &mut String| {
+        let value = Memo::new(move |_| {
+            look.with(|look| {
+                let mut look = look.clone();
+                field(&mut look).clone()
+            })
+        });
+        let set = move |next: String| {
+            look.update(|look| *field(look) = next);
+        };
+        let valid = move || is_hex_colour(&value.get());
+        view! {
+            <label class=move || {
+                if valid() {
+                    "flex min-w-[130px] flex-1 items-center gap-[8px] p-[8px] rounded-[var(--radius-sm)] bg-[var(--bg-raised)] border border-[color:var(--border)]"
+                } else {
+                    "flex min-w-[130px] flex-1 items-center gap-[8px] p-[8px] rounded-[var(--radius-sm)] bg-[var(--bg-raised)] border border-[color:var(--danger)]"
+                }
+            }>
+                <input
+                    type="color"
+                    aria-label=format!("Pilih warna {name}")
+                    prop:value=move || if valid() { value.get() } else { "#000000".to_owned() }
+                    on:input=move |ev| set(event_target_value(&ev))
+                    class="size-[22px] shrink-0 cursor-pointer appearance-none rounded-full border border-[color:var(--border-strong)] bg-transparent p-0"
+                />
+                <span class="flex min-w-0 flex-col gap-[1px]">
+                    <span class="text-[length:var(--text-xs)] text-[color:var(--text-primary)]">
+                        {name}
+                    </span>
+                    <input
+                        type="text"
+                        name=format!("coded_{name}")
+                        aria-label=format!("Hex {name}")
+                        maxlength="7"
+                        spellcheck="false"
+                        prop:value=move || value.get()
+                        on:input=move |ev| set(event_target_value(&ev))
+                        class="w-[80px] bg-transparent font-mono text-[11px] text-[color:var(--text-muted)] outline-none"
+                    />
+                </span>
+            </label>
+        }
+            .into_any()
+    };
+    let font_options = fonts;
+    let segmented = move |label: &'static str,
+                          options: Vec<(String, String)>,
+                          field: fn(&mut CodedLookForm) -> &mut String| {
+        let segments = options
+            .into_iter()
+            .map(|(slug, name)| {
+                let this = slug.clone();
+                let active = Signal::derive(move || {
+                    look.with(|look| {
+                        let mut look = look.clone();
+                        *field(&mut look) == this
+                    })
+                });
+                let on_select = Callback::new(move |()| {
+                    look.update(|look| *field(look) = slug.clone());
+                });
+                view! { <Segment label=name active on_select /> }
+            })
+            .collect_view();
+        view! {
+            <div class="flex flex-col gap-[8px]">
+                <span class="text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]">
+                    {label}
+                </span>
+                <SegmentedControl label=label>{segments}</SegmentedControl>
+            </div>
+        }
+            .into_any()
+    };
+    view! {
+        <section
+            data-pencil-id="FU0L5"
+            class="flex w-full flex-col gap-[var(--space-5)] p-[var(--space-6)] rounded-[var(--radius-lg)] bg-[var(--surface)] border border-[color:var(--border)]"
+        >
+            <div class="flex flex-col gap-[var(--space-1)]">
+                <h2 class="text-[16px] font-medium text-[color:var(--text-primary)]">
+                    "Coded Look"
+                </h2>
+                <p class="text-[length:var(--text-sm)] text-[color:var(--text-muted)]">
+                    "Gaya yang dipakai semua Coded Scene di Niche ini. Satu video memakai satu Look, jadi semua Scene-nya terasa satu kesatuan."
+                </p>
+            </div>
+            <div class="flex w-full flex-wrap gap-[var(--space-6)]">
+                <div
+                    data-pencil-id="YmkeP"
+                    class="flex min-w-[320px] flex-1 flex-col gap-[var(--space-5)]"
+                >
+                    <div
+                        data-pencil-id="w7D6e"
+                        role="group"
+                        aria-label="Preset Coded Look"
+                        class="flex w-full flex-wrap gap-[12px]"
+                    >
+                        {presets.into_iter().map(preset).collect_view()}
+                    </div>
+                    {view! {
+                    <div class="flex w-full flex-wrap gap-[var(--space-4)]">
+                        <div class="flex min-w-[320px] flex-1 flex-col gap-[8px]">
+                            <span class="text-[length:var(--text-sm)] font-medium text-[color:var(--text-secondary)]">
+                                "Palet"
+                            </span>
+                            <div class="flex w-full flex-wrap gap-[10px]">
+                                {swatch("Latar", |look| &mut look.background)}
+                                {swatch("Utama", |look| &mut look.primary)}
+                                {swatch("Aksen", |look| &mut look.accent)}
+                                {swatch("Teks", |look| &mut look.text)}
+                            </div>
+                            <p class="text-[length:var(--text-xs)] text-[color:var(--danger)] empty:hidden">
+                                {move || error.get()}
+                            </p>
+                        </div>
+                        <div class="w-[240px] max-w-full">
+                            <Select
+                                label="Font"
+                                name="coded_font"
+                                value=font
+                                options=font_options
+                            />
+                        </div>
+                    </div>
+                    }
+                        .into_any()}
+                    <div class="flex w-full flex-wrap gap-[var(--space-6)]">
+                        {segmented("Gaya latar", backgrounds, |look| &mut look.background_style)}
+                        {segmented("Energi kamera", energies, |look| &mut look.energy)}
+                    </div>
+                </div>
+                {view! {
+                <div
+                    data-pencil-id="eT7kz"
+                    class="flex w-[198px] max-w-full flex-col items-center gap-[10px]"
+                >
+                    <div class="relative h-[352px] w-[198px] overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--border-strong)] bg-black">
+                        <iframe
+                            src=move || sample_src.get()
+                            title="Contoh langsung Coded Look"
+                            sandbox="allow-scripts"
+                            class="absolute inset-0 size-full border-0"
+                        ></iframe>
+                        <div
+                            aria-hidden="true"
+                            class="pointer-events-none absolute inset-x-0 bottom-0 flex h-[98px] items-center justify-center border border-dashed border-white/30 bg-black/25"
+                        >
+                            <span class="text-[10px] text-white/70">"Zona Captions"</span>
+                        </div>
+                    </div>
+                    <p class="flex items-center gap-[6px] text-[11px] text-[color:var(--text-muted)]">
+                        <Icon name=IconName::Play size=14 />
+                        "Contoh langsung · berulang"
+                    </p>
+                </div>
+                }
+                    .into_any()}
+            </div>
+        </section>
     }
 }
 

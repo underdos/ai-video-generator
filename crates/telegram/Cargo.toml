@@ -16,6 +16,7 @@ tracing.workspace = true
 db = { workspace = true, features = ["testing"] }
 # Stand-in Telegram and providers for the bot's tests only.
 providers.workspace = true
+sqlx.workspace = true
 
 [lints]
 workspace = true

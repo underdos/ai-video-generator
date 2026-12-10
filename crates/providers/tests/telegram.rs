@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use providers::keys::{HttpKeyValidator, KeyCheck, KeyValidator, ProviderEndpoints};
 use providers::telegram::{
-    BotInfo, Button, Chat, HttpTelegram, Message, TelegramApi, Update, UpdateEvent,
+    BotInfo, Button, Chat, HttpTelegram, MAX_VIDEO_BYTES, Message, StandInTelegram, TelegramApi,
+    Update, UpdateEvent, Video,
 };
 use providers::{BoxFuture, KeyStore, Provider, ProviderError};
 use serde_json::json;
@@ -364,4 +365,102 @@ async fn without_a_saved_token_nothing_is_sent() {
             .unwrap_or_default()
             .is_empty()
     );
+}
+
+fn preview_video(dir: &std::path::Path) -> Video {
+    let path = dir.join("scene-1.preview.mp4");
+    std::fs::write(&path, b"not-really-mp4-bytes").unwrap();
+    Video {
+        path,
+        caption: "S1 · 0:09 · 480p".into(),
+        width: 270,
+        height: 480,
+        duration_secs: 9,
+    }
+}
+
+/// A multipart body that holds every one of `needles`.
+struct MultipartHolds(&'static [&'static str]);
+
+impl wiremock::Match for MultipartHolds {
+    fn matches(&self, request: &wiremock::Request) -> bool {
+        let content_type = request
+            .headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        let body = String::from_utf8_lossy(&request.body);
+        content_type.starts_with("multipart/form-data")
+            && self.0.iter().all(|needle| body.contains(needle))
+    }
+}
+
+#[tokio::test]
+async fn a_video_is_uploaded_with_its_caption_and_size() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(method_path("sendVideo")))
+        .and(MultipartHolds(&[
+            "name=\"chat_id\"",
+            "51234567",
+            "S1 · 0:09 · 480p",
+            "name=\"width\"",
+            "270",
+            "name=\"height\"",
+            "480",
+            "name=\"duration\"",
+            "name=\"supports_streaming\"",
+            "name=\"video\"; filename=\"scene-1.preview.mp4\"",
+            "not-really-mp4-bytes",
+        ]))
+        .respond_with(recorded(
+            200,
+            include_str!("recorded/telegram/send_message_ok.json"),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = std::env::temp_dir().join(format!("tg-video-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let id = telegram(&server)
+        .send_video(CHAT, &preview_video(&dir))
+        .await
+        .expect("sent");
+
+    assert!(id > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_video_that_is_gone_from_disk_is_a_fatal_error() {
+    let server = MockServer::start().await;
+    let video = Video {
+        path: "/nonexistent/scene-1.preview.mp4".into(),
+        caption: String::new(),
+        width: 270,
+        height: 480,
+        duration_secs: 9,
+    };
+
+    let error = telegram(&server)
+        .send_video(CHAT, &video)
+        .await
+        .expect_err("no file");
+
+    assert!(!error.retryable, "{error:?}");
+    assert!(!error.message.contains(TOKEN));
+}
+
+#[test]
+fn bots_may_upload_videos_up_to_telegrams_documented_limit() {
+    // https://core.telegram.org/bots/api#sendvideo: "up to 50 MB".
+    assert_eq!(MAX_VIDEO_BYTES, 50 * 1000 * 1000);
+    assert_eq!(StandInTelegram::new().video_limit(), MAX_VIDEO_BYTES);
+    assert_eq!(telegram_limit(), MAX_VIDEO_BYTES);
+}
+
+fn telegram_limit() -> u64 {
+    let endpoints = ProviderEndpoints::all_at("http://127.0.0.1:1");
+    HttpTelegram::new(&endpoints, Arc::new(Keys(Some(TOKEN)))).video_limit()
 }

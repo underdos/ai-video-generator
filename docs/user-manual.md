@@ -786,6 +786,19 @@ Di **Kirim notifikasi untuk**, nyalakan atau matikan setiap jenis. Perubahan lan
 | **Tolak** | Story ditolak, Production berhenti. |
 | **Buka di web ↗** | Membuka Story Gate di browser. |
 
+**Coded Scenes Gate** (Niche dengan Sumber visual "Coded Scenes"): bot mengirim satu video pratinjau 480p per Scene, dengan
+keterangan nomor Scene, durasinya, dan tanda "Title Card" kalau Scene itu jadi Title Card. Setelah itu datang pesan
+dengan dua tombol. Pratinjaunya tanpa suara. Pratinjau yang lebih besar dari batas unggah bot Telegram (50 MB) dikirim
+sebagai pesan dengan link ke gate di web.
+
+| Tombol | Hasilnya |
+|---|---|
+| **✓ Setujui semua** | Semua Coded Scene disetujui. Production lanjut ke Render. |
+| **Revisi di web ↗** | Membuka Coded Scenes Gate di browser. Revisi per Scene hanya bisa di web, tidak diketik di Telegram. |
+
+Kalau gate ini diatur ke Autopilot dan ada Scene yang jadi Title Card, bot langsung mengirim "⚡ Autopilot menyetujui
+Coded Scenes" dengan tombol **Lihat S… di web ↗**, supaya Anda bisa memeriksanya dan menulis ulang bila perlu.
+
 **Recording Gate**, **Storyboard Gate**, keputusan biaya, dan jeda Quality Check hanya bisa dijawab di web. Pesannya
 berisi tombol **Buka Recording Gate ↗**, **Buka Storyboard di web ↗**, atau **Putuskan di web ↗**. Link Recording Gate
 bisa langsung dibuka di browser ponsel untuk merekam dari sana (lihat [bagian 12.5](#125-merekam-dari-ponsel)).
@@ -1902,7 +1915,7 @@ butuh langganan Claude: kalau suara memakai Azure Speech (gratis) dan musik dari
 
 ### 17.1 Memilih Coded untuk sebuah Niche
 
-Di editor Niche, bagian **Sumber visual** punya dua pilihan: **Generate** (gambar dan video dari model, seperti biasa)
+Di editor Niche, bagian **Sumber visual** punya dua pilihan: **Gambar & video AI** (gambar dan video dari model, seperti biasa)
 dan **Coded (Claude)**. Satu Niche memakai salah satunya untuk semua Scene; keduanya tidak bisa dicampur dalam satu
 Production.
 

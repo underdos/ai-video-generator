@@ -29,6 +29,7 @@ ssr = [
     "leptos_router/ssr",
     "dep:leptos_axum",
     "dep:http",
+    "dep:serde_json",
     "dep:studio",
     "dep:time",
     "dep:tracing",
