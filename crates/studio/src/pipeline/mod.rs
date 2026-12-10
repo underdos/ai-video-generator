@@ -67,6 +67,10 @@ pub(crate) const ADVANCE: &str = "production.advance";
 /// The job kind that makes one Scene's still again at the Storyboard Gate.
 pub(crate) const REGENERATE_STILL: &str = "storyboard.regenerate_still";
 
+/// The job kind that writes every Scene Brief of a Production again at the
+/// Storyboard Gate.
+pub(crate) const REWRITE_BRIEFS: &str = "storyboard.rewrite_briefs";
+
 /// What a regeneration job at the Storyboard Gate makes again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Regeneration {
@@ -75,6 +79,9 @@ pub(crate) enum Regeneration {
     /// A new Character's reference (job [`REGENERATE_REFERENCE`], payload
     /// `character`).
     Reference,
+    /// Every Scene Brief of a coded Production (job [`REWRITE_BRIEFS`],
+    /// payload `production` again).
+    Briefs,
 }
 
 impl Regeneration {
@@ -82,6 +89,7 @@ impl Regeneration {
         match self {
             Regeneration::Still => REGENERATE_STILL,
             Regeneration::Reference => REGENERATE_REFERENCE,
+            Regeneration::Briefs => REWRITE_BRIEFS,
         }
     }
 
@@ -89,6 +97,7 @@ impl Regeneration {
         match self {
             Regeneration::Still => "scene",
             Regeneration::Reference => "character",
+            Regeneration::Briefs => "production",
         }
     }
 }
@@ -680,6 +689,20 @@ pub(crate) fn regenerate_still_job(
     .spending(!dry_run)
 }
 
+/// The job that writes every Scene Brief of `production` again.
+pub(crate) fn rewrite_briefs_job(
+    production: ProductionId,
+    dry_run: bool,
+    now: OffsetDateTime,
+) -> NewJob {
+    NewJob::new(
+        REWRITE_BRIEFS,
+        serde_json::json!({ "production": production.get() }),
+        now,
+    )
+    .spending(!dry_run)
+}
+
 /// `m:ss`, e.g. `0:58`.
 pub(crate) fn clock_time(ms: i64) -> String {
     let seconds = (ms + 500) / 1000;
@@ -1044,6 +1067,7 @@ impl Studio {
         let result = match what {
             Regeneration::Still => storyboard::regenerate(&ctx, item).await,
             Regeneration::Reference => references::regenerate(&ctx, item).await,
+            Regeneration::Briefs => coded::rewrite_briefs(&ctx).await,
         };
         let error = match result {
             Ok(()) => return self.complete_job(job).await,
@@ -1075,6 +1099,7 @@ impl Studio {
             Regeneration::Reference => {
                 references::give_up(&mut tx, production, item, &message).await?
             }
+            Regeneration::Briefs => coded::give_up_rewrite(&mut tx, production, &message).await?,
         };
         log_event(&mut tx, production, Step::Storyboard, &note, now).await?;
         if out_of_credit.is_some() {

@@ -43,6 +43,39 @@ pub struct StoryboardView {
     /// Why some planned Motion Clips are Animated Stills.
     pub downgrade: Option<DowngradeView>,
     pub breakdown: BudgetBreakdownView,
+    /// A coded Niche's Production: the gate shows a Scene Brief per Scene
+    /// (`briefs`) instead of a still (`tiles`).
+    pub coded: bool,
+    /// The Coded Look's preset (S9-02 *Coded Look*), e.g. `Malam Tosca`.
+    pub look_name: String,
+    /// One per Scene of a coded Production; empty otherwise.
+    pub briefs: Vec<BriefView>,
+    /// Claude is writing all the Briefs again.
+    pub briefs_rewriting: bool,
+    /// Why the latest rewrite of the Briefs failed.
+    pub briefs_error: Option<String>,
+}
+
+/// One Scene Brief card of the Storyboard Gate (S9-02 `Q300vc`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BriefView {
+    pub scene_id: i64,
+    pub number: u32,
+    /// The Scene's title, a few words.
+    pub title: String,
+    /// `0:09`
+    pub duration: String,
+    pub audio_url: Option<String>,
+    /// What is said in the Scene.
+    pub line: String,
+    /// The visual idea.
+    pub idea: String,
+    /// The on-screen words, one block each.
+    pub blocks: Vec<String>,
+    /// `Dolly in · tenang`
+    pub camera: String,
+    /// The Scene Kit parts, by name.
+    pub parts: Vec<String>,
 }
 
 /// The Downgrade notice.
@@ -143,6 +176,10 @@ pub enum GateAnswer {
     NotFound,
     /// The Niche has no video model, so no Scene can be a Motion Clip.
     NoVideoModel,
+    /// The Production is not coded, so it has no Scene Briefs.
+    NotCoded,
+    /// The edited Brief breaks the Scene Kit's limits.
+    BriefInvalid,
 }
 
 impl GateAnswer {
@@ -155,6 +192,10 @@ impl GateAnswer {
                 Some("Tunggu sampai still dan Character Reference selesai dibuat ulang.")
             }
             GateAnswer::NotFound => Some("Scene, tokoh, atau Produksi ini tidak ditemukan."),
+            GateAnswer::NotCoded => Some("Produksi ini tidak memakai Coded Scene."),
+            GateAnswer::BriefInvalid => Some(
+                "Brief harus punya ide visual dan 1–6 blok teks di layar, masing-masing maksimal 6 kata.",
+            ),
             GateAnswer::NoVideoModel => {
                 Some("Niche ini belum punya model video. Pilih model video di tab Gaya & Suara.")
             }
@@ -223,6 +264,29 @@ pub async fn switch_visual_kind(
     convert::answer(result)
 }
 
+/// *Simpan Brief*: `POST /api/storyboard/brief`. Edits the visual idea and
+/// the on-screen words of the Scene Brief of `scene`, with no Claude call.
+#[server(endpoint = "storyboard/brief", input = server_fn::codec::Json)]
+pub async fn edit_scene_brief(
+    production: i64,
+    scene: i64,
+    idea: String,
+    blocks: Vec<String>,
+) -> Result<GateAnswer, ServerFnError> {
+    let result = studio()?
+        .edit_scene_brief(production.into(), scene.into(), idea, blocks)
+        .await;
+    convert::answer(result)
+}
+
+/// *Tulis ulang semua Brief*: `POST /api/storyboard/rewrite-briefs`. Claude
+/// writes every Scene Brief of the Production again.
+#[server(endpoint = "storyboard/rewrite-briefs")]
+pub async fn rewrite_scene_briefs(production: i64) -> Result<GateAnswer, ServerFnError> {
+    let result = studio()?.rewrite_scene_briefs(production.into()).await;
+    convert::answer(result)
+}
+
 /// *Setujui Storyboard*: `POST /api/storyboard/approve`.
 #[server(endpoint = "storyboard/approve")]
 pub async fn approve_storyboard(production: i64) -> Result<GateAnswer, ServerFnError> {
@@ -239,8 +303,8 @@ mod convert {
     };
 
     use super::{
-        BudgetBreakdownView, BudgetPart, BudgetSegment, CharacterReferenceView, DowngradeView,
-        GateAnswer, ServerFnError, StoryboardView, TileView, TileVisual, internal,
+        BriefView, BudgetBreakdownView, BudgetPart, BudgetSegment, CharacterReferenceView,
+        DowngradeView, GateAnswer, ServerFnError, StoryboardView, TileView, TileVisual, internal,
     };
     use crate::productions::media_url;
     use crate::recurring_characters::reference_url;
@@ -251,6 +315,8 @@ mod convert {
             Err(StoryboardGateError::NotAtGate) => Ok(GateAnswer::NotAtGate),
             Err(StoryboardGateError::Regenerating) => Ok(GateAnswer::Regenerating),
             Err(StoryboardGateError::NoVideoModel) => Ok(GateAnswer::NoVideoModel),
+            Err(StoryboardGateError::NotCoded) => Ok(GateAnswer::NotCoded),
+            Err(StoryboardGateError::BriefInvalid(_)) => Ok(GateAnswer::BriefInvalid),
             Err(
                 StoryboardGateError::ProductionNotFound
                 | StoryboardGateError::SceneNotFound
@@ -410,6 +476,63 @@ mod convert {
         format!("{:.1}s", duration.as_secs_f64())
     }
 
+    /// `Dolly in · tenang`
+    fn camera_label(
+        camera: studio::CameraMove,
+        energy: Option<studio::coded_look::CameraEnergy>,
+    ) -> String {
+        use studio::CameraMove;
+        use studio::coded_look::CameraEnergy;
+        let name = match camera {
+            CameraMove::Push => "Dolly in",
+            CameraMove::Pull => "Dolly out",
+            CameraMove::Orbit => "Orbit",
+            CameraMove::Rise => "Naik",
+            CameraMove::Drift => "Melayang",
+            CameraMove::Still => "Diam",
+        };
+        match energy {
+            Some(CameraEnergy::Tenang) => format!("{name} · tenang"),
+            Some(CameraEnergy::Sedang) => format!("{name} · sedang"),
+            Some(CameraEnergy::Dinamis) => format!("{name} · dinamis"),
+            None => name.to_owned(),
+        }
+    }
+
+    fn part_name(part: studio::KitPart) -> &'static str {
+        use studio::KitPart;
+        match part {
+            KitPart::Particles => "particles",
+            KitPart::Shapes => "shapes",
+            KitPart::Rings => "rings",
+            KitPart::Figure => "figure",
+        }
+    }
+
+    fn brief(
+        production: i64,
+        scene: &StoryboardScene,
+        energy: Option<studio::coded_look::CameraEnergy>,
+    ) -> Option<BriefView> {
+        let brief = scene.brief.as_ref()?;
+        Some(BriefView {
+            scene_id: scene.id.get(),
+            number: scene.number,
+            title: scene.title.clone(),
+            duration: clock(scene.duration),
+            audio_url: scene.audio.as_ref().map(|key| media_url(production, key)),
+            line: scene.lines.join(" "),
+            idea: brief.idea.clone(),
+            blocks: brief.blocks.clone(),
+            camera: camera_label(brief.camera, energy),
+            parts: brief
+                .parts
+                .iter()
+                .map(|part| part_name(*part).to_owned())
+                .collect(),
+        })
+    }
+
     pub fn view(storyboard: Storyboard, production: &Production) -> StoryboardView {
         let id = storyboard.production.get();
         let budget = Cost::from(storyboard.video_budget);
@@ -471,6 +594,15 @@ mod convert {
                 .as_ref()
                 .map(|notice| downgrade(notice, storyboard.video_budget)),
             breakdown: breakdown(&storyboard),
+            coded: storyboard.coded,
+            look_name: storyboard.look_name.clone().unwrap_or_default(),
+            briefs: storyboard
+                .scenes
+                .iter()
+                .filter_map(|scene| brief(id, scene, storyboard.camera_energy))
+                .collect(),
+            briefs_rewriting: storyboard.briefs_rewriting,
+            briefs_error: storyboard.briefs_error.clone(),
         }
     }
 }

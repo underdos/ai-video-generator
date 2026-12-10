@@ -18,7 +18,10 @@ use providers::claude::{ClaudeBackend, ClaudeBackends, ClaudeCli, TokenCheck, To
 use providers::keys::ProviderEndpoints;
 use providers::quality::{QualityChecker, QualityRequest, QualitySubject};
 use providers::research::{TrendBrief, TrendSource};
-use providers::writer::{BeatBrief, PublishKitBrief, StoryBrief, Writer};
+use providers::writer::{
+    BeatBrief, BriefAsset, BriefPart, BriefScene, PublishKitBrief, SceneBriefsBrief, StoryBrief,
+    Writer,
+};
 use providers::{
     AccountKey, BoxFuture, Cost, KeyStore, Media, Provider, ProviderAccountId, ProviderError,
 };
@@ -550,4 +553,188 @@ async fn the_backend_choice_sends_each_call_to_its_adapter() {
     assert_eq!(by_subscription.provider, Provider::ClaudeSubscription);
     assert!(fake.ran());
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+fn scene_briefs_brief() -> SceneBriefsBrief {
+    let scene = |title: &str, visual: &str, lines: &[(Option<&str>, &str)]| BriefScene {
+        title: title.into(),
+        visual_description: visual.into(),
+        duration_ms: 9_400,
+        lines: lines
+            .iter()
+            .map(|(speaker, text)| (speaker.map(str::to_owned), (*text).to_owned()))
+            .collect(),
+    };
+    SceneBriefsBrief {
+        idea: "Jembatan yang runtuh tiga kali di malam yang sama".into(),
+        story_title: "Jembatan yang Tak Pernah Selesai".into(),
+        language: "id".into(),
+        avoid: vec!["politik".into()],
+        scenes: vec![
+            scene(
+                "Jembatan kosong",
+                "Jembatan beton setengah jadi di tengah kabut pagi.",
+                &[(None, "Jembatan ini dibangun tiga kali.")],
+            ),
+            scene(
+                "Pak Darmo",
+                "Pak Darmo berdiri di ujung jembatan.",
+                &[(Some("Pak Darmo"), "Saya tahu sebabnya.")],
+            ),
+        ],
+        look: "Palet: latar #0b1020, utama #7c5cff, aksen #22d3ee, teks #f5f7ff. Font Inter."
+            .into(),
+        assets: vec![BriefAsset {
+            name: "logo.svg".into(),
+            kind: "logo".into(),
+            description: "Logo kanal, lingkaran biru".into(),
+        }],
+        cameras: ["orbit", "push", "pull", "rise", "drift", "still"]
+            .map(str::to_owned)
+            .to_vec(),
+        parts: ["particles", "shapes", "rings", "figure"]
+            .map(|name| BriefPart {
+                name: name.to_owned(),
+                description: format!("{name} dari Scene Kit"),
+            })
+            .to_vec(),
+        max_blocks: 6,
+        max_words: 6,
+    }
+}
+
+#[tokio::test]
+async fn scene_briefs_are_written_in_one_call_by_sonnet_with_no_tools() {
+    let fake = FakeClaude::answering(&recorded("scene_briefs_ok.json"));
+
+    let billed = fake
+        .cli(Some(TOKEN))
+        .write_scene_briefs(&scene_briefs_brief())
+        .await
+        .unwrap();
+
+    assert_eq!(billed.value.len(), 2, "a Brief per Scene");
+    assert_eq!(billed.value[0].blocks, ["JEMBATAN INI", "RUNTUH TIGA KALI"]);
+    assert_eq!(billed.value[0].camera, "push");
+    assert_eq!(billed.value[0].parts, ["shapes", "particles"]);
+    assert_eq!(billed.value[0].character, None);
+    assert_eq!(billed.value[1].character.as_deref(), Some("Pak Darmo"));
+    assert_eq!(billed.provider, Provider::ClaudeSubscription);
+    assert_eq!(billed.cost, Cost::ZERO);
+    assert_eq!(billed.estimate, Some(Cost::from_micros(61_200)));
+
+    assert_eq!(fake.arg("--model").as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(fake.arg("--effort").as_deref(), Some("medium"));
+    assert_eq!(fake.arg("--tools").as_deref(), Some(""));
+    let schema: Value = serde_json::from_str(&fake.arg("--json-schema").unwrap()).unwrap();
+    assert_eq!(
+        schema.pointer("/properties/briefs/items/required"),
+        Some(&serde_json::json!([
+            "idea",
+            "blocks",
+            "camera",
+            "parts",
+            "character"
+        ]))
+    );
+    assert_eq!(
+        schema.pointer("/properties/briefs/items/properties/camera/enum"),
+        Some(&serde_json::json!([
+            "orbit", "push", "pull", "rise", "drift", "still"
+        ]))
+    );
+    assert_eq!(
+        schema.pointer("/properties/briefs/items/properties/parts/items/enum"),
+        Some(&serde_json::json!([
+            "particles",
+            "shapes",
+            "rings",
+            "figure"
+        ]))
+    );
+    // The prompt carries the Story, each Scene's length, the Look and the assets.
+    let prompt = fake.read("stdin");
+    for text in [
+        "Jembatan yang Tak Pernah Selesai",
+        "Scene 2: Pak Darmo (9.4 seconds)",
+        "Saya tahu sebabnya.",
+        "#7c5cff",
+        "logo.svg",
+        "exactly 2 Scene Briefs",
+        "at most 6 words per block",
+        "politik",
+    ] {
+        assert!(prompt.contains(text), "{text} missing from:\n{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn scene_briefs_without_structured_output_are_retryable() {
+    let fake = FakeClaude::answering(&recorded("no_structured_output.json"));
+
+    let error = fake
+        .cli(Some(TOKEN))
+        .write_scene_briefs(&scene_briefs_brief())
+        .await
+        .unwrap_err();
+
+    assert!(error.retryable, "{error}");
+    assert!(error.message.contains("structured_output"), "{error}");
+}
+
+/// The recorded answer with `change` applied to its Briefs.
+fn briefs_answer(change: impl FnOnce(&mut Value)) -> String {
+    let mut answer: Value = serde_json::from_str(&recorded("scene_briefs_ok.json")).unwrap();
+    change(&mut answer["structured_output"]["briefs"]);
+    answer.to_string()
+}
+
+#[tokio::test]
+async fn briefs_that_break_the_limits_are_retryable() {
+    type Change = Box<dyn FnOnce(&mut Value)>;
+    let cases: [(&str, Change); 6] = [
+        (
+            "a block of 7 words",
+            Box::new(|briefs| {
+                briefs[0]["blocks"] = serde_json::json!(["satu dua tiga empat lima enam tujuh"]);
+            }),
+        ),
+        (
+            "too few Briefs",
+            Box::new(|briefs| {
+                briefs.as_array_mut().unwrap().pop();
+            }),
+        ),
+        (
+            "too many Briefs",
+            Box::new(|briefs| {
+                let first = briefs[0].clone();
+                briefs.as_array_mut().unwrap().push(first);
+            }),
+        ),
+        (
+            "a part that is not in the Scene Kit",
+            Box::new(|briefs| briefs[1]["parts"] = serde_json::json!(["hologram"])),
+        ),
+        (
+            "a camera move that is not in the Scene Kit",
+            Box::new(|briefs| briefs[0]["camera"] = serde_json::json!("dolly-zoom")),
+        ),
+        (
+            "no on-screen words",
+            Box::new(|briefs| briefs[0]["blocks"] = serde_json::json!([])),
+        ),
+    ];
+    for (what, change) in cases {
+        let fake = FakeClaude::answering(&briefs_answer(change));
+
+        let error = fake
+            .cli(Some(TOKEN))
+            .write_scene_briefs(&scene_briefs_brief())
+            .await
+            .unwrap_err();
+
+        assert!(error.retryable, "{what}: {error}");
+        assert!(error.message.contains("Scene Briefs"), "{what}: {error}");
+    }
 }

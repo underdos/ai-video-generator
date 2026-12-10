@@ -366,6 +366,51 @@ async fn with_penulisan_on_llm_custom_every_writing_step_goes_there_at_zero_cost
 }
 
 #[tokio::test]
+async fn the_scene_briefs_of_a_coded_niche_follow_penulisan_to_llm_custom() {
+    let setup = setup().await;
+    let studio = setup.studio();
+    setup.add_account("Server rumah").await;
+    setup.writing_on(LanguageModel::CustomLlm).await;
+    let niche = short_niche(studio).await;
+    studio
+        .edit_niche_style(
+            niche,
+            studio::NicheStyle {
+                visual_source: studio::VisualSource::Coded,
+                ..studio::NicheStyle::default()
+            },
+        )
+        .await
+        .unwrap();
+    let id = setup.start(niche).await;
+
+    common::work_to_storyboard_gate(studio, id).await;
+
+    let tasks = setup.custom.tasks();
+    assert!(tasks.contains(&"write_scene_briefs"), "{tasks:?}");
+    assert!(
+        !setup.claude.tasks().contains(&"write_scene_briefs"),
+        "{:?}",
+        setup.claude.tasks()
+    );
+    let entries = studio.production_spending(id).await.unwrap();
+    let briefs: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.charge.note.contains("Scene Brief"))
+        .collect();
+    assert_eq!(briefs.len(), 1, "{entries:?}");
+    assert_eq!(briefs[0].charge.provider, Provider::CustomLlm);
+    assert_eq!(briefs[0].charge.cost, Cost::ZERO);
+    assert_eq!(briefs[0].charge.tokens, Some(TOKENS));
+    // Rewriting goes to the same model.
+    studio.rewrite_scene_briefs(id).await.unwrap();
+    studio.work_until_idle().await.unwrap();
+    let count = |tasks: Vec<&str>| tasks.iter().filter(|t| **t == "write_scene_briefs").count();
+    assert_eq!(count(setup.custom.tasks()), 2);
+    assert_eq!(count(setup.claude.tasks()), 0);
+}
+
+#[tokio::test]
 async fn research_stays_on_claude_while_penulisan_is_on_llm_custom() {
     let setup = setup().await;
     let studio = setup.studio();

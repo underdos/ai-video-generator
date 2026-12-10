@@ -14,6 +14,7 @@ use sqlx::Row;
 
 use crate::SceneBrief;
 use crate::pipeline::{self, Gate, Step};
+use crate::scene_brief::{self, BriefProblem};
 use crate::{
     Capability, Cost, Error, ProductionId, ProductionStatus, StoryboardCharacter, Studio, Usd,
 };
@@ -72,6 +73,18 @@ pub struct Storyboard {
     /// The Character References the stills are drawn from, in Cast order
     /// (Recurring Characters, then new ones).
     pub characters: Vec<StoryboardCharacter>,
+    /// A coded Niche's Production: its Scenes show a Scene Brief each, not a
+    /// still.
+    pub coded: bool,
+    /// The name of the Coded Look's preset (`Kustom` when the Operator
+    /// changed it), for a coded Production.
+    pub look_name: Option<String>,
+    /// How lively the Coded Look's camera is, for a coded Production.
+    pub camera_energy: Option<renderer::look::CameraEnergy>,
+    /// Claude is writing all the Scene Briefs again.
+    pub briefs_rewriting: bool,
+    /// Why the latest rewrite of the Briefs failed.
+    pub briefs_error: Option<String>,
     /// In Story order.
     pub scenes: Vec<StoryboardScene>,
     /// Every voiced Line on one track (asset key), once mixed.
@@ -121,6 +134,10 @@ pub struct StoryboardScene {
     /// The Scene's voiced length.
     pub duration: Duration,
     pub visual_description: String,
+    /// The Scene's title, a few words.
+    pub title: String,
+    /// What is said in the Scene, Line by Line.
+    pub lines: Vec<String>,
     /// The Scene Brief of a coded Niche's Production (its plan: what the
     /// Scene shows, its on-screen words, camera and Scene Kit parts); the
     /// Scene has no still then.
@@ -150,6 +167,10 @@ pub enum StoryboardGateError {
     Regenerating,
     #[error("the Niche has no video model for Motion Clips")]
     NoVideoModel,
+    #[error("the Production makes no Scene Briefs: its Niche is not coded")]
+    NotCoded,
+    #[error("the Scene Brief is not valid: {0}")]
+    BriefInvalid(#[from] BriefProblem),
     #[error("the Character is not a new Character of this Production")]
     CharacterNotFound,
     #[error(transparent)]
@@ -172,17 +193,29 @@ impl Studio {
         let planned = pipeline::planned_scenes(&mut conn, id).await?;
         let rows = sqlx::query(
             "SELECT id, audio_asset, still_regenerating, still_feedback, still_error, downgraded, \
-             brief FROM scenes WHERE production_id = $1 ORDER BY position",
+             brief, title FROM scenes WHERE production_id = $1 ORDER BY position",
         )
         .bind(id.get())
         .fetch_all(&mut *conn)
         .await?;
-        let (first_estimate, budget_paused): (Option<i64>, bool) = sqlx::query_as(
-            "SELECT first_estimate_micros, budget_pause_estimate_micros IS NOT NULL \
-             FROM productions WHERE id = $1",
+        let (first_estimate, budget_paused, briefs_rewriting, briefs_error): (
+            Option<i64>,
+            bool,
+            bool,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT first_estimate_micros, budget_pause_estimate_micros IS NOT NULL, \
+             briefs_rewriting, briefs_error FROM productions WHERE id = $1",
         )
         .bind(id.get())
         .fetch_one(&mut *conn)
+        .await?;
+        let lines: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT l.scene_id, l.text FROM lines l JOIN scenes s ON s.id = l.scene_id \
+             WHERE s.production_id = $1 ORDER BY s.position, l.position",
+        )
+        .bind(id.get())
+        .fetch_all(&mut *conn)
         .await?;
         let characters = pipeline::cast_references(&mut conn, id, &record.niche).await?;
         let providers = if record.dry_run {
@@ -200,6 +233,12 @@ impl Studio {
             .video_model
             .as_deref()
             .filter(|_| !record.niche.style.visual_source.is_coded());
+        let coded = record
+            .niche
+            .style
+            .visual_source
+            .is_coded()
+            .then_some(&record.niche.style.coded_look);
         let mut scenes = Vec::with_capacity(rows.len());
         for (scene, row) in planned.iter().zip(&rows) {
             scenes.push(StoryboardScene {
@@ -211,6 +250,12 @@ impl Studio {
                     pipeline::motion_clip_cost(providers.video.as_ref(), model, scene)
                 }),
                 duration: scene.duration,
+                title: row.try_get("title")?,
+                lines: lines
+                    .iter()
+                    .filter(|(scene_id, _)| *scene_id == scene.id)
+                    .map(|(_, text)| text.clone())
+                    .collect(),
                 visual_description: scene.visual_description.clone(),
                 brief: row
                     .try_get::<Option<sqlx::types::Json<SceneBrief>>, _>("brief")?
@@ -297,6 +342,11 @@ impl Studio {
             spent: entries.iter().map(|entry| entry.charge.cost).sum(),
             spent_by,
             characters,
+            coded: coded.is_some(),
+            look_name: coded.map(look_name),
+            camera_energy: coded.map(|look| look.energy),
+            briefs_rewriting,
+            briefs_error,
             scenes,
         }))
     }
@@ -396,6 +446,114 @@ impl Studio {
         Ok(())
     }
 
+    /// Edits the words of the Scene Brief of `scene` while the Production
+    /// waits at the Storyboard Gate (US 16): its visual `idea` and its
+    /// on-screen `blocks`, held to the Scene Kit's limits. The camera
+    /// movement and the Scene Kit parts stay. It needs no Claude call; the
+    /// Scene's code is written from the Brief as it stands when the
+    /// Storyboard is approved.
+    pub async fn edit_scene_brief(
+        &self,
+        production: ProductionId,
+        scene: SceneId,
+        idea: String,
+        blocks: Vec<String>,
+    ) -> Result<(), StoryboardGateError> {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        self.lock_coded_gate(&mut tx, production).await?;
+        let row = sqlx::query(
+            "SELECT position, brief FROM scenes WHERE id = $1 AND production_id = $2 FOR UPDATE",
+        )
+        .bind(scene.0)
+        .bind(production.get())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoryboardGateError::SceneNotFound)?;
+        let brief = row
+            .try_get::<Option<sqlx::types::Json<SceneBrief>>, _>("brief")?
+            .ok_or(StoryboardGateError::SceneNotFound)?
+            .0;
+        let (idea, blocks) = scene_brief::checked_words(&idea, &blocks)?;
+        sqlx::query("UPDATE scenes SET brief = $2 WHERE id = $1")
+            .bind(scene.0)
+            .bind(sqlx::types::Json(SceneBrief {
+                idea,
+                blocks,
+                ..brief
+            }))
+            .execute(&mut *tx)
+            .await?;
+        let number = row.try_get::<i32, _>("position")? + 1;
+        pipeline::log_event(
+            &mut tx,
+            production,
+            Step::Storyboard,
+            &format!("Scene {number} · Scene Brief diedit"),
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Asks for every Scene Brief to be written again (US 17), replacing
+    /// the old ones, the Operator's edits included. It runs in the
+    /// background while the Production stays at the Storyboard Gate; the
+    /// gate shows it as rewriting until the new Briefs are in. A Dry Run
+    /// builds them from the Story, as the first time.
+    pub async fn rewrite_scene_briefs(
+        &self,
+        production: ProductionId,
+    ) -> Result<(), StoryboardGateError> {
+        let now = self.clock.now();
+        let mut tx = self.pool.begin().await?;
+        let dry_run = self.lock_coded_gate(&mut tx, production).await?;
+        sqlx::query(
+            "UPDATE productions SET briefs_rewriting = true, briefs_error = NULL WHERE id = $1",
+        )
+        .bind(production.get())
+        .execute(&mut *tx)
+        .await?;
+        Queue::enqueue(
+            &mut tx,
+            &pipeline::rewrite_briefs_job(production, dry_run, now),
+        )
+        .await?;
+        pipeline::log_event(
+            &mut tx,
+            production,
+            Step::Storyboard,
+            "Scene Brief ditulis ulang",
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// As [`Self::lock_at_gate`], for a coded Production whose Briefs are
+    /// not being written again. Returns whether it is a Dry Run.
+    async fn lock_coded_gate(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        production: ProductionId,
+    ) -> Result<bool, StoryboardGateError> {
+        let dry_run = self.lock_at_gate(tx, production).await?;
+        let (source, rewriting): (String, bool) =
+            sqlx::query_as("SELECT visual_source, briefs_rewriting FROM productions WHERE id = $1")
+                .bind(production.get())
+                .fetch_one(&mut *tx)
+                .await?;
+        if source != "coded" {
+            return Err(StoryboardGateError::NotCoded);
+        }
+        if rewriting {
+            return Err(StoryboardGateError::Regenerating);
+        }
+        Ok(dry_run)
+    }
+
     /// Approves the Storyboard: visual production starts.
     pub async fn approve_storyboard(
         &self,
@@ -407,7 +565,8 @@ impl Studio {
         let regenerating: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM scenes WHERE production_id = $1 AND still_regenerating) \
              OR EXISTS (SELECT 1 FROM production_characters \
-             WHERE production_id = $1 AND reference_regenerating)",
+             WHERE production_id = $1 AND reference_regenerating) \
+             OR EXISTS (SELECT 1 FROM productions WHERE id = $1 AND briefs_rewriting)",
         )
         .bind(production.get())
         .fetch_one(&mut *tx)
@@ -472,4 +631,14 @@ impl Studio {
         .await?;
         Ok(recorded.then(|| self.assets.path(id, key)))
     }
+}
+
+/// The name of the preset `look` is, or `Kustom` when the Operator changed
+/// it.
+fn look_name(look: &renderer::look::CodedLook) -> String {
+    renderer::look::presets()
+        .into_iter()
+        .find(|preset| &preset.look == look)
+        .map_or("Kustom", |preset| preset.name)
+        .to_owned()
 }

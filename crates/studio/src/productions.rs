@@ -193,6 +193,8 @@ pub struct Production {
     /// Niche's.
     pub narrator_voice: Option<NarratorVoice>,
     pub dry_run: bool,
+    /// How its visuals are made: the Niche's source when it started.
+    pub visual_source: crate::VisualSource,
     pub status: ProductionStatus,
     /// The step the Production is at (the last one once done).
     pub step: Step,
@@ -457,7 +459,7 @@ impl Studio {
             "SELECT p.id, p.niche_id, n.name AS niche_name, COALESCE(i.text, '') AS idea, \
              p.dry_run, p.aspect_ratio, p.duration_seconds, p.video_budget_cents, p.status, \
              p.step, p.error, p.created_at, p.updated_at, p.narrator_voice_id, \
-             p.narrator_voice_name, p.claude_limit_until, {} \
+             p.narrator_voice_name, p.claude_limit_until, p.visual_source, {} \
              FROM productions p JOIN niches n ON n.id = p.niche_id \
              LEFT JOIN ideas i ON i.id = p.idea_id WHERE p.id = $1",
             crate::out_of_credit::COLUMNS
@@ -542,6 +544,11 @@ impl Studio {
             video_budget,
             narrator_voice: narrator_voice(&row)?,
             dry_run,
+            visual_source: {
+                let source: String = row.try_get("visual_source")?;
+                crate::VisualSource::from_slug(&source)
+                    .ok_or_else(|| Error::Internal(format!("unknown visual source {source:?}")))?
+            },
             status,
             step,
             steps,

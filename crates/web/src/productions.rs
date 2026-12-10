@@ -718,6 +718,7 @@ pub(crate) fn coded_pipeline_strip(production: &studio::Production) -> Vec<(Stri
 fn pipeline_strip_for(production: &studio::Production, coded: bool) -> Vec<(String, String)> {
     use studio::StepState;
 
+    let coded = production.visual_source.is_coded();
     production
         .steps
         .iter()

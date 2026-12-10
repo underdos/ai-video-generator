@@ -23,6 +23,18 @@ pub enum CameraMove {
     Still,
 }
 
+impl CameraMove {
+    /// Every camera move, in the order the kit lists them.
+    pub const ALL: [CameraMove; 6] = [
+        CameraMove::Orbit,
+        CameraMove::Push,
+        CameraMove::Pull,
+        CameraMove::Rise,
+        CameraMove::Drift,
+        CameraMove::Still,
+    ];
+}
+
 /// A Scene Kit part a Scene Brief may name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -31,6 +43,16 @@ pub enum KitPart {
     Shapes,
     Rings,
     Figure,
+}
+
+impl KitPart {
+    /// Every part a Scene Brief may name.
+    pub const ALL: [KitPart; 4] = [
+        KitPart::Particles,
+        KitPart::Shapes,
+        KitPart::Rings,
+        KitPart::Figure,
+    ];
 }
 
 /// How a Character is drawn (symbolic; a coded Niche has no Character Reference).

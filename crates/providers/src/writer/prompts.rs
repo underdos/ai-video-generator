@@ -9,8 +9,9 @@
 use serde_json::{Value, json};
 
 use super::{
-    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneDraft,
-    SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief, StoryDraft, delivery_note,
+    FactualClaim, FitBrief, LineDraft, PublishKitBrief, PublishKitDraft, SceneBriefDraft,
+    SceneBriefsBrief, SceneDraft, SoundEffectDraft, StoryBrief, StoryCheck, StoryCheckBrief,
+    StoryDraft, delivery_note,
 };
 
 /// One writing request: what to tell the model and the JSON schema its
@@ -63,6 +64,16 @@ pub(crate) fn publish_kit(brief: &PublishKitBrief) -> WritingPrompt {
         system: PUBLISH_KIT_SYSTEM.to_owned(),
         prompt: publish_kit_prompt(brief),
         schema: publish_kit_schema(),
+    }
+}
+
+/// The Scene Briefs of a coded Production, all in one request.
+pub(crate) fn scene_briefs(brief: &SceneBriefsBrief) -> WritingPrompt {
+    WritingPrompt {
+        name: "scene_briefs",
+        system: SCENE_BRIEFS_SYSTEM.to_owned(),
+        prompt: scene_briefs_prompt(brief),
+        schema: scene_briefs_schema(brief),
     }
 }
 
@@ -558,4 +569,198 @@ pub(crate) fn parse_publish_kit(value: &Value) -> Result<PublishKitDraft, Malfor
             .filter(|tag| !tag.is_empty())
             .collect(),
     })
+}
+
+const SCENE_BRIEFS_SYSTEM: &str = "You plan the visuals of a short faceless video. Every Scene \
+     is a Coded Scene: a 3D motion-graphics animation (Three.js) built from a fixed Scene Kit, \
+     with big kinetic words on screen and a moving camera. It is never photographic or \
+     realistic, and nobody lip-syncs. A Character appears only as a symbolic figure. For each \
+     Scene you write a Scene Brief: the visual idea, the on-screen words, the camera movement \
+     and the Scene Kit parts. Another step writes each Scene's code from your Brief alone, so \
+     the Brief must be concrete. You plan the whole video at once: the Scenes follow each \
+     other and should feel like one video.";
+
+fn scene_briefs_schema(brief: &SceneBriefsBrief) -> Value {
+    let names = |names: Vec<String>| {
+        if names.is_empty() {
+            json!({ "type": "string" })
+        } else {
+            json!({ "type": "string", "enum": names })
+        }
+    };
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["briefs"],
+        "properties": {
+            "briefs": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["idea", "blocks", "camera", "parts", "character"],
+                    "properties": {
+                        "idea": { "type": "string" },
+                        "blocks": { "type": "array", "items": { "type": "string" } },
+                        "camera": names(brief.cameras.clone()),
+                        "parts": {
+                            "type": "array",
+                            "items": names(brief.parts.iter().map(|part| part.name.clone()).collect()),
+                        },
+                        "character": { "type": "string" },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn scene_briefs_prompt(brief: &SceneBriefsBrief) -> String {
+    let scenes: String = brief
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(index, scene)| {
+            let lines: String = scene
+                .lines
+                .iter()
+                .map(|(speaker, text)| {
+                    format!("  - {}: {text}\n", speaker.as_deref().unwrap_or("Narrator"))
+                })
+                .collect();
+            format!(
+                "Scene {number}: {title} ({seconds:.1} seconds)\n  Story's visual description: {visual}\n\
+                 {lines}",
+                number = index + 1,
+                title = scene.title,
+                seconds = f64::from(scene.duration_ms) / 1000.0,
+                visual = scene.visual_description,
+            )
+        })
+        .collect();
+    let parts: String = brief
+        .parts
+        .iter()
+        .map(|part| format!("- {}: {}\n", part.name, part.description))
+        .collect();
+    let assets = if brief.assets.is_empty() {
+        "(none)\n".to_owned()
+    } else {
+        brief
+            .assets
+            .iter()
+            .map(|asset| format!("- {} ({}): {}\n", asset.name, asset.kind, asset.description))
+            .collect()
+    };
+    format!(
+        "Plan the Coded Scenes of this video. Idea: {idea}\nStory title: {title}\n\
+         Language of every idea and on-screen word: {language}\n\n\
+         The channel's Coded Look (every Scene uses it; do not restyle it):\n{look}\n\n\
+         Content Rules:\n{rules}\n\
+         Camera moves in the Scene Kit: {cameras}\n\
+         Scene Kit parts you may name (name only these):\n{parts}\n\
+         The channel's uploaded assets (use one only where it fits, by name):\n{assets}\n\
+         The Story, Scene by Scene, with each Scene's length:\n{scenes}\n\
+         Write exactly {count} Scene Briefs, one per Scene, in the same order. For each:\n\
+         - idea: one or two concrete sentences on what the Scene shows and how it moves, so \
+         that code can be written from it. Stay with motion graphics; no photographs, no \
+         real people.\n\
+         - blocks: the words shown on screen, one phrase per block, shown one after another \
+         over the Scene. At most {max_blocks} blocks and at most {max_words} words per block; \
+         short key phrases, not the whole Line. The words go in the upper part of the frame, \
+         because Captions are burned in at the bottom.\n\
+         - camera: one move from the list.\n\
+         - parts: the Scene Kit parts the Scene uses, from the list; none is fine.\n\
+         - character: the name of the Character the Scene shows as a symbolic figure, only \
+         when a Character speaks in it; otherwise an empty string.\n\
+         Make the Scenes flow into each other: open with a hook, vary the camera from Scene to \
+         Scene, and let each Scene pick up where the last one ended. A Scene is a hard cut \
+         from the next, so each one animates in and out by itself.",
+        idea = brief.idea,
+        title = brief.story_title,
+        language = language_name(&brief.language),
+        look = brief.look,
+        rules = content_rules(&brief.avoid),
+        cameras = brief.cameras.join(", "),
+        count = brief.scenes.len(),
+        max_blocks = brief.max_blocks,
+        max_words = brief.max_words,
+    )
+}
+
+/// The Briefs of an answer, checked against what the request offered: one
+/// per Scene, each with an idea and 1 to `max_blocks` blocks of at most
+/// `max_words` words, a camera move and parts the request listed.
+pub(crate) fn parse_scene_briefs(
+    value: &Value,
+    brief: &SceneBriefsBrief,
+) -> Result<Vec<SceneBriefDraft>, Malformed> {
+    let malformed = || Malformed("Scene Briefs");
+    let drafts = value
+        .get("briefs")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|draft| {
+            let text = |field: &str| {
+                draft
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .ok_or_else(malformed)
+            };
+            let idea = text("idea")?;
+            let blocks: Vec<String> = draft
+                .get("blocks")
+                .and_then(Value::as_array)
+                .ok_or_else(malformed)?
+                .iter()
+                .map(|block| {
+                    block
+                        .as_str()
+                        .map(|block| block.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .ok_or_else(malformed)
+                })
+                .collect::<Result<_, _>>()?;
+            let camera = text("camera")?;
+            let mut parts: Vec<String> = Vec::new();
+            for part in draft
+                .get("parts")
+                .and_then(Value::as_array)
+                .ok_or_else(malformed)?
+            {
+                let part = part.as_str().map(str::trim).ok_or_else(malformed)?;
+                if !brief.parts.iter().any(|known| known.name == part) {
+                    return Err(malformed());
+                }
+                if !parts.iter().any(|seen| seen == part) {
+                    parts.push(part.to_owned());
+                }
+            }
+            let words_fit = blocks.iter().all(|block| {
+                !block.is_empty() && block.split_whitespace().count() <= brief.max_words
+            });
+            if idea.is_empty()
+                || blocks.is_empty()
+                || blocks.len() > brief.max_blocks
+                || !words_fit
+                || !brief.cameras.iter().any(|known| known == camera)
+            {
+                return Err(malformed());
+            }
+            Ok(SceneBriefDraft {
+                idea: idea.to_owned(),
+                blocks,
+                camera: camera.to_owned(),
+                parts,
+                character: Some(text("character")?)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+            })
+        })
+        .collect::<Result<Vec<_>, Malformed>>()?;
+    if drafts.len() != brief.scenes.len() {
+        return Err(malformed());
+    }
+    Ok(drafts)
 }
