@@ -7,7 +7,7 @@
 # (.github/dependabot.yml) bumps the digests. Keep both stages on the same
 # Debian release so the binary's glibc matches the runtime.
 
-FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS build
+FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS build
 ARG CARGO_LEPTOS_VERSION=0.3.11
 WORKDIR /src
 
@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # (https://downloads.claude.ai/claude-code-releases/<version>/manifest.json,
 # platform linux-x64). To bump it, change both ARGs together. The image never
 # holds a login: the Operator's token arrives per call from Settings → Claude.
-FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS claude
+FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS claude
 ARG CLAUDE_CODE_VERSION=2.1.336
 ARG CLAUDE_CODE_SHA256=5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da
 RUN curl -fsSL -o /usr/local/bin/claude \
