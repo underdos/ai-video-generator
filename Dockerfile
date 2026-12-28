@@ -7,7 +7,7 @@
 # (.github/dependabot.yml) bumps the digests. Keep both stages on the same
 # Debian release so the binary's glibc matches the runtime.
 
-FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS build
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS build
 ARG CARGO_LEPTOS_VERSION=0.3.11
 WORKDIR /src
 
@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # (https://downloads.claude.ai/claude-code-releases/<version>/manifest.json,
 # platform linux-x64). To bump it, change both ARGs together. The image never
 # holds a login: the Operator's token arrives per call from Settings → Claude.
-FROM rust:1-trixie@sha256:a089a104fd16213868771886c1975112d67643045402da01cdce676090f1bd44 AS claude
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS claude
 ARG CLAUDE_CODE_VERSION=2.1.336
 ARG CLAUDE_CODE_SHA256=5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da
 RUN curl -fsSL -o /usr/local/bin/claude \
@@ -43,7 +43,7 @@ RUN curl -fsSL -o /usr/local/bin/claude \
 # https://storage.googleapis.com/chrome-for-testing-public/<version>/linux64/chrome-headless-shell-linux64.zip).
 # To bump it, change both ARGs together: download the zip, run `sha256sum`,
 # and run the renderer tests against the new binary first (docs/agents/spec-1/ENV.md).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS chrome
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS chrome
 ARG CHROME_HEADLESS_SHELL_VERSION=159.0.8154.6
 ARG CHROME_HEADLESS_SHELL_SHA256=77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458
 RUN apt-get update \
@@ -55,7 +55,7 @@ RUN apt-get update \
  && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
  && chmod 0755 /opt/chrome-headless-shell/chrome-headless-shell
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS runtime
 # ffmpeg is a runtime dependency of the worker (ADR-0001), with DejaVu Sans for
 # burned-in Captions; curl serves the container health check. The lib* packages
 # are the shared libraries chrome-headless-shell links against (its own
